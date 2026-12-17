@@ -228,6 +228,91 @@ theorem booleanResult (truth : Bool) (stdout : Bytes) (format : Failure → Byte
   cases (writeSpec (.os 5) stdout out 0).2 <;> cases truth <;>
     first | rfl | exact congrArg Status.exit ok
 
+-- A service can be padded with unused replies after a terminal result.
+-- Each non-EINTR reply either advances by a byte or terminates the loop.
+def serves (b : Bytes) (rs : List Reply) : Prop :=
+  b.length ≤ progress rs ∧ ¬ oversized (writeLoop 4 (.os 5) rs b).1 rs
+
+theorem servicedWrite (b : Bytes) (rs : List Reply) (h : serves b rs) :
+    let r := writeSpec (.os 5) b rs 0
+    (r.2 = .done ∧ accepted r.1 rs = b) ∨
+      ∃ e rest, r.2 = .failed e ∧ accepted r.1 rs ++ rest = b ∧ rest ≠ [] := by
+  rw [← write_all_sys]
+  have d := writeDelivery (.os 5) b rs
+  unfold delivered at d
+  cases tag : (writeLoop 4 (.os 5) rs b).2 with
+  | pending rest =>
+    simp only [tag] at d
+    exact False.elim (Nat.not_lt.mpr h.1 d.2.2)
+  | outOfRange =>
+    simp only [tag] at d
+    exact False.elim (h.2 d)
+  | done =>
+    simp only [tag] at d
+    exact .inl ⟨tag,d⟩
+  | failed e =>
+    simp only [tag] at d
+    obtain ⟨rest,eq,ne⟩ := d
+    exact .inr ⟨e,rest,tag,eq,ne⟩
+
+-- An information request terminates with its usual status exactly when
+-- fully delivered or when false already had status one. A prefix failure
+-- always terminates with one, including a failed diagnostic.
+theorem booleanDelivery (truth : Bool) (b : Bytes) (format : Failure → Bytes)
+    (out err : List Reply) (n : Int) (args : Args)
+    (policy : Args → String) (msg : Bytes) (present : 0 < n)
+    (valid : ∀ x ∈ args, 0 ∉ x) (service : serves b out)
+    (diagnose : ∀ e, (writeSpec (.os 5) b out 0).2 = .failed e → serves (format e) err) :
+    let sent := accepted (writeLoop 4 (.os 5) out b).1 out
+    let result := booleanOutput truth b format out err (finishPort n args policy msg 0)
+    (sent = b ∧ result = .exit (if truth then 0 else 1)) ∨
+      ((∃ rest, sent ++ rest = b ∧ rest ≠ []) ∧ result = .exit 1) := by
+  rw [booleanResult truth b format out err n args policy msg present valid, write_all_sys]
+  rcases servicedWrite b out service with ⟨ok,bytes⟩ | ⟨e,rest,failed,bytes,ne⟩
+  · exact .inl ⟨bytes, by simp only [ok]⟩
+  · refine .inr ⟨⟨rest,bytes,ne⟩,?_⟩
+    rcases servicedWrite (format e) err (diagnose e failed) with ⟨ok,_⟩ | ⟨_,_,bad,_,_⟩
+    · simp only [failed,ok,completed]
+    · simp only [failed,bad,completed]
+
+-- A scheduler orders returning writes. Each isolated process has a separate
+-- stdout and stderr. Inserting any replies to its peer preserves its own
+-- per-descriptor replies, including where a diagnostic fails.
+structure ReplyEvent where
+  caller : Bool
+  diagnostic : Bool
+  reply : Reply
+
+def replies (who diag : Bool) (events : List ReplyEvent) : List Reply :=
+  events.filterMap fun e => if e.caller = who ∧ e.diagnostic = diag then some e.reply else none
+
+inductive Schedule (who : Bool) : List ReplyEvent → List ReplyEvent → Prop
+  | nil : Schedule who [] []
+  | own {localEvents allEvents : List ReplyEvent} {e : ReplyEvent} :
+      e.caller = who → Schedule who localEvents allEvents →
+      Schedule who (e :: localEvents) (e :: allEvents)
+  | peer {localEvents allEvents : List ReplyEvent} {e : ReplyEvent} :
+      e.caller ≠ who → Schedule who localEvents allEvents →
+      Schedule who localEvents (e :: allEvents)
+
+theorem booleanIsolation (who truth : Bool) (b : Bytes) (format : Failure → Bytes)
+    (finish : Termination → Nat) (localEvents allEvents : List ReplyEvent)
+    (h : Schedule who localEvents allEvents) :
+    let observe := fun events =>
+      let out := replies who false events
+      let err := replies who true events
+      (accepted (writeLoop 4 (.os 5) out b).1 out,
+       booleanOutput truth b format out err finish)
+    observe allEvents = observe localEvents := by
+  have same (diag : Bool) : replies who diag allEvents = replies who diag localEvents := by
+    induction h with
+    | nil => rfl
+    | own _ _ ih =>
+      simp only [replies, List.filterMap_cons] at ih ⊢
+      rw [ih]
+    | peer he _ ih => simp_all [replies]
+  simp only [same]
+
 -- PID 1 enters the supervisor without issuing a CLI request. Otherwise,
 -- test the actual argv before permitting the version write.
 def versionCLI (e : CLI.Checked.Entry) (rs : List Reply) : Option (Bytes × Status) :=

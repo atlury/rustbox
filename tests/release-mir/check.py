@@ -145,6 +145,7 @@ import predicates
 import xargs_path
 import backup_path
 import link_trace
+import removal_path
 import follow
 import textstreams
 import operands
@@ -739,7 +740,9 @@ def regression(arch, core, abi, app, files):
     files = replace(files, "move _20, move _21, move _24, move _25, move _4)",
                     "move _20, copy _21, move _24, move _21, move _4)")
     files = replace(files, "((_19 as Err).0: i32)) -> [17: bb14", "((_19 as Err).0: i32)) -> [2: bb14")
-    files = replace(files, "_17 = const 512_i32;", "_17 = const 0_i32;")
+    begin = re.search("^fn " + file_ops.impl + "unlink_at[(]", files, re.M).start()
+    end = files.index("\n}", begin)
+    files = files[:begin] + replace(files[begin:end], "_17 = const 512_i32;", "_17 = const 0_i32;") + files[end:]
     begin = re.search("^fn " + file_ops.impl + "reopen_data", files, re.M).start()
     end = files.index("\n}", begin)
     files = files[:begin] + replace(files[begin:end], "_19 = const 1_i32;", "_19 = const 0_i32;") + files[end:]
@@ -847,6 +850,7 @@ if __name__ == "__main__":
             xargs_path.validate(arch, files, out)
             backup_path.validate(arch, files, out)
             link_trace.validate(arch, files, out)
+            removal_path.validate(arch, files, out)
             follow.validate(arch, files, out)
             archive_path.validate(arch, out)
             archive_io.validate(arch, files, out)

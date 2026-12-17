@@ -1,19 +1,19 @@
 """Run both installed profiles in disposable Linux guests and check the command inventory."""
-import csv, hashlib, os, shutil, subprocess, sys, tempfile
+import csv, shutil, subprocess, sys, tempfile
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path[:0] = ['tests/rootfs','tests/release-mir']
 from nine import boot, fixture
 from launch_path import observations
+from installed_names import arches, profiles, inventory, positive, suites
 import link_trace
+import removal_path
 
 if len(sys.argv)!=10:
     sys.exit('sweep.py STAGE PROOFS COMPACT PACKAGES GUESTS TOOLCHAIN BIND_JSON GNU_BIN OUT')
 stage,proofs,compact,packages,guests,tools,dns,gnu,out = (Path(x).resolve() for x in sys.argv[1:])
 out.mkdir(parents=True)
-arches = ('aarch64','x86_64')
-profiles = ('full','compact')
 
 
 def prepare(root,arch,binaries,pkgs):
@@ -29,7 +29,7 @@ def prepare(root,arch,binaries,pkgs):
         shutil.copytree(stage/arch/mode/'usr/bin',root/mode/'usr/bin',symlinks=True)
     shutil.copy('tests/rootfs/dns.py',root)
     shutil.copy(dns,root/'reference.json')
-    for script in ('effects.py','boundary.py'):
+    for script in ('effects.py','boundary.py','booleans.py'):
         shutil.copy(Path(__file__).with_name(script),root)
     (root/'init').write_text("""#!/bin/sh
 set -eu
@@ -58,38 +58,8 @@ exec $B sleep 200
 """)
 
 
-# Each external suite must return success before its cases are credited.
-suites = {
-    'dns':'dig host nslookup',
-    'interface':'curl wget',
-    'archive':'modinfo',
-    'kernel':'depmod insmod modprobe rmmod',
-    'nine':'nc nft passwd ping rustbox-accounts ssh ssh-keygen su sudo useradd',
-    'wave':('blkdiscard blockdev fsfreeze fstrim logname stty swapoff swapon '
-            'agetty bridge crontab dmidecode dumpe2fs e2label efibootmgr efivar ethtool findfs '
-            'getty gpgv hwclock keyctl klogd ldconfig logger losetup lsusb mdev mount ntpdig '
-            'pivot_root rfkill rust-init script switch_root syslogd tc udhcpc umount wdctl zramctl'),
-}
-
-
 def invoke(script,*args):
     subprocess.run([sys.executable,'tests/'+script+'.py',*args],check=True)
-
-
-def inventory():
-    files = {}
-    result = {}
-    for arch in arches:
-        for mode in profiles:
-            folder = stage/arch/mode/'usr/bin'
-            for f in folder.iterdir():
-                binary = f.resolve(strict=True)
-                if binary.parent!=folder or not binary.is_file() or not os.access(f,os.X_OK):
-                    raise ValueError(('invalid installed command',f))
-                if binary not in files:
-                    files[binary] = hashlib.sha256(binary.read_bytes()).hexdigest()
-                result[arch,mode,f.name] = (binary.name,files[binary])
-    return result
 
 
 def direct(arch):
@@ -98,9 +68,10 @@ def direct(arch):
     deps = proofs/arch/'build'/(arch+'-unknown-linux-musl')/'release/deps'
     (out/arch).mkdir()
     link_trace.validate(arch,sorted(deps.glob('*.mir')),out/arch)
+    removal_path.validate(arch,sorted(deps.glob('*.mir')),out/arch)
     log = out/f'{arch}-effects.log'
     with tempfile.TemporaryDirectory(dir=out) as tmp:
-        boot(Path(tmp),arch,bins[0],packages/('virt-'+arch),log,prepare,lan=False,cpus=2,timeout=420)
+        boot(Path(tmp),arch,bins[0],packages/('virt-'+arch),log,prepare,lan=False,cpus=2,timeout=900)
     lines = log.read_text().splitlines()
     rows = {}
     for mode in profiles:
@@ -110,7 +81,7 @@ def direct(arch):
         section = lines[lines.index(begin)+1:lines.index(end)]
         cases = [s.split()[1:] for s in section if s.startswith('EFFECT ')]
         checks = {(n,k) for n,k,status in cases if status=='pass'}
-        count, writes = (3387,156) if mode=='full' else (3375,155)
+        count, writes = (3419,156) if mode=='full' else (3407,155)
         if {n for n,k in checks if k=='boundary'}!={p.name for p in (stage/arch/mode/'usr/bin').iterdir()}:
             raise ValueError((log,mode,'missing command boundary'))
         stalled = {n for n,k in checks if k.startswith('pair-') and k.endswith(('-stdout','-stderr'))}
@@ -143,7 +114,7 @@ def direct(arch):
             if rc=='1':
                 alternatives.append(f'{call} false true = .request :: reject')
             claims.append('example : ('+' ∨ '.join(alternatives)+') := by decide +kernel')
-        observations('linktrace',out,out/f'{arch}-{mode}.log',claims,26)
+        observations('linktrace',out,out/f'{arch}-{mode}.log',claims,27)
         rows[mode] = checks
     return rows
 
@@ -155,7 +126,7 @@ def integration(arch):
             invoke('rootfs/'+kind,*args,*([tools] if kind=='wave' else []))
 
 
-build = inventory()
+build = inventory(stage)
 with ThreadPoolExecutor(2) as pool:
     results = dict(zip(arches,pool.map(direct,arches)))
     list(pool.map(integration,arches))
@@ -168,9 +139,8 @@ for mode in profiles:
         (root/arch/'full').symlink_to(stage/arch/mode)
     invoke('release-mir/interface_cases',root,packages,root,gnu)
 
-if inventory()!=build:
+if inventory(stage)!=build:
     raise ValueError('installed files changed during sweep')
-positive = set(suites) | set('output bytes child format value effect decode lines process roundtrip success'.split())
 rows = []
 for mode in profiles:
     checks = results[arches[0]][mode]

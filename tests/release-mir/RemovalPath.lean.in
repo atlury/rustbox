@@ -1,0 +1,33 @@
+import Std
+namespace Checked
+
+inductive Request where
+  | reject (errno : Nat)
+  | call (flags : Nat)
+  deriving DecidableEq
+
+-- After resolving the parent, len is the original operand length and byte
+-- is its final byte when nonempty. The empty path never reads byte.
+def lookup (len byte mode : Nat) : Nat := @lookup@
+def request (len byte : Nat) (dir : Bool) : Request := @request@
+
+theorem rmStat (len byte mode : Nat) :
+    lookup len byte mode =
+      if len ≠ 0 ∧ byte = 47 ∧ mode &&& 61440 ≠ 16384 then 20 else 0 := by
+  unfold lookup
+  grind
+
+theorem unlink (len byte : Nat) (dir : Bool) :
+    request len byte dir =
+      if dir then .call 512 else if len ≠ 0 ∧ byte = 47 then .reject 20 else .call 0 := by
+  unfold request
+  grind
+
+-- Even if the entry changes after lookup, the only operation allowed
+-- for a slash operand is AT_REMOVEDIR. Linux checks the type at removal.
+theorem directoryOnly (len mode flags : Nat) (dir : Bool) (nonempty : len > 0)
+    (ok : lookup len 47 mode = 0) (call : request len 47 dir = .call flags) :
+    mode &&& 61440 = 16384 ∧ dir = true ∧ flags = 512 := by
+  rw [rmStat] at ok
+  rw [unlink] at call
+  cases dir <;> simp_all [Nat.ne_of_gt nonempty]

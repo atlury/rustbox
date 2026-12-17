@@ -1,0 +1,63 @@
+"""Check that damaged evidence cannot produce a per-applet report."""
+import csv
+from io import StringIO
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+sweep,models,stage = (Path(p).resolve(strict=True) for p in sys.argv[1:])
+review = Path(__file__).with_name('review.py')
+
+
+def check(folder,reason=None):
+    p = subprocess.run([sys.executable,review,folder,models,stage],capture_output=True,text=True,timeout=30)
+    if reason:
+        if p.returncode!=1 or p.stdout or not p.stderr.startswith(reason):
+            sys.exit(f'expected rejection for {reason}, received {p.returncode} {p.stderr}')
+    elif p.returncode or p.stderr or len(list(csv.DictReader(StringIO(p.stdout))))!=310:
+        sys.exit('invalid baseline '+p.stderr)
+
+
+check(sweep)
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    log = 'aarch64-effects.log'
+    for item in sweep.iterdir():
+        if item.name not in (log,'effects.csv'):
+            (root/item.name).symlink_to(item)
+    source = (sweep/log).read_text()
+    table = (sweep/'effects.csv').read_bytes()
+    (root/'effects.csv').write_bytes(table)
+    for key,reason in (
+            ('LIMITS true --version 299','incomplete Boolean output limits'),
+            ('EFFECT rm slash-ri-symlink pass','missing guest case'),
+            ('EFFECT rm late-di pass','missing guest case'),
+            ('EFFECT find delete-empty/ pass','missing guest case'),
+            ('EFFECT unlink slash-dir pass','missing guest case'),
+            ('EFFECT false dispatch-direct pass','missing guest case'),
+            ('PRESSURE sort nonblock-stderr 2 2 sort missing','inconsistent release order')):
+        if key not in source:
+            sys.exit('missing control '+key)
+        # Remove the entire line, including any trailing console whitespace.
+        lines = source.splitlines(keepends=True)
+        i = next(i for i,line in enumerate(lines) if line.strip()==key)
+        (root/log).write_text(''.join(lines[:i]+lines[i+1:]))
+        check(root,reason)
+    (root/log).write_text(source)
+    rows = list(csv.DictReader(StringIO(table.decode())))
+    for name,field,change,reason in (
+            ('objdump','sha256',lambda _: '0'*64,'installed executable mismatch'),
+            ('rm','binary',lambda _: 'rust-init','installed executable mismatch'),
+            ('cat','checks',lambda s: s+' wave','missing or misattributed positive case'),
+            ('curl','checks',lambda s: s.replace('interface','kernel'),'missing or misattributed positive case')):
+        target = next(row for row in rows if row['name']==name)
+        old = target[field]
+        target[field] = change(old)
+        with (root/'effects.csv').open('w',newline='') as f:
+            writer = csv.DictWriter(f,fieldnames=rows[0])
+            writer.writeheader()
+            writer.writerows(rows)
+        check(root,reason)
+        target[field] = old
+print('310 rows verified and 11 incomplete or misattributed reports rejected')

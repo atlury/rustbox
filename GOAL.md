@@ -39,7 +39,9 @@ The [two-CPU checks](tests/qualification/README.md#blocked-and-failed-writes) ex
 
 The [label checks](tests/qualification/README.md#unsupported-security-labels) require `cp`, `mv`, `install`, `ginstall`, `mkdir`, `mkfifo` and `mknod` to reject unsupported label requests before changing files. `ls`, `dir`, `vdir` and `id` also reject explicit requests to display labels. Explicit SELinux and SMACK label selection remains unsupported.
 
-Full and compact installations respectively measure 5,610,056 and 5,144,752 executable bytes on ARM64 and 6,602,688 and 6,111,184 on x86_64. Only `rustbox-primitives` changed relative to `ff5c1dc2`, saving 1,488 bytes per installation on ARM64 and 1,632 bytes on x86_64. Production certification remains open for complete option semantics, kernel and filesystem race behavior, fault and deadlock coverage, and end-to-end refinement.
+[Directory-only operands](tests/qualification/README.md#directory-only-removal) keep their type requirement through lookup and removal. In the checked prompt schedules, `rm` leaves a replacement file, hard link or symlink intact. The kernel still chooses the entry at the time of removal. Another empty directory can occupy that name.
+
+Full and compact installations respectively measure 5,610,184 and 5,144,880 executable bytes on ARM64 and 6,602,944 and 6,111,440 on x86_64. Only `rustbox-primitives` changed relative to `2d314c8b`, adding 128 bytes per installation on ARM64 and 256 bytes on x86_64. Production certification remains open for complete option semantics, kernel and filesystem race behavior, fault and deadlock coverage, and end-to-end refinement.
 
 1. Derive algorithm invariants, worst-case time and space, and a termination argument from published results. Account for every local variation. See the [Two-Way search case](tests/release-mir/README.md#two-way-search).
 2. Identify observable requirements independently from POSIX.1-2024, the relevant Linux UAPI or protocol RFCs. Test failure outcomes and state preservation as well as success.
@@ -628,7 +630,7 @@ Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh
 
 [Arithmetic assertion checks](tests/release-mir/README.md#bounds-division-and-remainder-assertions) follow 4,005 ARM64 and 3,998 x86_64 assertion conditions to their producers. Each target includes 2,049 sites in 431 of the 1,763 bodies above. Four altered predicates failed in Lean per target. This verifies how emitted checks classify their operands. Proving that a caller always supplies valid inputs is separate.
 
-The [return checks](tests/release-mir/README.md#result-assignments-and-error-returns) require a live result at each explicit use and normal return in 12,631 bodies per target. They account for 54 moves out of the return place on each architecture. They also follow 7,414 ARM64 and 7,412 x86_64 Try branches and check result preservation after 7,400 ARM64 and 7,398 x86_64 error conversions across 1,809 bodies on each target under the documented cleanup assumptions. These counts overlap the local checks.
+The [return checks](tests/release-mir/README.md#result-assignments-and-error-returns) require a live result at each explicit use and normal return in 12,631 bodies per target. They account for 54 moves out of the return place on each architecture. They also follow 7,415 ARM64 and 7,413 x86_64 Try branches and check result preservation after 7,401 ARM64 and 7,399 x86_64 error conversions across 1,809 bodies on each target under the documented cleanup assumptions. These counts overlap the local checks.
 
 | Functional checks on release MIR | ARM64 | x86_64 |
 | --- | ---: | ---: |

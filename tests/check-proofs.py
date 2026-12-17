@@ -60,7 +60,8 @@ def tlc(name):
     if "Model checking completed. No error has been found." not in text or not match:
         raise RuntimeError(f"incomplete model check in {log}")
     print(name, "TLC passed", match[1], "states", flush=True)
-    flags = {"BackupRace":"NoReplace", "DeniedPeer":"NoRollback", "EntryRace":"Atomic", "FollowAppend":"Pinned",
+    flags = {"BackupRace":"NoReplace", "DeniedPeer":"NoRollback", "DirectoryOperand":"Recheck",
+             "EntryRace":"Atomic", "FollowAppend":"Pinned",
              "StagedReplace":"Staged"}
     if name in flags:
         flag = flags[name]
@@ -70,8 +71,15 @@ def tlc(name):
                     out / (name+".Replace.log"), expected=12)
         if "Invariant Preserved is violated" not in trace:
             raise RuntimeError("missing invariant failure in "+name)
+    if name == "DirectoryOperand":
+        (work / "Guard.cfg").write_text(cfg.replace("Guard = TRUE","Guard = FALSE"))
+        trace = run(work, [*command,"-config","Guard.cfg",name],
+                    out / "DirectoryOperand.Guard.log", expected=12)
+        if "Invariant Preserved is violated" not in trace:
+            raise RuntimeError("missing file-only removal failure")
     waits = {"WriterProgress":[("Stuck","DrainBeforeJoin"), ("Held","UnlockOnExit"),
                               ("WouldBlock","ReturnOnWouldBlock")],
+             "DirectoryOperand":[("Stuck","FinishError")],
              "DeniedPeer":[("Stuck","DropBeforeWrite")]}
     if name in waits:
         config = (work / (name+".cfg")).read_text()

@@ -156,7 +156,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,387 | 3,375 |
+| Direct checks in [effects.py](effects.py) | 3,419 | 3,407 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | One-byte short-write cases | 507 | 505 |
@@ -234,10 +234,16 @@ the checks run. Untested options, inputs and schedules remain open.
 
 ## Per-applet review
 
-Run `python3 tests/qualification/review.py "$out" "$models" >review.csv`
+Run `python3 tests/qualification/review.py "$out" "$models" "$stage" >review.csv`
 with the installed sweep directory and the fresh output directory of
 [check-proofs.py](../check-proofs.py) for the same revision. The report
 tracks each installed spelling separately across both architectures.
+Supply the same installed stage to recheck each name, executable and
+SHA-256 against the CSV. Omitting it allows offline inspection of the
+logs without rechecking the installed files. Both modes require consistent
+hashes for aliases and the assigned integration suite for each name.
+Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
+to check rejection of eleven incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -266,6 +272,57 @@ remaining workspace against either serial order. Each pair contributes
 two applet results. The [model](../../proofs/EntryRace.tla) assumes an
 atomic operation. Concurrent parent replacement and nonreturning kernel
 calls remain open.
+
+### Directory-only removal
+
+At `2d314c8b`, nine of the first 15 cases failed per installation. While
+`rm` waits for its first answer, a second operand ending in slashes can
+change. Decline the first removal and supply an affirmative answer for
+any further prompt. In all three modes (`-i`, `-di`, `-ri`), require
+ENOTDIR and no second prompt for a replacement file, hard link or symlink.
+A missing entry must report ENOENT. An unchanged empty directory may be
+removed only in the latter two modes. Check exact messages, status and
+a workspace snapshot that includes inode numbers, contents and link counts.
+
+Two more cases change the entry after the directory prompt. The replacement
+hard link must survive. Three controls cover `unlink` refusing a directory
+operand and `find -delete` removing a symlink or an empty directory.
+The [compiled decisions](../release-mir/README.md#directory-requirements-during-removal)
+and [model](../../proofs/DirectoryOperand.tla) distinguish lookup from the
+kernel type check. TLC visited 768 states for one prepared slash operand,
+three callers, five possible entry kinds at each point and three fault
+choices. Removing either check violates preservation. Preventing error
+completion causes deadlock. Progress assumes weak fairness, returning
+calls and supplied prompt answers. Same-type replacement, recursive
+descent and a peer changing the parent are outside this model.
+
+### Boolean status commands
+
+The [independent expectations](booleans.py) cover four routes for each
+name, including both multicall prefixes together. Ordinary arguments
+are silent, including invalid UTF-8, an empty argument, near matches,
+and combinations of information flags. Only a lone `--help` or
+`--version` prints. Verify the entire message. With successful output,
+`true` returns 0 and `false` returns 1. When both streams fail, each
+returns 1. Keep stdin open without providing data during these checks.
+
+| Applet | Silent arguments | Help | Version | Dispatch routes |
+| --- | --- | --- | --- | --- |
+| `true` | Exit 0 | 477 bytes, exit 0 | 298 bytes, exit 0 | 4 of 4 |
+| `false` | Exit 1 | 481 bytes, exit 1 | 299 bytes, exit 1 | 4 of 4 |
+
+For each flag on the direct route, set the file limit in the child to
+every value from zero to the exact message size. Verify the full prefix,
+diagnostic and exit status for every limit. Per installation that gives
+478 and 299 limits for `true`, 482 and 300 for `false`. These are four
+grouped checks in the direct total. The [dispatch](../release-mir/port_paths.py)
+and [write](../release-mir/Output.lean.in) checks assume the formatter
+and system call contracts. The two writers have independent sinks.
+[Lean](../release-mir/README.md#from-output-requests-to-process-status)
+checks accepted stdout bytes and status under arbitrary interleavings
+of the two callers' separate reply streams.
+Progress requires a reader or a reported failure and finitely many
+interruptions. Shared output interleaving remains outside this claim.
 
 ### Blocked and failed writes
 
@@ -300,7 +357,7 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 13,524 direct checks,
+The two architectures and two profiles contribute 13,652 direct checks,
 including 8,096 writer pairs and 2,024 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the

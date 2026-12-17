@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import boundary
+import boundary, booleans
 import hashlib, os, re, shlex, stat, subprocess, sys, tarfile, time, zipfile
 
 stage = Path(sys.argv[1]).resolve(strict=True)
@@ -70,6 +70,73 @@ def reject(cmd, label, args):
         changed = [f for f in before.keys()|after.keys() if before.get(f)!=after.get(f)]
         record(cmd,label,p.returncode==1 and p.stderr and not p.stdout and not changed,
                (p.returncode,changed,p.stdout,p.stderr))
+
+
+# A second operand ending in '/' remains directory-only even when the
+# entry changes while the first prompt is awaiting an answer.
+for option in ('-i','-di','-ri'):
+    for kind in ('file','hardlink','symlink','missing','directory'):
+        with workspace(), boundary.deadline(('rm',option,kind)) as stack:
+            files()
+            cmd = [stage/'rm',option,'src','empty///']
+            task = stack.enter_context(subprocess.Popen(
+                cmd,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+            stack.callback(task.kill)
+            prompt = b"rm: remove regular file 'src'? "
+            first = task.stderr.read(len(prompt))
+            if first!=prompt or task.poll() is not None:
+                raise RuntimeError((cmd,first))
+            if kind!='directory':
+                Path('empty').rename('saved')
+                if kind=='file':
+                    Path('empty').write_bytes(b'keep')
+                elif kind=='hardlink':
+                    os.link('dst','empty')
+                elif kind=='symlink':
+                    Path('empty').symlink_to('dir')
+            expected = snapshot()
+            out,err = task.communicate(b'n\ny\n')
+            success = kind=='directory' and option!='-i'
+            if success:
+                del expected['empty']
+                message = b"rm: remove directory 'empty/'? "
+            else:
+                reason = {'directory':b'Is a directory','missing':b'No such file or directory'}
+                message = b"rm: cannot remove 'empty/': "+reason.get(kind,b'Not a directory')+b'\n'
+            record('rm','slash'+option+'-'+kind,
+                   task.returncode==int(not success) and not out and err==message and snapshot()==expected,
+                   (task.returncode,out,err,snapshot()==expected))
+
+# After a directory prompt, removal itself must still require a directory.
+for option in ('-di','-ri'):
+    with workspace(), boundary.deadline(('rm',option)) as stack:
+        files()
+        task = stack.enter_context(subprocess.Popen(
+            [stage/'rm',option,'empty/'],env=env,stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+        stack.callback(task.kill)
+        prompt = b"rm: remove directory 'empty/'? "
+        if task.stderr.read(len(prompt))!=prompt or task.poll() is not None:
+            raise RuntimeError(task.args)
+        Path('empty').rename('saved')
+        os.link('dst','empty')
+        expected = snapshot()
+        out,err = task.communicate(b'y\n')
+        record('rm','late'+option,task.returncode==1 and not out and
+               err==b"rm: cannot remove 'empty/': Not a directory\n" and snapshot()==expected,
+               (task.returncode,out,err,snapshot()==expected))
+
+with workspace():
+    files()
+    expected = snapshot()
+    p = run(['unlink','empty/'])
+    record('unlink','slash-dir',p.returncode==1 and not p.stdout and
+           b'empty/' in p.stderr and snapshot()==expected,(p.returncode,p.stdout,p.stderr))
+    for path in ('sym','empty/'):
+        p = run(['find',path,'-delete'])
+        del expected[path.rstrip('/')]
+        record('find','delete-'+path,p.returncode==0 and not p.stdout and not p.stderr and
+               snapshot()==expected,(p.returncode,p.stdout,p.stderr,snapshot()==expected))
 
 
 for name in 'cp mv ln install ginstall link'.split():
@@ -493,6 +560,7 @@ with workspace() as tmp:
     p=run(['rustbox-accounts','passwd','-S','rb-missing'])
     record('rustbox-accounts','missing-account',p.returncode==1 and b'passwd' in p.stderr and not p.stdout,
            (p.returncode,p.stderr))
+booleans.exercise(stage, workspace, files, snapshot, record, env)
 boundary.exercise(stage, workspace, files, snapshot, run, record, env)
 print('EFFECTS',len(seen),'failed',failed)
 sys.exit(bool(failed))

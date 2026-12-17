@@ -88,7 +88,13 @@ impl Sys {
     }
     pub fn rm_stat(&self, fd: i32, name: &[u8]) -> Result<libc::stat, i32> {
         let (d, n) = self.rm_at(fd, name)?;
-        crate::stat(open(d, &n, PIN)?.0).map_err(|_| errno())
+        // The cached leaf has no trailing slash. Its type may have changed
+        // since preparation, so enforce the original operand on this open.
+        let st = crate::stat(open(d, &n, PIN)?.0).map_err(|_| errno())?;
+        if matches!(name, [.., b'/']) && st.st_mode & libc::S_IFMT != libc::S_IFDIR {
+            return Err(libc::ENOTDIR);
+        }
+        Ok(st)
     }
     pub fn rm_parent_stat(&self, fd: i32, name: &[u8]) -> Result<libc::stat, i32> {
         let (d, _) = self.rm_at(fd, name)?;
@@ -116,6 +122,11 @@ impl Sys {
     }
     pub fn rm_unlink(&self, fd: i32, name: &[u8], dir: bool) -> Result<(), i32> {
         let (d, n) = self.rm_at(fd, name)?;
+        // A file-only request (including unlink) must never consume a
+        // directory operand. Directory requests use the kernel's type check.
+        if !dir && matches!(name, [.., b'/']) {
+            return Err(libc::ENOTDIR);
+        }
         let rc = unsafe { libc::unlinkat(d, n.as_ptr(), if dir { libc::AT_REMOVEDIR } else { 0 }) };
         if rc < 0 { Err(errno()) } else { Ok(()) }
     }

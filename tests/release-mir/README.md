@@ -444,7 +444,7 @@ boots do not test physical disks, firmware or an uninterruptible helper.
 
 ### From output requests to process status
 
-[Ten composition theorems](Output.lean.in) reuse the generated
+[Thirteen composition theorems](Output.lean.in) reuse the generated
 dispatch, CRT, Linux adapter and file proofs. Replay them with
 `lean "$out/aarch64-output.lean"` and the x86_64 equivalent.
 [The reader](output_path.py) also binds the errno load, the forwarding
@@ -483,6 +483,16 @@ claim, even when the mutated graph still translates.
   panic handlers take separate paths. For true and false help and version
   output, the checker follows both stdout and any subsequent diagnostic.
   Formatting and the setup result are inputs to that proof.
+* `servicedWrite` rules out an unfinished or invalid write when no reply
+  exceeds its request and the stream supplies at least one non-EINTR
+  reply per original byte. A finite trace may be padded after completion.
+  `booleanDelivery` then requires the complete message and usual exit
+  status, or a proper prefix and status 1. The diagnostic needs the same
+  service assumption only on the error path. `booleanIsolation` permits
+  any interleaving of a peer's replies while preserving the local
+  stdout and stderr replies. It proves the same accepted bytes and status
+  for the selected caller. This assumes separate processes and independent
+  sink behavior. It gives no atomicity guarantee for a shared file.
 
 The model assumes serialized calls, a normal return from formatting,
 standard library and allocation contracts, stable errno and Linux write
@@ -536,8 +546,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,318 | 14,318 |
-| Blocks | 275,918 | 275,900 |
-| Blocks in bodies with local checks | 275,918 | 275,900 |
+| Blocks | 275,937 | 275,919 |
+| Blocks in bodies with local checks | 275,937 | 275,919 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
@@ -594,9 +604,9 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,318 | 14,318 |
-| Block and flag combinations | 291,463 | 291,445 |
-| Explicit non-consuming uses including value returns | 234,180 | 233,992 |
-| Consuming uses including whole drops | 225,749 | 225,739 |
+| Block and flag combinations | 291,482 | 291,464 |
+| Explicit non-consuming uses including value returns | 234,197 | 234,009 |
+| Consuming uses including whole drops | 225,759 | 225,749 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
 | Blocks in the 1,763-body subset | 69,702 | 69,689 |
 | Independently rejected mutations in that subset | 1,763 | 1,763 |
@@ -672,19 +682,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,414 ARM64 and 7,412 x86_64
+[The error reader](residual.py) checks all 7,415 ARM64 and 7,413 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,318 and 5,317 cases respectively. The remaining successful
+Continue in 5,319 and 5,318 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,809 bodies on each target there are 7,400
-conversions on ARM64 and 7,398 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,809 bodies on each target there are 7,401
+conversions on ARM64 and 7,399 on x86_64. Of these, 200 use constant Err
 and 603 use None on each target. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
 entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
@@ -2063,7 +2073,7 @@ exercise every filesystem or thread interleaving.
 
 ## File and environment bindings
 
-The [reader](filebindings.py) checks 143 graphs, 3,679 blocks and 57
+The [reader](filebindings.py) checks 143 graphs, 3,698 blocks and 57
 promoted constants with 63 x86_64 graph variants and two pointer signature
 changes. In the earlier 141-graph run, Lean rejected 141 altered [local claims](FileBindings.lean.in).
 The graph comparison distinguished 20,944 changes on ARM64 and 20,856
@@ -2384,6 +2394,23 @@ There is no guarantee of detecting truncation followed by regrowth
 between samples, or of delivering bytes concurrently rewritten during
 a read. A short positional read is an error.
 
+### Directory requirements during removal
+
+The [reader](removal_path.py) matches the release graphs for `rm_stat` and
+`rm_unlink`. It projects the final-byte tests, mode mask, directory tag,
+error code and flags from the paths after successful parent lookup and,
+for the type decision, a successful stat. [Lean](RemovalPath.lean.in)
+requires a directory type for a nonempty operand ending in byte 47. A
+file-only request for such a name returns ENOTDIR before the syscall.
+The only permitted removal flag is AT_REMOVEDIR. Six altered decisions
+must fail on each target, including bypasses of each check.
+
+This assumes correct resolution of the parent and leaf, the stat layout
+and Linux removal semantics. The proof treats the length, last byte and
+mode as inputs. It does not establish identity across a later rename.
+The [guest and model checks](../qualification/README.md#directory-only-removal)
+cover type changes at two distinct points.
+
 ### Link and unlink
 
 [The reader](link_trace.py) projects ordinary operand paths for `link` and
@@ -2406,13 +2433,13 @@ returning operation. Using stale initial state must violate preservation.
 Preventing a failed caller from completing must produce a deadlock.
 
 The [installed sweep](../qualification/README.md#installed-command-sweep)
-replays 22 operand counts, statuses and diagnostic flags per installation
+replays 27 operand counts, statuses and diagnostic flags per installation
 against the projection. Observations alone cannot distinguish preparation
 failure from a failed request. Guest checks also compare symlink identity,
 link counts and contents, and run eight pairs of creators and eight pairs
 of removers. [Mixed pairs](../qualification/README.md#per-applet-review)
 also check both starting states and permission failures. Scheduling may
-serialize the pair. The 22 Lean observations exclude these concurrent runs.
+serialize the pair. The 27 Lean observations exclude these concurrent runs.
 
 ### Numbered backups
 

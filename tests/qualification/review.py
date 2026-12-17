@@ -2,9 +2,13 @@
 import csv, shlex
 from pathlib import Path
 import sys
+from installed_names import inventory, positive, suites
 
-sweep, proofs = map(Path, sys.argv[1:])
-for model in ('EntryRace','WriterProgress','DeniedPeer'):
+if len(sys.argv) not in (3,4):
+    sys.exit('review.py SWEEP MODELS [STAGE]')
+sweep, proofs = map(Path, sys.argv[1:3])
+installed = inventory(Path(sys.argv[3]).resolve()) if len(sys.argv)==4 else None
+for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
     for suffix in ('.tla','.cfg'):
         src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
         if src.read_bytes() != (proofs/model/src.name).read_bytes():
@@ -15,6 +19,8 @@ for model in ('EntryRace','WriterProgress','DeniedPeer'):
         logs['WouldBlock'] = 'Deadlock reached'
     else:
         logs['Replace'] = 'Invariant Preserved is violated'
+    if model=='DirectoryOperand':
+        logs['Guard'] = 'Invariant Preserved is violated'
     for tag,expected in logs.items():
         if expected not in (proofs/f'{model}.{tag}.log').read_text():
             sys.exit('missing model result '+model+' '+tag)
@@ -22,8 +28,12 @@ for model in ('EntryRace','WriterProgress','DeniedPeer'):
 # Cross-check the blocked and failing processes against each other and the sweep.
 observed, prefixes, passed = {},{},set()
 for arch in ('aarch64','x86_64'):
+    removal = (sweep/arch/(arch+'-removalpath.log')).read_text()
+    if 'sorryAx' in removal or any(removal.count(f"'Checked.{claim}' depends on axioms:")!=1
+                                   for claim in ('rmStat','unlink','directoryOnly')):
+        sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3387),('compact',3375)]:
+    for mode,count in [('full',3419),('compact',3407)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -32,6 +42,10 @@ for arch in ('aarch64','x86_64'):
             sys.exit('incomplete section '+arch+' '+mode)
         if section.count('14 BIND comparisons and 12 independent DNS checks passed')!=1:
             sys.exit('missing DNS results '+arch+' '+mode)
+        limits = [line for line in section if line.startswith('LIMITS ')]
+        if sorted(limits)!=['LIMITS false --help 482','LIMITS false --version 300',
+                            'LIMITS true --help 478','LIMITS true --version 299']:
+            sys.exit('incomplete Boolean output limits '+arch+' '+mode)
         for suite in ('nine','wave','kernel','archive','interface'):
             path = (sweep/mode/f'{arch}-interface.log' if suite=='interface'
                     else sweep/f'{arch}-{mode}-{suite}.log')
@@ -95,16 +109,25 @@ def outcome(arch,mode,name,label):
     return f'{cmd} ({normal}/{broken})'
 
 
-rows = {}
+rows, binaries = {},{}
 with (sweep/'effects.csv').open() as f:
     for r in csv.DictReader(f):
         key = r['arch'],r['profile']
         name = r['name']
+        identity = r['binary'],r['sha256']
+        if installed is not None and installed.pop((*key,name),None)!=identity:
+            sys.exit('installed executable mismatch '+str((*key,name)))
+        digest = binaries.setdefault((*key,r['binary']),r['sha256'])
+        if len(digest)!=64 or any(c not in '0123456789abcdef' for c in digest) or digest!=r['sha256']:
+            sys.exit('invalid or inconsistent executable hash '+name)
         labels = r['checks'].split()
         cases = set(labels)
         if len(cases)!=len(labels):
             sys.exit('duplicate case '+name)
-        for case in cases - {'dns','wave','nine','archive','kernel','interface'}:
+        expected = {suite for suite,names in suites.items() if name in names.split()}
+        if cases & suites.keys()!=expected or positive.isdisjoint(cases):
+            sys.exit('missing or misattributed positive case '+name)
+        for case in cases - suites.keys():
             visit = (*key,name,case)
             if visit not in passed:
                 sys.exit('missing direct evidence '+str(visit))
@@ -114,7 +137,7 @@ with (sweep/'effects.csv').open() as f:
             sys.exit(f'duplicate or incomplete evidence {name} {key}')
         group[key] = cases
 
-if len(rows)!=310 or not {'objdump','link','unlink'} <= rows.keys():
+if installed or len(binaries)!=54 or len(rows)!=310 or not {'objdump','link','unlink'} <= rows.keys():
     sys.exit('incomplete command inventory')
 pairs = {f'mixed-{p}-{d}-{i}' for p in range(2) for d in range(4) for i in range(2)}
 pairs.update(f'contend{i}' for i in range(8))
@@ -152,8 +175,12 @@ for name,group in sorted(rows.items()):
             sys.exit('inconsistent observed command or status for '+name)
         (positive if case in replays else outcomes).append(items.pop())
     if name in ('true','false'):
+        dispatch = {'dispatch-'+route for route in
+                    ('direct','rustbox-env','rustbox-primitives','rustbox-primitives-rustbox-env')}
+        if not dispatch <= cases:
+            sys.exit('missing Boolean dispatch cases for '+name)
         for flag in ('--help','--version'):
-            if not {'pair-info'+flag+'-stdout','pair-ignored'+flag+'-silent'} <= cases:
+            if not {'pair-info'+flag+'-stdout','pair-ignored'+flag+'-silent','limits'+flag} <= cases:
                 sys.exit('missing argument class for '+name)
     if name=='time' and not {'pair-child-failure-stderr','pair-child-success-stderr'} <= cases:
         sys.exit('missing timing result')
@@ -167,6 +194,24 @@ for name,group in sorted(rows.items()):
     if name=='yes':
         fault += ', full stdout'
     progress = 'partial: both release orders and nonblocking pair exited within 8 s'
+    if name in ('true','false'):
+        fault += ' + all help and version byte limits and simultaneous output and diagnostic failures'
+        progress += ' + four invocation forms with stdin held open'
+    if name=='rm':
+        required = {'slash'+option+'-'+kind for option in ('-i','-di','-ri')
+                    for kind in ('file','hardlink','symlink','missing','directory')}
+        if not (required | {'late-di','late-ri'}) <= cases:
+            sys.exit('missing rm directory operand checks')
+        race += ' + directory type before lookup and at removal'
+        fault += ' + changed and missing directory operand'
+        progress += ' + fair DirectoryOperand model'
+    if name=='find' and not {'delete-sym','delete-empty/'} <= cases:
+        sys.exit('missing find removal controls')
+    if name=='unlink':
+        if 'slash-dir' not in cases:
+            sys.exit('missing unlink directory refusal')
+        fault += ' + directory-only operand'
+        progress += ' + fair DirectoryOperand model'
     if 'success' in cases and name!='sync':
         if not {'denied-close','denied-resume'} <= cases:
             sys.exit('missing denied caller for '+name)
