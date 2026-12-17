@@ -102,6 +102,14 @@ if sys.argv[2:]==['--stage-open']:
     sys.exit(int(failed!=0))
 
 
+if sys.argv[2:]==['--move-mixed-limits']:
+    standard_cli.move_mixed_limits(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=6:
+        raise ValueError(('incomplete mixed move limits',len(seen)))
+    print('MOVE_MIXED_LIMITS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--move-mixed']:
     standard_cli.move_mixed(stage,workspace,files,snapshot,record,env)
     if len(seen)!=4:
@@ -673,7 +681,8 @@ standard_cli.copy_parent_errors(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_pairs(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_pairs(stage, workspace, files, snapshot, record, env, cross_parent=True)
 standard_cli.move_entries(stage, workspace, files, snapshot, record, env)
-standard_cli.move_entries(stage, workspace, files, snapshot, record, env, local_only=True)
+standard_cli.move_entries(stage, workspace, files, snapshot, record, env, batches=True)
+standard_cli.move_mixed(stage, workspace, files, snapshot, record, env)
 standard_cli.move_rebind(stage, workspace, files, snapshot, record, env)
 standard_cli.move_exchange(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_peer(stage, workspace, files, snapshot, record, env)

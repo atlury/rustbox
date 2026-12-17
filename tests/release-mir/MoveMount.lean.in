@@ -32,6 +32,14 @@ def step (more failed saved different : Bool) : Action := @step@
 def source (swap : Bool) : Nat := @src@
 def rights (swap narrow tree : Bool) : Nat := @dst@
 
+def samePin : Bool := @pinId@
+def pinBits (narrow regular saved failed same : Bool) : Option Nat := @matchPin@
+def checkedOpen : Bool := @ro@
+def checkedCreate : Bool := @create@
+def creation (readOnly notLink : Bool) : Bool := @creation@
+def exclusiveFlags : Nat := @exclusive@
+def reopen (readOnly moveJob : Bool) : Nat := @reopen@
+
 -- A missing mount ID represents a failed lookup. Each back edge consumes
 -- one parent. The first differing ID ends the scan before the next lookup.
 def scan (first : Option Nat) : List (Option Nat) → Action
@@ -69,6 +77,22 @@ theorem treeRights : ∀ dir narrow : Bool,
     extra dir narrow = (if dir && narrow then 8128 else 0) ∧
     (rights false true dir &&& 16390) = 0 ∧
     (source false ||| extra true true ||| 8) = rights false true true := by decide
+
+theorem mixedPin : samePin ∧ ∀ narrow regular saved failed same : Bool,
+    pinBits narrow regular saved failed same =
+      if narrow || !regular || !saved then some 0 else if failed then none
+      else if same then some 16386 else some 0 := by decide
+
+theorem localFile : ∀ tree : Bool,
+    pinBits false true true false true = some ((rights false false tree &&& 16390) - 4) ∧
+    (4 ||| 16386) = (rights false false tree &&& 16390) := by decide
+
+-- The only writable creation flags include both O_CREAT and O_EXCL.
+-- Reopening through the descriptor directory must stay read-only on moves.
+theorem moveOpen : checkedOpen ∧ checkedCreate ∧ exclusiveFlags = 524481 ∧
+    (∀ readOnly notLink : Bool, creation readOnly notLink = (!readOnly && notLink)) ∧
+    (exclusiveFlags &&& 193) = 193 ∧ ∀ readOnly moveJob : Bool,
+    reopen readOnly moveJob = (if readOnly || moveJob then 526336 else 526337) := by decide
 
 theorem bothDirections : ∀ tree : Bool, source true = rights true true tree ∧
     source true = 16368 ∧ (source true &&& 16398) = 0 := by decide

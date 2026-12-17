@@ -39,7 +39,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3744),('compact',3732)]:
+    for mode,count in [('full',3749),('compact',3737)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -185,7 +185,9 @@ for name,group in sorted(rows.items()):
             required.add('stage-leading')
         required.update(('stage-open','stage-peer-close','stage-peer-drain'))
         if name=='mv':
-            required.update('entry-'+label for label in ('tree','empty','exchange','tree-mix'))
+            required.update('entry-'+label for label in ('tree','empty','exchange','mix','tree-mix'))
+            required.update('mixed-'+first+'-'+mode for first in ('local','foreign')
+                            for mode in ('copy','refuse'))
             required.update('rebind-'+parent+'-'+answer for parent in ('source','destination','both')
                             for answer in ('accept','decline'))
             required.update('exchange-'+label for label in

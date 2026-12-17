@@ -236,10 +236,12 @@ pub(super) fn for_files(
     // The IDs refer to the already pinned parents, not the operand strings.
     let mut rename_only = job == Job::Move;
     let exchange = rename_only && exchange;
+    let mut mount = None;
     if rename_only && !exchange {
-        let mut mount = None;
-        for dir in src.iter().chain(dst) {
-            let id = parent_mount_id(dir)?;
+        // Multi-source moves share a pinned destination directory. Remember
+        // its mount even when the first source is on another filesystem.
+        for dir in dst.iter().chain(src) {
+            let id = pinned_mount_id(dir)?;
             if let Some(first) = mount {
                 if first != id {
                     rename_only = false;
@@ -255,7 +257,8 @@ pub(super) fn for_files(
     const SWAP: u64 = REFER | REMOVE | MAKE_DIR | MAKE_NON_DIR;
     let mut tree = false;
     for f in reads {
-        let dir = super::stat(f.0)?.st_mode & libc::S_IFMT == libc::S_IFDIR;
+        let kind = super::stat(f.0)?.st_mode & libc::S_IFMT;
+        let dir = kind == libc::S_IFDIR;
         tree |= dir;
         let mut access = READ_FILE;
         if dir {
@@ -264,6 +267,15 @@ pub(super) fn for_files(
                 // Match destination creation rights on the moved tree itself,
                 // without granting them on its parent or other source entries.
                 access |= MAKE_DIR | MAKE_NON_DIR;
+            }
+        } else if !rename_only && kind == libc::S_IFREG {
+            if let Some(target) = mount {
+                // A mixed batch needs writable new files at the destination.
+                // Match those bits on the pinned local inode for REFER. The
+                // move filter permits writable opens only with O_CREAT|O_EXCL.
+                if pinned_mount_id(f)? == target {
+                    access |= WRITE | TRUNCATE;
+                }
             }
         }
         add_rule(&rules, f.0, access, "confine file operand")?;
@@ -1407,7 +1419,7 @@ fn filter(
                 ins(BPF_EQUAL, 0, 4, proc_fd as u32),
                 ins(BPF_LOAD, 0, 0, 32),
                 ins(BPF_EQUAL, 1, 0, flags as u32),
-                ins(BPF_EQUAL, 0, 1, if read_only { flags } else { flags | libc::O_WRONLY } as u32),
+                ins(BPF_EQUAL, 0, 1, if read_only || job == Job::Move { flags } else { flags | libc::O_WRONLY } as u32),
                 ALLOW,
                 DENY,
             ]);
@@ -1558,26 +1570,26 @@ pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
     Ok(())
 }
 
-// Compare the pinned parent mounts, including bind mounts of the same device.
-fn parent_mount_id(dir: &Fd) -> Result<u64, String> {
+// Compare pinned mounts, including bind mounts of the same device.
+fn pinned_mount_id(pin: &Fd) -> Result<u64, String> {
     let mut st = core::mem::MaybeUninit::<libc::statx>::zeroed();
-    // AT_EMPTY_PATH requests the already open directory. The kernel fills
+    // AT_EMPTY_PATH requests the already open object. The kernel fills
     // the statx buffer on success and identifies valid fields in stx_mask.
     if unsafe {
         libc::syscall(
             libc::SYS_statx,
-            dir.0,
+            pin.0,
             c"".as_ptr(),
             libc::AT_EMPTY_PATH,
             libc::STATX_MNT_ID,
             st.as_mut_ptr(),
         )
     } != 0 {
-        return Err(failure("statx move parent"));
+        return Err(failure("statx move operand"));
     }
     let st = unsafe { st.assume_init() };
     if st.stx_mask & libc::STATX_MNT_ID == 0 {
-        return Err("missing move parent mount ID".into());
+        return Err("missing move operand mount ID".into());
     }
     Ok(st.stx_mnt_id)
 }

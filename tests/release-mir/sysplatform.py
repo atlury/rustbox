@@ -49,7 +49,7 @@ def validate(arch, files, out):
              "archive_session available build_allow_bst check_edit_script check_input_type "
              "close_extra_fds configuration configure_loop descriptor_names diff disk_target each "
              "each_elf edit_script edit_tree editor efi elf_input elf_reports emit_allow_tree "
-             "emit_arg_in failure fd_num_cstr fd_path file file_reader filter_output for_files parent_mount_id generate "
+             "emit_arg_in failure fd_num_cstr fd_path file file_reader filter_output for_files pinned_mount_id generate "
              "generator_inputs init_args input_fd kernel_log key_input key_pair limit_caps "
              "limit_resources lock_directory login_database loop_free map_insert optional_open outputs "
              "patch_files patch_output pin_directory pin_file pin_input pipe prepare_sort primitives "
@@ -59,8 +59,8 @@ def validate(arch, files, out):
              "transform_file unix_time volume wait_shell wipe_bytes workers write_record").split()
     x86 = ['termOpen', 'script', 'envVar', 'envArg', 'pivot', 'mount', 'diskUsage', 'kind', 'terminal', 'nanosleep', 'config', 'dropPatch', 'patchFiles', 'editRead', 'editSave', 'generate', 'efiDir', 'readVar', 'selectVar', 'read', 'lockDir', 'replaceable', 'prepare', 'patchOutput', 'edit', 'editArg', 'publish', 'privateIndex', 'replaceableIndex', 'keyInput', 'keyPair', 'restrict', 'forFiles', 'parentMount', 'filter', 'fileReader', 'streamOpen', 'prepareSortPath', 'inputType', 'namespaces', 'size', 'sizeBlocks', 'matchesType', 'rootedReader', 'directories', 'children', 'childArg', 'regular', 'walkArg', 'reopen', 'sameDiff', 'diffChildren', 'diffArg', 'diskTarget', 'swap', 'loopFree', 'configure', 'relabelArg', 'kernelLog', 'addresses', 'descriptors', 'readSource', 'pinDir', 'rootedInput', 'readBytes', 'archive', 'fdPath', 'openInput', 'outputs']
     files = [p for p in files if p.name.startswith("rustbox_sys-") and "fn paths::" in p.read_text()]
-    poll = "rustbox_sys sandbox::filter::promoted[29] _1 = [const libc::SYS_ppoll"
+    poll = "rustbox_sys sandbox::filter::promoted[30] _1 = [const libc::SYS_ppoll"
     tail = "]; _0 = &_1; return;"
     variants = [(poll+tail, poll+", const libc::SYS_poll"+tail)]
     return certify(arch, out, files, "sysplatform", "Platform", "PlatformConstants",
-                   crates, 93, names, x86, scope, x86_constants=variants)
+                   crates, 94, names, x86, scope, x86_constants=variants)

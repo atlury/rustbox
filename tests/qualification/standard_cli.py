@@ -508,7 +508,7 @@ def stage_open(stage,workspace,files,snapshot,record,env):
                    and before==snapshot(),(p.returncode,p.stdout,p.stderr,before==snapshot()))
 
 
-def move_entries(stage,workspace,files,snapshot,record,env,*,batches=False,local_only=False):
+def move_entries(stage,workspace,files,snapshot,record,env,*,batches=False):
     """Track moved directory entries by inode, including non-regular files."""
     from pathlib import Path
     from tempfile import TemporaryDirectory
@@ -517,8 +517,6 @@ def move_entries(stage,workspace,files,snapshot,record,env,*,batches=False,local
 
     cases = (('tree','empty','exchange','mix','tree-mix') if batches else
              ('fifo','sym','dirsym','dangling','backup','multi'))
-    if local_only:
-        cases = ('tree','empty','exchange','tree-mix')
     for case in cases:
         with workspace(),TemporaryDirectory(dir='/dev') as other:
             files()
@@ -563,7 +561,7 @@ def move_entries(stage,workspace,files,snapshot,record,env,*,batches=False,local
             record('mv','entry-'+case,p.returncode==0 and p.stdout==out and not p.stderr and intact,
                    (p.returncode,p.stdout,p.stderr,intact))
 
-    if batches or local_only:
+    if batches:
         return
     for flag in ('-v','--no-copy'):
         with workspace(),TemporaryDirectory(dir='/dev') as other:
@@ -895,4 +893,45 @@ def move_mixed(stage,workspace,files,snapshot,record,env):
                 intact = intact and stage_intact(b'dir/',expected,after)
                 label = 'mixed-'+('foreign' if foreign_first else 'local')+('-refuse' if no_copy else '-copy')
                 record('mv',label,intact and p.returncode==int(no_copy) and p.stdout==out and p.stderr==err,
+                       (p.returncode,p.stdout,p.stderr,intact))
+
+
+def move_mixed_limits(stage,workspace,files,snapshot,record,env):
+    """An independent local rename must survive a failed or refused foreign copy."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    for foreign_first in (False,True):
+        for case in ('write','tree','tree-refuse'):
+            with workspace(),TemporaryDirectory(dir='/dev') as other:
+                files()
+                remote = stage_source('mv',other)
+                original = source_state(remote)
+                tree = case.startswith('tree')
+                local = 'empty' if tree else 'src'
+                if tree:
+                    os.link('src','empty/child')
+                else:
+                    os.link('src','survivor')
+                    os.link('dst','dir/input')
+                dest = 'dir/'+local
+                os.rename(local,dest)
+                expected = snapshot()
+                os.rename(dest,local)
+                sources = [remote,local] if foreign_first else [local,remote]
+                flags = ['--no-copy'] if case=='tree-refuse' else []
+                p = subprocess.run([stage/'mv',*flags,*sources,'dir'],env=env,input=b'',
+                                   capture_output=True,timeout=8,preexec_fn=None if tree else short_file)
+                after = snapshot()
+                intact = remote.exists() and source_state(remote)==original
+                if case=='tree':
+                    err = b''
+                    intact = (not remote.exists() and Path('dir/input').is_file() and
+                              after.pop('dir/input')[-1]==b'new')
+                elif tree:
+                    err = f"mv: cannot move '{remote}' to 'dir/input': Invalid cross-device link\n".encode()
+                else:
+                    err = b"mv: error writing 'dir/input': File too large\n"
+                intact = intact and stage_intact(b'dir/',expected,after)
+                label = 'limit-'+('foreign-' if foreign_first else 'local-')+case
+                record('mv',label,intact and p.returncode==int(bool(err)) and not p.stdout and p.stderr==err,
                        (p.returncode,p.stdout,p.stderr,intact))
