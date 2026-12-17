@@ -60,4 +60,20 @@ edit('text/awk.rs', '4c50318eace71d56b9df67a0a63651e60f4e7efef82a451f590ed369ea9
                 .replace('while (getline < file)', 'while ((getline < file) > 0)')
                 .replace('"awk", "-v", &format!("file={}", input.display()), program',
                          '"awk", "--input", input.to_str().unwrap(), "-v", &format!("file={}", input.display()), program'))
+# Fill the pipe before launch. Writing after spawn races a correct early exit.
+edit('text/head.rs', 'f19d12c4ec47326468d5ff1c60d026a1bda34d6d17937c78b8051abd7908af01',
+     lambda s: s.replace('''    let result = run_with_stdin(&["head", "--help"], b"should not be read");
+    assert_eq!(result.0, 0);
+    assert!(result.1.to_lowercase().contains("usage"));''', '''    use std::io::{pipe, Read, Write};
+    let (mut reader, mut writer) = pipe().unwrap();
+    let data = b"should not be read";
+    writer.write_all(data).unwrap();
+    drop(writer);
+    let out = std::process::Command::new(get_rbox_path()).args(["head", "--help"])
+        .stdin(reader.try_clone().unwrap()).output().unwrap();
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).to_lowercase().contains("usage"));
+    let mut left = Vec::new();
+    reader.read_to_end(&mut left).unwrap();
+    assert_eq!(left, data);'''))
 (out/'changes.diff').write_text(''.join(diff))

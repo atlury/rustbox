@@ -82,7 +82,40 @@ def boot(rows, failed):
     raise ValueError("loop before init signal setup")
 
 
+
+def listing_output(arch, out):
+    from launch_path import group, project, verify
+    deps = out/"build"/(arch+"-unknown-linux-musl/release/deps")
+    files = [p for p in deps.glob("rustbox_primitives-*.mir") if "fn ldd(" in p.read_text()]
+    c,hits = group(files,arch,"Operands",2,__name__,{"getopt","output"}.__contains__)
+    loader,other = group(files,arch,"SystemTools",1,__name__,lambda n:n=="ldd")
+    c.update(loader)
+    hits.update(other)
+
+    def extract(g):
+        ld = g["ldd"]
+        require("::command_output(move _70, move _71, const false)" in ld[64][-1],True)
+        require("write_fd(const 1_i32, move _80)" in ld[68][-1],True)
+        require("::from_residual(move _83)" in ld[72][-1],True)
+        require(ld[71][1],"_26 = BitOr(copy _26, move _84);")
+        def code(name,pc):
+            return re.search(r"emit_stdout_exit\(.*const (\d+)_i32\)",g[name][pc][-1])[1]
+        status = re.fullmatch(r"_0 = const (\d+)_i32;",g["output"][246][0])[1]
+        return dict(listing=project(ld,{70:"failed"},{68:"send",72:"propagate",71:"accumulate"},
+                                    67,{74:"[]",73:"[]"}),
+                    code=code("output",244),compatible=code("getopt",10),
+                    options=project(g["output"],{245:("failed",3,0)},{},244,
+                                    {246:"[.status "+status+"]"}))
+
+    verify(arch,out,"ListingOutput",c,hits,extract,"ldd",(
+        ("ldd",70,"1: bb72","1: bb71","listing true = [.send,.propagate]"),
+        ("output",245,"otherwise: bb246","otherwise: bb247","parsed true = (3,[.status 3])"),
+        ("getopt",10,"3_i32","0_i32","compatibleCode = 3"),
+    ))
+
+
 def validate(arch, out):
+    listing_output(arch, out)
     deps = out/"build"/(arch+"-unknown-linux-musl/release/deps")
     init, = deps.glob("rustbox_init_abi-*.mir")
     app, = deps.glob("rust_init-*.mir")

@@ -42,6 +42,12 @@ i=env
 [ "$(env -i NAME='a b' /rb/printenv NAME)" = "a b" ]
 [ "$(env -S '/rb/echo "a b" c')" = 'a b c' ]
 [ "$(getopt -o a:b -- -b -a 'x y' tail)" = " -b -a 'x y' -- 'tail'" ]
+i=getopt
+GETOPT_COMPATIBLE=1 getopt >got
+[ "$(/bin/busybox cat got)" = ' --' ]
+rc=0
+GETOPT_COMPATIBLE=1 getopt >/dev/full 2>err || rc=$?
+[ "$rc" = 3 ] && [ -s err ] || exit 1
 i=identity
 [ "$(id -u)" = 0 ]
 [ "$(id -g)" = 0 ]

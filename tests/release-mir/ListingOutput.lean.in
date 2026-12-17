@@ -1,0 +1,23 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | send | propagate | accumulate | status (n : Nat)
+  deriving DecidableEq
+
+-- Start after loader capture. A successful write still needs the child status.
+def listing (failed : Bool) : List Event := @listing@
+
+-- Include the error code passed to the shared output helper.
+def parsed (failed : Bool) : Nat × List Event := (@code@, @options@)
+def compatibleCode : Nat := @compatible@
+
+theorem ldd (failed : Bool) :
+    listing failed = [.send, if failed then .propagate else .accumulate] := by
+  cases failed <;> decide
+
+theorem output (failed : Bool) :
+    parsed failed = (3, if failed then [.status 3] else []) := by
+  cases failed <;> decide
+
+theorem getopt : compatibleCode = 3 := by decide

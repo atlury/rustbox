@@ -107,8 +107,9 @@ def direct(arch):
         section = lines[lines.index(begin)+1:lines.index(end)]
         cases = [s.split()[1:] for s in section if s.startswith('EFFECT ')]
         checks = {(n,k) for n,k,status in cases if status=='pass'}
-        count = 357 if mode=='full' else 356
-        if (len(cases)!=count or len(checks)!=count or section[-1]!=f'EFFECTS {count} failed 0'
+        count, writes = (513,156) if mode=='full' else (511,155)
+        if (sum(k.startswith('write-') for _,k in checks)!=writes
+                or len(cases)!=count or len(checks)!=count or section[-1]!=f'EFFECTS {count} failed 0'
                 or section.count('14 BIND comparisons and 12 independent DNS checks passed')!=1):
             raise ValueError((log,mode,'incomplete effects'))
         entries = [s.split()[1:] for s in section if s.startswith('ENTRY ')]

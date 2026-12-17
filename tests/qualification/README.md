@@ -9,7 +9,7 @@ standard.
 ## Linux fixture profile
 
 Keep the historical runner and the Linux fixture runner separate. The
-[preparation script](prepare_profile.py) checks the hashes of the three
+[preparation script](prepare_profile.py) checks the hashes of the four
 source files it adapts, works on a private copy and emits `changes.diff`
 for review. No archived source or original result is replaced.
 
@@ -26,6 +26,11 @@ x86_64 QEMU guests. The original case outcomes matched the preceding
 release exactly. The 28 differences between runners are fixture or
 expectation changes, with no new credit against the original assertions.
 
+* The original `head --help` test writes to a pipe after spawning the
+  command. An early exit can give the test a broken pipe before it
+  checks anything. This happened in one x86_64 run. The Linux fixture
+  fills the pipe before launch and also verifies that every byte remains
+  unread after exit. This adds no credit to the historical result.
 * The alternate sed suite expects complete lines. Supply those in 23
   fixtures. [Independent checks](contracts.py) retain unterminated input
   alongside complete lines and compare the results with GNU sed.
@@ -149,12 +154,21 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
   library and the required shared libraries. Only run the guest scripts
   inside the disposable initramfs.
 
-| Per architecture at `233c7bea` | Full | Compact |
+| Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 357 | 356 |
+| Direct checks in [effects.py](effects.py) | 513 | 511 |
+| Of these, rejected stdout writes | 156 | 155 |
+| Names checked with rejected stdout writes | 154 | 153 |
 | Distinct names in those checks | 258 | 257 |
 | Additional names in integration suites | 52 | 52 |
 | Installed names exercised | 310 | 309 |
+
+For repeatable output checks, first require the expected bytes or output
+pattern. Repeating the same request with stdout on `/dev/full` must yield
+a nonzero exit code and a diagnostic. The same name can have two cases.
+This caught a silent status 3 from `getopt` and a false success from
+`ldd` when the system loader lost its listing. The checks cover those
+operations and leave other flags and partially accepting sinks open.
 
 The 65 filesystem rejection cases compare status, diagnostic presence, empty
 stdout and before/after directory snapshots. Snapshots include inode, link

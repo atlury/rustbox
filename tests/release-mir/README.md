@@ -527,8 +527,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
-| Blocks | 275,980 | 275,962 |
-| Blocks in bodies with local checks | 275,980 | 275,962 |
+| Blocks | 275,985 | 275,967 |
+| Blocks in bodies with local checks | 275,985 | 275,967 |
 | Acyclic bodies | 12,451 | 12,452 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
@@ -585,11 +585,11 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,319 | 14,319 |
-| Block and flag combinations | 291,522 | 291,504 |
-| Explicit non-consuming uses including value returns | 234,211 | 234,023 |
-| Consuming uses including whole drops | 225,789 | 225,779 |
+| Block and flag combinations | 291,536 | 291,518 |
+| Explicit non-consuming uses including value returns | 234,214 | 234,026 |
+| Consuming uses including whole drops | 225,795 | 225,785 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,762-body subset | 69,720 | 69,707 |
+| Blocks in the 1,762-body subset | 69,716 | 69,703 |
 | Independently rejected mutations in that subset | 1,762 | 1,762 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
@@ -656,14 +656,14 @@ instruction. The 1,688 unit or unit-like bodies are excluded.
 Each graph starts with the result mode, followed by blocks recording
 rank, loop header, possible arrival without a live result, ordered
 operations (`r` requires a value, `m` consumes, `w` assigns, `-` means
-none), normal return and successor indices. Each architecture has 501
+none), normal return and successor indices. Each architecture has 502
 non-consuming uses and 54 moves across the checked bodies. See
 `result_mode` in `ARCH-flow.tsv`. This checks explicit MIR operations on
 the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,422 ARM64 and 7,420 x86_64
+[The error reader](residual.py) checks all 7,423 ARM64 and 7,421 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
@@ -674,8 +674,8 @@ blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,810 bodies on each target there are 7,408
-conversions on ARM64 and 7,406 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,810 bodies on each target there are 7,409
+conversions on ARM64 and 7,407 on x86_64. Of these, 200 use constant Err
 and 603 use None on each target. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
 entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
@@ -2126,12 +2126,12 @@ used matching descriptor types, with regular files and pipes tested separately.
 
 ## System and process tools
 
-The [reader](systemtools.py) checks 103 graphs, 11,472 blocks and 184
+The [reader](systemtools.py) checks 103 graphs, 11,551 blocks and 184
 promoted constants with 16 x86_64 variants. It checks the use of
 saturating addition and the priority clamp in renice. [Local claims](SystemTools.lean.in)
 cover selected process fields, copy progress, cache layout, CPU masks,
 resource limits and counter arithmetic. Lean rejected 103 altered claims.
-The reader distinguished 61,525 graph edits on ARM64 and 61,497 on
+Earlier comparisons distinguished 61,525 graph edits on ARM64 and 61,497 on
 x86_64. These checks do not prove all scheduler or filesystem interleavings.
 
 Run `python3 tests/release-mir/system_cases.py STAGE PACKAGES LOGS GNU_BIN`.
@@ -2139,10 +2139,20 @@ Both profiles on each target ran the existing [guest suite](../rootfs/wave-proce
 for process observations, EFI fixtures and local rsync. Additional checks
 covered four memory units, /proc totals, CPU architecture, sysctl, which,
 flock contention and release, watch and prlimit. The guests compared
-ldd names for BusyBox with the native musl loader. The static ARM64
+ldd names for BusyBox with the native musl loader and required a
+diagnostic and exit 1 on a failed listing write. The static ARM64
 executable returned 1 with a diagnostic. The x86_64 static PIE returned
 0 with a static-link message. No network transfer or real firmware
 change was exercised.
+
+[Listing output](ListingOutput.lean.in) follows three projections of the
+[compiled paths](output_path.py). Given a captured dynamic loader result,
+`ldd` sends the listing to stdout, propagates a failed write and accumulates
+the child status on success. Both `getopt` paths pass 3 to the checked
+output helper. A failed normal output takes the explicit status 3 branch.
+The reader changes each path separately and Lean rejects all three altered
+claims per architecture. The claims assume the helper replies and leave
+loader execution, pipe buffering and actual delivery to the kernel open.
 
 ## Volumes and mount tables
 
@@ -2365,13 +2375,13 @@ decreased by 544 on x86_64 for either profile.
 
 ## Transfers and command operands
 
-The [reader](operands.py) checks 103 functions, 7,095 blocks and 118 promoted
+The [reader](operands.py) checks 103 functions, 7,091 blocks and 118 promoted
 constants, including four graphs with target-specific operations. It resolves
 the pending-byte selector to the input and output fields in DdState and
 checks both the cache modulus and the named decimal step limit. [Lean](Operands.lean.in)
 checks properties including partial block arithmetic, cache remainders,
 padding, field widths, decimal carry and short option argument consumption.
-One changed claim per function failed. Graph comparisons distinguished
+One changed claim per function failed. Earlier graph comparisons distinguished
 42,653 changes on ARM64 and 42,637 on x86_64.
 
 Run `python3 tests/release-mir/operand_cases.py STAGE PACKAGES LOGS GNU_BIN`.
@@ -2380,7 +2390,8 @@ coreutils 9.12 per guest. Cases include dd with mismatched input and output
 block sizes, sequences crossing 10²⁴, printf conversions and tab expansion.
 Separate checks exercise tee copies, env and getopt quoting, numeric and
 named identity, processor limits, uname and arch agreement and simple
-process exits. These tests do not simulate media faults, exhaust signal
+process exits. The compatibility-mode `getopt` case checks output and
+requires a diagnostic and exit 3 on `/dev/full`. These tests do not simulate media faults, exhaust signal
 interleavings or establish general floating point accuracy.
 
 ## Text streams and pagination

@@ -43,6 +43,9 @@ ldd /bin/busybox >deps
 for f in ref deps; do awk '{print $1}' "$f" >"$f.names"; done
 [ -s deps.names ]
 cmp ref.names deps.names
+rc=0
+ldd /bin/busybox >/dev/full 2>err || rc=$?
+[ "$rc" = 1 ] && [ -s err ] || exit 1
 i=lock
 rc=0
 flock /tmp/lock /bin/sh -c '/rb/flock -n /tmp/lock /bin/true' || rc=$?

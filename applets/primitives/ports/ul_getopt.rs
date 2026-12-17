@@ -370,7 +370,7 @@ fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut Sys) -> i32 {
             push_normalized(&mut out, ctl, n);
         }
         out.push(b'\n');
-        if sys.write_stdout(&out).is_err() {
+        if emit_stdout_exit(sys, &ctl.name, &out, 3) != 0 {
             return 3;
         }
     }
@@ -394,7 +394,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
 
     if args.is_empty() {
         if compatible {
-            return if sys.write_stdout(b" --\n").is_ok() { 0 } else { 3 };
+            return emit_stdout_exit(sys, program_name, b" --\n", 3);
         }
         return parse_error(program_name, Some(b"missing optstring argument"), sys);
     }

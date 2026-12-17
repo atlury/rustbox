@@ -270,8 +270,12 @@ pub fn ldd(args: &[&[u8]]) -> Result<(), String> {
                 } else {
                     name
                 };
-                match sys.run_command(&[ld, b"--list", file]) {
-                    Ok(status) => failed |= status != 0,
+                // The loader can exit successfully after a failed stdout write.
+                match sys.command_output(&[ld, b"--list", file], false) {
+                    Ok((status, output)) => {
+                        write_fd(1, &output)?;
+                        failed |= status != 0;
+                    }
                     Err(e) => {
                         write_fd(
                             2,
@@ -337,7 +341,7 @@ pub fn watch(args: &[&[u8]]) -> Result<(), String> {
     let mut same = 0u32;
     loop {
         let (status, mut frame) = sys
-            .watch_frame(command)
+            .command_output(command, true)
             .map_err(|e| format!("watch command: Linux errno {e}"))?;
         if sys.is_tty(1) {
             write_fd(1, b"\x1b[H\x1b[2J")?;
