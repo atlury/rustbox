@@ -1,0 +1,155 @@
+import Std
+namespace Checked
+inductive Event where
+  | absent | advance | arg | bind | broadcast | bytes | checkNotify | clamp | clear | close
+  | closeWriter | collision | connect | denied | device | directory | done | dropDir | dropHandles | dropInput
+  | entry | errno | exec | exit | exitCode | fail | fdopen | flags | follow | foreground
+  | fork | format | get | gid | groups | guard | inet | inet6 | info | init
+  | inspect | install | ioctl | join | kill | kind | link | listen | localTime | mkdir
+  | mount | name | nullData | ok | openDir | openDst | openSrc | openTty | options | path
+  | peer | permissions | pid | poll | random | read | readDir | ready | recurse | recv
+  | result | retry | reuse | rmdir | same | saveNotify | saveSocket | saved | send | set
+  | signal | socket | source | spawn | speed | stderr | stdin | stdout | stop | stream
+  | target | time | timeout | tooLong | transfer | truncate | uid | unlink | utf8 | wait
+  | write | zero
+  deriving DecidableEq
+abbrev Trace := List Event
+
+@defs@
+
+-- Each parameter is a reply at a branch, including replies to skipped
+-- operations. The specification only consults replies to actual requests.
+def endOp (bad : Bool) : Event := if bad then .fail else .ok
+def releaseFd (bad : Bool) : Trace := if bad then [.close,.fail] else [.ok]
+def parentPipe : Trace := [.closeWriter,.dropHandles,.read]
+
+theorem metadata : p_metadata = [.follow] := rfl
+theorem linkMetadata : p_linkMetadata = [.inspect] := rfl
+theorem copy : ∀ a b c d alias e : Bool,
+    p_copy a b c d alias e =
+      if a then [.openSrc,.fail] else if b then [.openSrc,.info,.fail] else
+      if c then [.openSrc,.info,.openDst,.fail] else
+      [.openSrc,.info,.openDst,.info] ++
+        (if d then [.fail] else if alias then [.same,.fail]
+         else [.truncate,if e then .fail else .transfer]) := by decide
+
+theorem transfer : ∀ bad eof intr err : Bool, p_transfer bad eof intr err =
+    if bad then [.read,if intr then .retry else .fail] else
+    if eof then [.read,.permissions] else [.read,.write,if err then .fail else .retry] := by decide
+
+theorem linkPublish : ∀ invalid err : Bool, p_linkPublish invalid err =
+    if invalid then [.fail] else if err then [.openDir,.fail] else [.openDir,.target,.close] := by decide
+theorem linkTarget : p_linkTarget = [.name] := rfl
+theorem linkPath : ∀ replace bad existsAlready : Bool, p_linkPath replace bad existsAlready =
+    (if replace then [.unlink] else []) ++ [.link,endOp (bad && (replace || !existsAlready))] := by decide
+theorem readLink : ∀ bad neg full : Bool, p_readLink bad neg full =
+    [if bad then .fail else if neg then .errno else if full then .tooLong else .bytes] := by decide
+theorem canonicalize : ∀ bad resolved : Bool, p_canonicalize bad resolved =
+    [if bad then .fail else if resolved then .bytes else .errno] := by decide
+theorem mkdirAll : ∀ err existing dir missing parent empty nonroot failed : Bool,
+    p_mkdirAll err existing dir missing parent empty nonroot failed =
+    if !err || existing && dir then [.mkdir,.ok] else
+    if missing && parent && !empty && nonroot then [.mkdir,.recurse,if failed then .fail else .retry]
+    else [.mkdir,.fail] := by decide
+theorem entryPath : p_entryPath = [.directory,.join] := rfl
+theorem readDir : ∀ bad nullPtr : Bool, p_readDir bad nullPtr =
+    [if bad then .fail else if nullPtr then .errno else .stream] := by decide
+theorem nextEntry : ∀ done nullPtr ordinary notParent : Bool, p_nextEntry done nullPtr ordinary notParent =
+    if done then [.stop] else if nullPtr then [.clear,.readDir,.done,.errno]
+    else [.clear,.readDir,if ordinary && notParent then .entry else .retry] := by decide
+theorem removeTree : ∀ bad link : Bool, p_removeTree bad link =
+    [.inspect, if bad then .fail else if link then .unlink else .recurse] := by decide
+theorem remove : ∀ bad nullPtr : Bool, p_remove bad nullPtr =
+    if bad then [.openDir,.fail] else if nullPtr then [.openDir,.fdopen,.close,.fail]
+    else [.openDir,.fdopen,.guard] := by decide
+theorem dirEnd : ∀ eof bad err : Bool, p_dirEnd eof bad err =
+    if !eof then [.readDir,.entry] else if bad then [.readDir,.fail,.close]
+    else [.readDir,.close,.rmdir,endOp err] := by decide
+
+theorem localSocket : ∀ bad bind failed stream err : Bool, p_localSocket bad bind failed stream err =
+    if bad then [.socket,.fail] else [.socket,if bind then .bind else .connect] ++
+      (if !failed && bind && stream then .listen :: releaseFd err else releaseFd failed) := by decide
+theorem logListener : ∀ bad busy rejected refused err socket failed : Bool,
+    p_logListener bad busy rejected refused err socket failed =
+      if !(bad && busy) then [.bind] else if !(rejected && refused) then [.bind,.connect] else
+      [.bind,.connect,.inspect] ++ (if err || !socket then [] else if failed then [.unlink] else [.unlink,.bind]) := by decide
+theorem tcpListener : ∀ v6 bad opt bind listen : Bool, p_tcpListener v6 bad opt bind listen =
+    (if v6 then .inet6 else .inet) ::
+      (if bad then [.fail] else if opt then [.reuse,.close,.fail] else
+       if bind then [.reuse,.bind,.close,.fail] else [.reuse,.bind,.listen] ++ releaseFd listen) := by decide
+def setNonblock (flags : BitVec 32) := flags ||| @setMask@
+theorem nonblocking :
+    (∀ get set : Bool, p_nonblocking get set =
+      if get then [.get,.fail] else [.get,.set,endOp set]) ∧
+    (∀ flags : BitVec 32, setNonblock flags &&& @clearMask@ = flags &&& ~~~2048 ∧
+      setNonblock flags = flags ||| 2048) := by
+  constructor
+  · decide
+  · intro flags
+    refine ⟨?_, rfl⟩
+    change (flags ||| 2048) &&& ~~~2048 = flags &&& ~~~2048
+    rw [BitVec.and_or_distrib_right, BitVec.and_not_self]; simp
+theorem timeouts : ∀ more bad : Bool, p_timeouts more bad =
+    if more then [.timeout,if bad then .fail else .retry] else [.ok] := by decide
+theorem dhcpBind : ∀ path socket device broadcast bind flags : Bool, p_dhcpBind path socket device broadcast bind flags =
+    if path then [.fail] else if socket then [.socket,.fail] else
+    if device then [.socket,.device,.close,.fail] else
+    if broadcast then [.socket,.device,.broadcast,.close,.fail] else
+    if bind then [.socket,.device,.broadcast,.bind,.close,.fail] else
+    [.socket,.device,.broadcast,.bind,.flags] ++ releaseFd flags := by decide
+theorem broadcast : ∀ sent : Bool, p_broadcast sent = [.send,endOp (!sent)] := by decide
+theorem receive : ∀ bad ready negative large wrong : Bool, p_receive bad ready negative large wrong =
+    if bad then [.poll,.fail] else if !ready then [.poll,.zero] else
+    [.poll,.recv,if negative then .fail else if large || wrong then .zero else .bytes] := by decide
+
+theorem status : ∀ exited : Bool, p_status exited = [if exited then .exitCode else .signal,.format] := by decide
+theorem wait : ∀ bad intr : Bool, p_wait bad intr =
+    [.dropInput,.wait,if bad && intr then .retry else .result] := by decide
+theorem args : ∀ more : Bool, p_args more = if more then [.arg,.retry] else [.stop] := by decide
+theorem cwd : p_cwd = [.bytes,.dropDir,.install] := rfl
+theorem capture : ∀ err bad waitErr readErr : Bool,
+    let channel : Event := if err then .stderr else .stdout
+    p_capture err bad waitErr readErr =
+      if bad then [channel,.spawn,.fail] else [channel,.spawn,channel,.read,.close,.wait,endOp (waitErr || readErr)] := by decide
+theorem spawn : ∀ bad intr : Bool, p_spawn bad intr = parentPipe ++
+    (if !bad then [.ok] else if intr then [.retry] else [.kill,.wait,.fail]) := by decide
+theorem childError : p_childError false false = parentPipe ++ [.wait,.fail] ∧
+    p_shortRead false false = parentPipe ++ [.kill,.wait,.fail] := by decide
+theorem mapFd : ∀ socket three : Bool, p_mapFd socket three =
+    [if socket && three then .collision else .checkNotify] := by decide
+theorem launchChild : p_search2 true = [.exec,.retry] ∧ p_search20 true = [.exec,.retry] ∧
+    p_search13 true = [.exec,.denied,.retry] ∧ p_search5 true = [.exec,.fail] ∧
+    p_search2 false = [.saved] := by decide
+theorem envVar : ∀ bad missing : Bool, p_envVar bad missing =
+    [if bad then .fail else if missing then .absent else .utf8] := by decide
+theorem credentials : ∀ g h u : Bool, p_credentials g h u =
+    if g then [.groups,.fail] else if h then [.groups,.gid,.fail] else [.groups,.gid,.uid,endOp u] := by decide
+theorem peer : ∀ bad mismatch : Bool, p_peer bad mismatch = [.peer,endOp (bad || mismatch)] := by decide
+theorem mount : p_mount = [.source] := rfl
+theorem source : p_source = [.target] := rfl
+theorem target : p_target = [.kind] := rfl
+theorem kind : ∀ present empty : Bool, p_kind present empty =
+    if present && !empty then [.options] else [.nullData,.mount] := by decide
+theorem options : p_options = [.source,.target,.kind,.options,.mount] := rfl
+theorem fill : ∀ empty negative intr : Bool, p_fill empty negative intr =
+    if empty then [.ok] else if !negative then [.random,.advance,.retry] else
+    [.random, if intr then .retry else .fail] := by decide
+theorem clock : ∀ failed nullPtr : Bool, p_clock failed nullPtr =
+    if failed then [.time,.absent] else if nullPtr then [.time,.localTime,.absent]
+    else [.time,.localTime,.init,.clamp] := by decide
+theorem attach : ∀ bad tty flags i o e extra : Bool, p_attach bad tty flags i o e extra =
+    if bad then [.openTty,.fail] else if !tty then [.openTty,.close,.fail] else
+    [.openTty] ++ (if flags then [.set] else []) ++ [.ioctl,.stdin] ++
+    (if i then [.fail] else if o then [.stdout,.fail] else if e then [.stdout,.stderr,.fail] else
+     [.stdout,.stderr] ++ (if extra then [.close] else []) ++ [.foreground,.ok]) := by decide
+theorem forkResult : ∀ child positive : Bool, p_forkResult child positive =
+    if child then [.fork,.kill,.exit] else if positive then [.fork,.pid] else [.fork,.kill,.absent] := by decide
+theorem prepare : ∀ socket notify conflict three bad err : Bool,
+    p_prepare socket notify conflict three bad err =
+      if !(socket && notify) then [.ready] else if conflict && bad then [.saveSocket,.fail] else
+      (if conflict then [.saveSocket] else []) ++
+        (if three then [.saveNotify,if err then .fail else .ready] else [.ready]) := by decide
+theorem loginTerminal : ∀ get speed set : Bool, p_loginTerminal get speed set =
+    if get then [.get,.fail] else if speed then [.get,.speed,.fail] else [.get,.speed,.set,endOp set] := by decide
+theorem execLogin : ∀ path name : Bool, p_execLogin path name =
+    if path then [.path,.fail] else if name then [.path,.name,.fail] else [.path,.name,.exec,.errno] := by decide

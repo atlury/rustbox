@@ -9,12 +9,17 @@ from graph_group import check_layouts
 from values import bodies, check_lean, here, instructions
 
 
-def read(files, title="Launch", count=13, extra=("::record_spawn_failure(", "failure")):
+def read(files, title="Launch", count=13, extra=("::record_spawn_failure(", "failure"),
+         *, arch=None, select=None):
     templates, code, hits = {}, {}, {}
-    for item in (here/(title+".mir.in")).read_text().strip().split("\n\n"):
+    items = (here/(title+".mir.in")).read_text().strip().split("\n\n")
+    if arch == "x86_64":
+        items.extend((here/(title+".x86_64.mir.in")).read_text().strip().split("\n\n"))
+    for item in items:
         head, body = item.split("\n",1)
         crate, name, sig = head.split(" ",2)
-        templates[crate,sig] = name, body
+        if select is None or select(name):
+            templates[crate,sig] = name, body
     for crate in sorted({k for k,_ in templates}):
         path, = [p for p in files if p.name.startswith(crate+"-")]
         text = path.read_text()
@@ -23,13 +28,21 @@ def read(files, title="Launch", count=13, extra=("::record_spawn_failure(", "fai
                 name, expected = templates.pop((crate,sig))
                 require(graph(b),expected)
                 hits[path.name,text.count("\n",0,pos)+1,sig] = title.lower(),name
-            elif crate == "rust_init" and extra[0] in sig:
+            elif extra and crate == "rust_init" and extra[0] in sig:
                 name = extra[1]  # also checked by chains
             else:
                 continue
             code[name] = instructions(b)
-    require((templates,len(hits),len(code)),({},count,count+1))
+    require((templates,len(hits),len(code)),({},count,count+int(extra is not None)))
     return code,hits
+
+
+TIMERS = frozenset("newTimers addTimer sync wakeup wakeupItem tick readCron reloadCron tickCron".split())
+
+
+def group(files, arch, title, count, reader, select=None):
+    code,hits = read(files,title,count,None,arch=arch,select=select)
+    return code,{k:(reader,n) for k,(_,n) in hits.items()}
 
 
 def project(code, tests, labels, entry=0, stops=None):

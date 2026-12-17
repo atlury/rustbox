@@ -1,0 +1,157 @@
+@base@
+
+namespace Checked
+open InitRelease
+inductive Event where
+  | blank | reload | empty | clock | create | log | fresh | take | next | search | remove
+  | keep | add | age | filter | cron | chain | minimum | none | calendar | millis
+  | test | run | stamp | openFile | absent | stat | error | read | replace | store | utc
+  | shell | args | setup | spawn
+  deriving DecidableEq
+
+def createTimers (pidOne : Bool) : List Event := @new@
+def add : List Event := @add@
+def beginSync (pidOne : Bool) : List Event := @begin@
+def change (more found same : Bool) : List Event := @sync@
+def scan : List Event := @wake@
+def onWake : Wake → List Event
+  | .ms _ => @ms@
+  | .calendar _ => @calendar@
+  | .dormant => @dormant@
+def beginTick : List Event := @start@
+def millisStep (more due : Bool) : List Event := @msTick@
+def calendarStep (more due : Bool) : List Event := @calendarTick@
+def dormantStep (more : Bool) : List Event := @dormantTick@
+def step (more : Bool) (w : Wake) (calendar : Bool) : List Event :=
+  match w with
+  | .ms n => millisStep more (n == @zero@)
+  | .calendar _ => calendarStep more calendar
+  | .dormant => dormantStep more
+def readTable (opened missing metadata file single root writable : Bool) : List Event := @read@
+def readLimit : Nat := @limit@
+def writeMask : Nat := @mask@
+def reload (ok : Bool) : List Event := @reload@
+def period : Nat := @minute@
+def minuteStep (empty timeOk seen utcOk : Bool) : List Event := @cron@
+def job (more matchesJob failed : Bool) : List Event := @job@
+
+theorem newTimers : ∀ p : Bool, createTimers p =
+    [.blank] ++ (if p then [.reload] else []) ++ [.empty,.clock,.create] := by decide
+
+theorem addTimer : add = [.log,.fresh] := by decide
+
+theorem sync : ∀ p m f s : Bool,
+    beginSync p = (if p then [.reload] else []) ++ [.take,.next] ∧
+    change m f s = (if m then [.search] ++ (if f then [.remove] else []) ++
+      [if f && s then .keep else .add, .next] else []) := by decide
+
+theorem history (prev : Option Nat) (found same : Bool) :
+    (if .keep ∈ change true found same then prev else none) =
+    (if found && same then prev else none) := by cases found <;> cases same <;> rfl
+
+theorem wakeup : scan = [.clock,.age,.filter,.cron,.chain,.minimum] := by decide
+
+theorem wakeupItem (w : Wake) : onWake w = match w with
+    | .ms _ => [.millis]
+    | .calendar _ => [.calendar]
+    | .dormant => [.none] := by cases w <;> rfl
+
+-- filter_map followed by chain over an optional cron deadline and min.
+def earliest (timers : List (Option Nat)) (cron : Option Nat) :=
+  let ms := timers.filterMap id
+  (ms ++ if .chain ∈ scan then cron.toList else []).min?
+
+theorem earliestCorrect (timers : List (Option Nat)) (cron : Option Nat) (t : Nat) :
+    earliest timers cron = some t ↔
+      (some t ∈ timers ∨ cron = some t) ∧ ∀ x, (some x ∈ timers ∨ cron = some x) → t ≤ x := by
+  simp [earliest, wakeup, List.min?_eq_some_iff, List.mem_filterMap]
+
+theorem tick : beginTick = [.cron,.clock,.age,.next] ∧ ∀ m d : Bool,
+    millisStep m d = (if m then [.test] ++ (if d then [.run,.stamp] else []) ++ [.next] else []) ∧
+    calendarStep m d = (if m then [.test,.calendar] ++ (if d then [.run,.stamp] else []) ++ [.next] else []) ∧
+    dormantStep m = (if m then [.test,.next] else []) := by decide
+
+-- At a tick the boot timer is attempted once. Reaching run_timer does
+-- not imply a successful spawn. The clock sample is stored on return.
+theorem bootAttempt (deadline up : Nat) (prev interval : Option Nat) (spec : String) (cal : Bool) :
+    step true (wake (some deadline) interval spec up prev) cal =
+      if prev = none ∧ deadline ≤ up then [.test,.run,.stamp,.next] else [.test,.next] := by
+  rw [wakeCorrect]
+  cases prev <;> simp [step, millisStep, dormantStep, InitTimer.due_iff] <;> split <;> rfl
+
+theorem periodicAttempt (deadline up : Nat) (prev : Option Nat) (spec : String) (cal : Bool) :
+    step true (wake none (some deadline) spec up prev) cal =
+      if deadline ≤ prev.getD deadline then [.test,.run,.stamp,.next] else [.test,.next] := by
+  rw [wakeCorrect]
+  cases prev <;> simp [step, millisStep, Option.getD, InitTimer.due_iff] <;> split <;> rfl
+
+theorem readCron : writeMask = 0o22 ∧ ∀ o m s f n r w : Bool,
+    readTable o m s f n r w = (if !o then [.openFile, if m then .absent else .error]
+      else [.openFile,.stat, if s && f && n && r && !w then .read else .error]) := by decide +kernel
+
+theorem oversize (n : Nat) : min n readLimit > 65536 ↔ n > 65536 := by unfold readLimit; omega
+
+theorem reloadCron : ∀ ok : Bool, reload ok =
+    [.read, if ok then .replace else .log] := by decide
+
+-- The minute is consumed before UTC conversion, even when conversion fails.
+theorem tickCron : ∀ e t s u : Bool, minuteStep e t s u =
+    (if e then [] else if !t || s then [.clock] else
+     [.clock,.store,.utc] ++ (if u then [.next] else [])) := by decide
+
+def advance (last seconds : Nat) (converted : Bool) :=
+  if .store ∈ minuteStep false true (last >= seconds / period) converted
+    then seconds / period else last
+
+theorem advanceCorrect (last seconds : Nat) (converted : Bool) :
+    advance last seconds converted = max last (seconds / 60) := by
+  by_cases h : last ≥ seconds / 60 <;> cases converted <;>
+    simp [advance, minuteStep, period, h] <;> omega
+
+theorem noReplay (last t earlier : Nat) (converted : Bool) (h : earlier / 60 ≤ t / 60) :
+    let saved := advance last t converted
+    minuteStep false true (saved >= earlier / period) true = [.clock] := by
+  simp [advanceCorrect, period, minuteStep, show earlier / 60 ≤ max last (t / 60) by omega]
+
+theorem cronJob : ∀ more matched failed : Bool, job more matched failed =
+    (if !more then [] else if !matched then [.test,.next] else
+     [.test,.shell,.args,.setup,.spawn] ++ (if failed then [.log] else []) ++ [.next]) := by decide
+
+-- O_NOFOLLOW differs between the two targets. O_NONBLOCK is 0x800.
+theorem tableOpen : (@flags@ : Nat) = @nofollow@ + 0x800 := by decide
+
+-- A missing table is a successful empty read. Other open failures,
+-- metadata failures, and rejected contents preserve the old schedule.
+def commit (old jobs : List Nat) (events : List Event) (accepted : Bool) :=
+  let ok := decide (.absent ∈ events) || (decide (.read ∈ events) && accepted)
+  if .replace ∈ reload ok then (if .absent ∈ events then [] else jobs) else old
+
+theorem retained (old jobs : List Nat) (o m s f n r w accepted : Bool) :
+    commit old jobs (readTable o m s f n r w) accepted =
+      if !o && m then [] else if o && (s && f && n && r && !w) && accepted then jobs else old := by
+  rw [readCron.2]
+  generalize (s && f && n && r && !w) = permitted
+  cases o <;> cases m <;> cases accepted <;> cases permitted <;> rfl
+
+-- Epoch day 0 is Thursday. Check both the u64 addition and the u8 cast.
+theorem weekday (seconds : Nat) (hs : seconds < 2^64) :
+    let day := seconds / @day@ + @epochDay@
+    day < 2^64 ∧
+    (day % @week@) % 256 = (seconds / 86400 + 4) % 7 := by omega
+
+-- The two bits in a row are mask match and spawn failure. Each return
+-- to the iterator consumes the current row even when spawn failed.
+def attempts : List (Nat × Bool × Bool) → List Nat
+  | [] => []
+  | (id, matched, failed) :: rows =>
+    let events := job true matched failed
+    (if .spawn ∈ events then [id] else []) ++
+      (if .next ∈ events then attempts rows else [])
+
+theorem allMatching (rows : List (Nat × Bool × Bool)) :
+    attempts rows = (rows.filter fun r => r.2.1).map Prod.fst := by
+  induction rows with
+  | nil => rfl
+  | cons row rows ih =>
+    obtain ⟨id, matched, failed⟩ := row
+    cases matched <;> cases failed <;> simp [attempts, cronJob, ih]

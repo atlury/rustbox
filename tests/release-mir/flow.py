@@ -27,7 +27,7 @@ def edges(block):
     raise ValueError("unrecognized transfer: " + term)
 
 
-def certificate(graph):
+def order(graph):
     """Rank by longest path after splitting at DFS loop headers."""
     if not graph:
         raise ValueError("empty graph")
@@ -51,17 +51,49 @@ def certificate(graph):
                 stack.append((j, iter(graph[j])))
             elif rank[j] is None:
                 headers.add(j)
-    rows = [" ".join(map(str, (rank[i], int(i in headers), *js))) for i, js in enumerate(graph)]
+    return rank, headers
+
+
+def certificate(graph, code):
+    rank, headers = order(graph)
+    # A call destination is assigned only on its normal edge.
+    writes = [any(op.startswith("_0 = ") for op in block) for block in code]
+    pending, stack = set(), [0]
+    while stack:
+        i = stack.pop()
+        if i not in pending:
+            pending.add(i)
+            if not writes[i]:
+                stack.extend(graph[i])
+    rows = [" ".join(map(str, (rank[i], int(i in headers), int(i in pending),
+            int(writes[i]), int(code[i][-1] == "return;"), *js))) for i, js in enumerate(graph)]
     return ";".join(rows), len(headers), rank[0]
+
+
+def result_mode(crate, table, sig):
+    name = sig.rsplit(" -> ", 1)[-1].removesuffix(" {")
+    if name in ("()", "core::fmt::Error") or values.lookup(table, name) == [["unit"]]:
+        return "unit"
+    # These wrappers have only unit or phantom fields.
+    if crate == "rustbox_sys" and name == "Paths":
+        if "pub struct Paths(pub(crate) ());" in values.source("crates/rustbox-sys/src/paths.rs"):
+            return "unit"
+    if crate == "libc" and name == "DIR":
+        text = "".join(values.source("platform/libc/src/lib.rs"))
+        fields = text.split("pub struct DIR {",1)[1].split("}",1)[0].replace(" ","")
+        if fields == "_data:(),_marker:::core::marker::PhantomData<(*mutu8,::core::marker::PhantomPinned)>,":
+            return "unit"
+    return "value"
 
 
 def validate(arch, files, out):
     data = out / f"{arch}.graphs"
     report = out / f"{arch}-flow.tsv"
-    count = blocks = acyclic = pending = 0
+    tables = values.declarations(out / (arch+".types"))
+    count = blocks = acyclic = pending = results = 0
     with (out / f"{arch}.tsv").open() as table, data.open("w") as payload, report.open("w") as log:
         inventory = csv.DictReader(table, delimiter="\t")
-        print("mir", "line", "body_sha256", "blocks", "headers", "entry_rank", "checked_here",
+        print("mir", "line", "body_sha256", "blocks", "headers", "entry_rank", "checked_here", "result_mode",
               sep="\t", file=log)
         for path in files:
             text = path.read_text()
@@ -72,11 +104,14 @@ def validate(arch, files, out):
                 row = next(inventory)
                 if (row["mir"], int(row["line"]), row["signature"]) != (path.name, line, sig):
                     raise ValueError(("inventory mismatch", path, line))
-                graph = list(map(edges, values.instructions(body)))
-                encoding, headers, rank = certificate(graph)
+                code = values.instructions(body)
+                graph = list(map(edges, code))
+                mode = result_mode(path.stem.split("-")[0], tables[path.stem], sig)
+                results += mode == "value"
+                encoding, headers, rank = certificate(graph, code)
                 digest = sha256((sig + "\n" + body + "}").encode()).hexdigest()
-                print(encoding, file=payload)
-                print(path.name, line, digest, len(graph), headers, rank, row["checked_here"],
+                print(mode, encoding, sep=";", file=payload)
+                print(path.name, line, digest, len(graph), headers, rank, row["checked_here"], mode,
                       sep="\t", file=log)
                 count += 1
                 blocks += len(graph)
@@ -87,8 +122,9 @@ def validate(arch, files, out):
     result = sp.run(["lean", "--run", str(values.here / "Flow.lean"), str(data)],
                     text=True, capture_output=True, timeout=120)
     summary = f"{count} bodies, {blocks} blocks"
-    expected = [f"'Flow.{name}' depends on axioms: [propext, Quot.sound]" for name in ("bound", "entry")]
+    expected = [f"'Flow.{name}' depends on axioms: [propext, Quot.sound]" for name in ("result", "bound", "entry")]
     if result.returncode or result.stderr or result.stdout.splitlines() != [*expected, summary]:
         raise ValueError((result.stdout, result.stderr))
+    print(arch, results, "result assignment checks")
     print(arch, summary, "checked for control flow,", acyclic, "acyclic including", pending,
           "without functional checks")

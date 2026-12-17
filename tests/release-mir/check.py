@@ -24,6 +24,8 @@ import signals
 import shutdown_path
 import launch_path
 import notify_path
+import init_paths
+import residual
 import linux_io
 import startup as startup_checks
 import bindings
@@ -824,12 +826,14 @@ if __name__ == "__main__":
         if args.full:
             inventory(arch, inputs, files, args.jobs)
             flow.validate(arch, files, out)
+            residual.validate(arch, files, out)
             compose.validate(arch, out)
             copy_status.validate(arch, out)
             port_paths.validate(arch, out)
             output_path.validate(arch, out)
             restart_path.validate(arch, out)
             archive_path.validate(arch, out)
+            init_paths.validate(arch, files, out)
         altered = regression(arch, *texts)
         verify(arch, altered, "-negative")
         verify(arch, altered, "-witness")

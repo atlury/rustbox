@@ -1,0 +1,360 @@
+import Std
+namespace Checked
+inductive Event where
+  | ok | error | check | send | stop | start | restart | write | trigger | mkdir | result
+  | set | load | lookup | unchanged | changed | remove | cache | live | fetch | print
+  | next | service | timer | timers | decimal | discard | lock | clock | log | disable
+  | stamp | none | floor | wait | unlock | rotate | parse | credentials | setup | spawn
+  | skip | elapsed | run | openDir | read | create | cleanup | sync
+  | openDevice | configure | health | save | insert | report | passwd | group | optional
+  | visit | scripts | markers | units | yes | no | marker | down | boot | uptime | hostname | mounts
+  | validate | stderr | enable | reload | exit1
+  deriving DecidableEq
+
+def accept (named : Bool) : List Event := @accept@
+def bare : List Event := @bare@
+def deny : List Event := @deny@
+def cmdStart (invalid failed : Bool) : List Event := @start@
+def cmdStop (invalid failed : Bool) : List Event := @stop@
+def cmdRestart (invalid failed : Bool) : List Event := @restart@
+def cmdEnable (invalid failed : Bool) : List Event := @enableCmd@
+def cmdDisable (invalid failed : Bool) : List Event := @disable@
+def cmdReload (invalid failed : Bool) : List Event := @reloadCmd@
+def expected (invalid failed : Bool) (cmd : Event) : List Event :=
+  if invalid then [.validate,.stderr,.exit1] else
+    [.validate,cmd] ++ (if failed then [.stderr,.exit1] else [.ok])
+
+def arm (off failed warn : Bool) : List Event := @watchdog@
+def record (missing mtime length late : Bool) : List Event := @stale@
+def db (passwd group : Bool) : List Event := @db@
+def cached : List Event := @dbError@
+def collect (failed : Bool) : List Event := @inventory@
+def listing (bad scriptsBad : Bool) : List Event := @listing@
+def script (more missing : Bool) : List Event := @script@
+def unit (more enabled : Bool) : List Event := @unit@
+def kind (more source script down : Bool) : List Event := @kind@
+def report (failed : Bool) : List Event := @summary@
+def mount (more overlay : Bool) : List Event := @mount@
+def name (valid : Bool) : List Event := @valid@
+def control (missing invalid failed unavailable stop start restart io : Bool) : List Event := @service@
+def refresh (failed unavailable io : Bool) : List Event := @reload@
+def trigger (parent io : Bool) : List Event := @request@
+def toggle (missing invalid bad failed unavailable io : Bool) : List Event := @enable@
+def marker (bad unknown dirErr enable present io : Bool) : List Event := @marker@
+def source (failed : Bool) : List Event := @fetch@
+def header (failed : Bool) : List Event := @begin@
+def row (more skip empty enough : Bool) : List Event := @row@
+def change (set missing valid present io : Bool) : List Event := @cond@
+def units (more : Bool) : List Event := @units@
+def timers (more : Bool) : List Event := @timers@
+def assignPid : List Event := @assign@
+def removeGroup : List Event := @cleanup@
+def kick (present healthy force due failed : Bool) : List Event := @pet@
+def keep (missing healthy : Bool) : List Event := @keep@
+def rotateCall (prior early : Bool) : List Event := @rotate@
+def launch (bad empty denied failed : Bool) : List Event := @run@
+def calendarCall (valid clock hour minute prior : Bool) : List Event := @due@
+def commit (dirErr busy unreadable install invalid createErr failed : Bool) : List Event := @publish@
+
+-- Each row marks the source and destination as reachable without the
+-- required edge, followed by whether this is the edge itself. The reader
+-- checks entry and effect are on opposite sides and the effect is reachable.
+abbrev Edges := List (Bool × Bool × Bool)
+def safe (edges : Edges) : Bool :=
+  edges.all fun (src, dst, passed) => !src || dst || passed
+
+-- Any finite path avoiding that edge, including paths traversing loops.
+inductive Avoids (edges : Edges) : Bool → Prop
+  | entry : Avoids edges true
+  | step {s t} : Avoids edges s → (s,t,false) ∈ edges → Avoids edges t
+
+def rule_invalid : Edges := @rule_invalid@
+def rule_commandError : Edges := @rule_commandError@
+def rule_sshdLine : Edges := @rule_sshdLine@
+def rule_defaults : Edges := @rule_defaults@
+def rule_enabled : Edges := @rule_enabled@
+def rule_enabledName : Edges := @rule_enabledName@
+def rule_usage : Edges := @rule_usage@
+def rule_cgroup : Edges := @rule_cgroup@
+def rule_size : Edges := @rule_size@
+def rule_fixed : Edges := @rule_fixed@
+def rule_cpu : Edges := @rule_cpu@
+def rule_services : Edges := @rule_services@
+def rule_calendar : Edges := @rule_calendar@
+def rule_now : Edges := @rule_now@
+def rule_parse : Edges := @rule_parse@
+def rule_command : Edges := @rule_command@
+def rule_getty : Edges := @rule_getty@
+def rule_priority : Edges := @rule_priority@
+def rule_logger : Edges := @rule_logger@
+def rule_logPath : Edges := @rule_logPath@
+def rule_logs : Edges := @rule_logs@
+def rule_helpers : Edges := @rule_helpers@
+def rule_reply : Edges := @rule_reply@
+def rule_acquire : Edges := @rule_acquire@
+def rule_dhcp : Edges := @rule_dhcp@
+def rule_tmpConfs : Edges := @rule_tmpConfs@
+def rule_tmpfiles : Edges := @rule_tmpfiles@
+def rule_tmpLine : Edges := @rule_tmpLine@
+def rule_lookup : Edges := @rule_lookup@
+def rule_lookupField : Edges := @rule_lookupField@
+def rule_clean : Edges := @rule_clean@
+def rule_database : Edges := @rule_database@
+def rule_update : Edges := @rule_update@
+def rule_sysusers : Edges := @rule_sysusers@
+def rule_provision : Edges := @rule_provision@
+def rule_member : Edges := @rule_member@
+def rule_rotate : Edges := @rule_rotate@
+def rule_rotateAll : Edges := @rule_rotateAll@
+def rule_setup : Edges := @rule_setup@
+def rule_ask : Edges := @rule_ask@
+def rule_yesNo : Edges := @rule_yesNo@
+def rule_hostname : Edges := @rule_hostname@
+def rule_timezone : Edges := @rule_timezone@
+def rule_password : Edges := @rule_password@
+def rule_network : Edges := @rule_network@
+def rule_hostKeys : Edges := @rule_hostKeys@
+def rule_sshd : Edges := @rule_sshd@
+def rule_lbu : Edges := @rule_lbu@
+def rule_apkcache : Edges := @rule_apkcache@
+def rule_media : Edges := @rule_media@
+def rule_writeConfig : Edges := @rule_writeConfig@
+def rule_updateField : Edges := @rule_updateField@
+def rule_answer : Edges := @rule_answer@
+def rule_install : Edges := @rule_install@
+def rule_sysMode : Edges := @rule_sysMode@
+def rule_dataMode : Edges := @rule_dataMode@
+def rule_rootfs : Edges := @rule_rootfs@
+def rule_grub : Edges := @rule_grub@
+def rule_target : Edges := @rule_target@
+def rule_extlinux : Edges := @rule_extlinux@
+def rule_runCmd : Edges := @rule_runCmd@
+def rule_uuid : Edges := @rule_uuid@
+def rule_kernel : Edges := @rule_kernel@
+def rule_option : Edges := @rule_option@
+def rule_init : Edges := @rule_init@
+def rule_top : Edges := @rule_top@
+
+theorem validName : ∀ v : Bool, name v = [if v then .ok else .error] := by decide
+
+theorem service : ∀ m i f u a b c w : Bool, control m i f u a b c w =
+    (if m then [.error] else if i then [.check,.error] else [.check,.send] ++
+     (if !f then [.ok] else if !u || !(a || b || c) then [.error] else
+      [if a then .stop else if b then .start else .restart,.write,if w then .error else .ok])) := by decide +kernel
+
+theorem reload : ∀ f u w : Bool, refresh f u w =
+    (if !f then [.send,.ok] else if u then [.send,.trigger,if w then .error else .ok]
+     else [.send,.error]) := by decide
+
+theorem requestReload : ∀ p e : Bool, trigger p e =
+    (if p then [.mkdir] else []) ++ (if p && e then [.error] else [.write,.result]) := by decide
+
+-- A marker operation precedes the reload request. A rejection reports
+-- failure without attempting a second reload through the trigger file.
+theorem enable : ∀ m i b f u w : Bool, toggle m i b f u w =
+    (if m then [.error] else if i then [.check,.error] else [.check,.set] ++
+     (if b then [.error] else refresh f u w)) := by decide +kernel
+
+theorem setEnabled : ∀ b u d e p w : Bool, marker b u d e p w =
+    (if b then [.load,.error] else if u then [.load,.lookup,.error] else
+      [.load,.lookup,.mkdir] ++ (if d then [.error] else if e == p then [.unchanged] else
+        [if e then .write else .remove,if w then .error else .changed])) := by decide +kernel
+
+theorem fetch : ∀ f : Bool, source f = (if f then [.send,.cache,.result] else [.send,.live]) := by decide
+
+theorem status : ∀ m s e l : Bool,
+    header s = (if s then [.fetch,.error] else [.fetch,.print,.print,.next]) ∧
+    row m s e l = (if !m then [.ok] else if !s && !e && l then [.print,.next] else [.next]) := by decide
+
+theorem condition : ∀ set m v p w : Bool, change set m v p w =
+    (if m then [.error] else if !v then [.check,.error] else
+     [.check] ++ (if set then [.mkdir,.write] else if p then [.remove] else []) ++
+     [if (set || p) && w then .error else .ok]) := by decide +kernel
+
+theorem inventoryEntry : ∀ m : Bool, units m = (if m then [.lookup,.service,.next] else [.timers]) ∧
+    timers m = (if m then [.lookup,.timer,.next] else []) := by decide
+
+theorem assign : assignPid = [.decimal,.write,.result] := by decide
+theorem cleanup : removeGroup = [.remove,.discard] := by decide
+
+theorem pet : ∀ p h f d e : Bool, kick p h f d e =
+    [.lock] ++ (if p && h then [.clock] else []) ++
+      (if p && h && (f || d) then if e then [.write,.log,.disable] else [.write,.stamp] else []) := by decide +kernel
+
+theorem keepalive : ∀ m h : Bool, keep m h =
+    (if !m && h then [.lock,.floor,.wait] else [.lock,.none]) := by decide
+
+theorem rotation : ∀ p e : Bool, rotateCall p e = [.clock,.lock] ++
+    (if p && e then [.unlock] else [.stamp,.unlock,.rotate]) := by decide
+
+theorem timer : ∀ b e d f : Bool, launch b e d f =
+    (if b then [.parse,.log] else if e then [.parse] else [.parse,.credentials] ++
+     (if d then [.log] else [.setup,.spawn] ++ (if f then [.log] else []))) := by decide
+
+theorem due : ∀ v c h m p : Bool, calendarCall v c h m p =
+    [if v && c && h && m then if p then .elapsed else .run else .skip] := by decide
+
+-- The write result here includes the chained sync and rename. The final
+-- directory sync may itself fail after publication or deletion.
+theorem publish : ∀ d b r i v c f : Bool, commit d b r i v c f =
+    (if d then [.openDir,.error] else if b then [.openDir,.lock,.error] else
+      [.openDir,.lock,.read] ++ (if r then [.error] else
+      if !i then [.remove,if f then .error else .sync] else if v then [.parse,.error]
+      else if c then [.parse,.create,.error] else [.parse,.create,.write,if f then .cleanup else .sync])) := by decide +kernel
+
+theorem watchdog : ∀ off failed warn : Bool, arm off failed warn =
+    (if off then [.log] else if failed then [.openDevice] ++ (if warn then [.log] else [])
+     else [.openDevice,.configure,.write,.health,.log,.save]) := by decide
+
+theorem stale : ∀ m t l e : Bool, record m t l e =
+    (if m then [.insert] else if t || l then [.stamp] else if e then [.stamp,.report] else []) := by decide
+
+theorem databaseText : ∀ p g : Bool, db p g =
+    (if p || g then [if p then .passwd else .group,.cache,.result] else [.none]) := by decide
+
+theorem databaseError : cached = [.read,.optional] := by decide
+
+theorem inventory : ∀ f : Bool, collect f =
+    (if f then [.visit,.error,.discard] else [.visit,.ok]) := by decide
+
+theorem list : ∀ a b : Bool,
+    listing a b = (if a then [.load,.error] else [.load,.scripts,if b then .error else .next]) ∧
+    script a b = (if !a then [.markers,.print,.print,.units] else
+      [.lookup] ++ (if b then [.insert] else []) ++ [.next]) ∧
+    unit a b = (if a then [.lookup,if b then .yes else .no,.next] else [.ok]) := by decide
+
+theorem display : ∀ m e s d : Bool, kind m e s d =
+    (if !m then [.units] else if !e then [.next] else
+      [if !s then .marker else if d then .down else .yes,.print,.next]) := by decide
+
+theorem summary : ∀ failed overlay : Bool,
+    report failed = [.boot,.uptime,.hostname,.print,.print,.print,.print,.mounts,if failed then .ok else .next] ∧
+    mount failed overlay = (if failed then (if overlay then [.print,.next] else [.next]) else [.ok]) := by decide
+
+theorem validate : ∀ n : Bool, accept n = [.check,if n then .ok else .error] ∧
+    bare = [.ok] ∧ deny = [.error] := by decide
+
+theorem run : ∀ i f : Bool, cmdStart i f = expected i f .start ∧
+    cmdStop i f = expected i f .stop ∧ cmdRestart i f = expected i f .restart ∧
+    cmdEnable i f = expected i f .enable ∧ cmdDisable i f = expected i f .disable ∧
+    cmdReload i f = expected i f .reload := by decide
+
+-- A rejection reported by the control channel reaches the error exit.
+-- Only channel unavailability permits a trigger-file fallback.
+theorem rejected : ∀ a b c io : Bool,
+    let trace := control false false true false a b c io
+    let failed := decide (.error ∈ trace)
+    trace = [.check,.send,.error] ∧
+    cmdStart false failed = [.validate,.start,.stderr,.exit1] ∧
+    cmdStop false failed = [.validate,.stop,.stderr,.exit1] ∧
+    cmdRestart false failed = [.validate,.restart,.stderr,.exit1] := by decide +kernel
+
+-- The marker may persist after a failed reload, but failed marker
+-- operations never request reload, through either channel.
+theorem markerFailure : ∀ f u w : Bool,
+    let actions := toggle false false true f u w
+    let failed := decide (.error ∈ actions)
+    actions = [.check,.set,.error] ∧
+    cmdEnable false failed = [.validate,.enable,.stderr,.exit1] ∧
+    cmdDisable false failed = [.validate,.disable,.stderr,.exit1] := by decide
+
+theorem disabled : ∀ force due : Bool,
+    let active := decide (.disable ∉ kick true true true false true)
+    kick true active force due false = [.lock] ∧ keep false active = [.lock,.none] := by decide
+
+theorem staysInside (edges : Edges) (h : safe edges = true) {b : Bool} (p : Avoids edges b) :
+    b = true := by
+  induction p with
+  | entry => rfl
+  | step _ member ih =>
+    have step := List.all_eq_true.mp h _ member
+    simpa [ih] using step
+
+theorem guarded {edges : Edges} (h : safe edges = true) : ¬ Avoids edges false := by
+  intro p
+  exact Bool.false_ne_true (staysInside edges h p)
+
+theorem invalid : ¬ Avoids rule_invalid false := guarded (by decide)
+theorem commandError : ¬ Avoids rule_commandError false := guarded (by decide)
+theorem sshdLine : ¬ Avoids rule_sshdLine false := guarded (by decide)
+theorem defaults : ¬ Avoids rule_defaults false := guarded (by decide)
+theorem enabled : ¬ Avoids rule_enabled false := guarded (by decide)
+theorem enabledName : ¬ Avoids rule_enabledName false := guarded (by decide)
+theorem usage : ¬ Avoids rule_usage false := guarded (by decide)
+theorem cgroup : ¬ Avoids rule_cgroup false := guarded (by decide)
+theorem size : ¬ Avoids rule_size false := guarded (by decide)
+theorem fixed : ¬ Avoids rule_fixed false := guarded (by decide)
+theorem cpu : ¬ Avoids rule_cpu false := guarded (by decide)
+theorem services : ¬ Avoids rule_services false := guarded (by decide)
+theorem calendar : ¬ Avoids rule_calendar false := guarded (by decide)
+theorem now : ¬ Avoids rule_now false := guarded (by decide)
+theorem parse : ¬ Avoids rule_parse false := guarded (by decide)
+theorem command : ¬ Avoids rule_command false := guarded (by decide)
+theorem getty : ¬ Avoids rule_getty false := guarded (by decide)
+theorem priority : ¬ Avoids rule_priority false := guarded (by decide)
+theorem logger : ¬ Avoids rule_logger false := guarded (by decide)
+theorem logPath : ¬ Avoids rule_logPath false := guarded (by decide)
+theorem logs : ¬ Avoids rule_logs false := guarded (by decide)
+theorem helpers : ¬ Avoids rule_helpers false := guarded (by decide)
+theorem reply : ¬ Avoids rule_reply false := guarded (by decide)
+theorem acquire : ¬ Avoids rule_acquire false := guarded (by decide)
+theorem dhcp : ¬ Avoids rule_dhcp false := guarded (by decide)
+theorem tmpConfs : ¬ Avoids rule_tmpConfs false := guarded (by decide)
+theorem tmpfiles : ¬ Avoids rule_tmpfiles false := guarded (by decide)
+theorem tmpLine : ¬ Avoids rule_tmpLine false := guarded (by decide)
+theorem lookup : ¬ Avoids rule_lookup false := guarded (by decide)
+theorem lookupField : ¬ Avoids rule_lookupField false := guarded (by decide)
+theorem clean : ¬ Avoids rule_clean false := guarded (by decide)
+theorem database : ¬ Avoids rule_database false := guarded (by decide)
+theorem update : ¬ Avoids rule_update false := guarded (by decide)
+theorem sysusers : ¬ Avoids rule_sysusers false := guarded (by decide)
+theorem provision : ¬ Avoids rule_provision false := guarded (by decide)
+theorem member : ¬ Avoids rule_member false := guarded (by decide)
+theorem rotate : ¬ Avoids rule_rotate false := guarded (by decide)
+theorem rotateAll : ¬ Avoids rule_rotateAll false := guarded (by decide)
+theorem setup : ¬ Avoids rule_setup false := guarded (by decide)
+theorem ask : ¬ Avoids rule_ask false := guarded (by decide)
+theorem yesNo : ¬ Avoids rule_yesNo false := guarded (by decide)
+theorem hostname : ¬ Avoids rule_hostname false := guarded (by decide)
+theorem timezone : ¬ Avoids rule_timezone false := guarded (by decide)
+theorem password : ¬ Avoids rule_password false := guarded (by decide)
+theorem network : ¬ Avoids rule_network false := guarded (by decide)
+theorem hostKeys : ¬ Avoids rule_hostKeys false := guarded (by decide)
+theorem sshd : ¬ Avoids rule_sshd false := guarded (by decide)
+theorem lbu : ¬ Avoids rule_lbu false := guarded (by decide)
+theorem apkcache : ¬ Avoids rule_apkcache false := guarded (by decide)
+theorem media : ¬ Avoids rule_media false := guarded (by decide)
+theorem writeConfig : ¬ Avoids rule_writeConfig false := guarded (by decide)
+theorem updateField : ¬ Avoids rule_updateField false := guarded (by decide)
+theorem answer : ¬ Avoids rule_answer false := guarded (by decide)
+theorem install : ¬ Avoids rule_install false := guarded (by decide)
+theorem sysMode : ¬ Avoids rule_sysMode false := guarded (by decide)
+theorem dataMode : ¬ Avoids rule_dataMode false := guarded (by decide)
+theorem rootfs : ¬ Avoids rule_rootfs false := guarded (by decide)
+theorem grub : ¬ Avoids rule_grub false := guarded (by decide)
+theorem target : ¬ Avoids rule_target false := guarded (by decide)
+theorem extlinux : ¬ Avoids rule_extlinux false := guarded (by decide)
+theorem runCmd : ¬ Avoids rule_runCmd false := guarded (by decide)
+theorem uuid : ¬ Avoids rule_uuid false := guarded (by decide)
+theorem kernel : ¬ Avoids rule_kernel false := guarded (by decide)
+theorem option : ¬ Avoids rule_option false := guarded (by decide)
+theorem init : ¬ Avoids rule_init false := guarded (by decide)
+theorem top : ¬ Avoids rule_top false := guarded (by decide)
+
+-- Constants from the same MIR. The input cap leaves one byte to
+-- distinguish a full table from one with excess data.
+theorem cronBounds (bytes field jobs : Nat) :
+    (min bytes @readMax@ > @tableMax@ ↔ bytes > 65536) ∧
+    (field > @fieldMax@ ↔ field > 128) ∧ (jobs ≥ @jobMax@ ↔ jobs ≥ 128) := by omega
+
+theorem lineNumber (i : Nat) (h : i < 65536) :
+    i + @firstLine@ = i + 1 ∧ i + 1 < 2^64 := by omega
+
+theorem packetLimit (n : Nat) : ¬ n > @logMax@ ↔ n ≤ 8192 := by omega
+
+theorem utcParts (seconds : Nat) :
+    let d := seconds % @day@
+    let h := d / @hour@
+    let m := d % @hrem@ / @minute@
+    let s := d % @second@
+    h < 24 ∧ m < 60 ∧ s < 60 ∧ h * 3600 + m * 60 + s = seconds % 86400 := by omega

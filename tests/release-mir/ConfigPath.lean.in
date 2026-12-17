@@ -1,0 +1,149 @@
+import Std
+namespace Checked
+inductive Event where
+  | allBytes | reject | ok | error | insert | next | comma | add | uid | primary | gid | find
+  | done | newline | bit | minute | hour | day | month | week | check | dayCheck | scan
+  | divide | increment | civil | search | decoded | literal | decode | extend | join
+  | split | trim | filter | parse | services | timers | replace | other | early | boot
+  | push | keep | warn | fallback (value : Nat) | scale | seconds | single | double | escaped
+  deriving DecidableEq
+
+abbrev Trace := List Event
+def user (size lower toZ upper toCapZ under : Bool) : Trace := @valid@
+def idStep (more valid : Bool) : Trace := @ids@
+def addMember (found listed nonempty : Bool) : Trace := @member@
+def sources (badUser badPrimary badGroup : Bool) : Trace := @free@
+def allocate (more : Bool) : Trace := @allocate@
+def loginRange : List Nat := @limits@
+def systemRange : List Nat := @system@
+def planPath (more absolute invalid : Bool) : Trace := @plan@
+def groupStep (more name passwd gid valid different listed seen : Bool) : Trace := @groups@
+def appendRow (empty newline : Bool) : Trace := @append@
+def interval (small large reversed : Bool) : Trace := @range@
+def advance (fits within : Bool) : Trace := @advance@
+def fields (minBad hourBad dayBad monthBad weekBad : Bool) : Trace := @fields@
+def validTime (month nonzero late badH badM badW : Bool) : Trace := @matches@
+def masks (minute hour month : Bool) : Trace := @masked@
+def future (badDiv badInc badYear : Bool) : Trace := @future@
+def minutes (found carry negative : Bool) : Trace := @minutes@
+def octal (more escape space loA hiA loB hiB loC hiC : Bool) : Trace := @octal@
+def options (empty : Bool) : Trace := @options@
+def checkBind (bind remount extra empty : Bool) : Trace := @bind@
+def identifier (empty one two firstDot lastDot slash : Bool) : Trace := @source@
+def records : Trace := @records@
+def sections : Trace := @units@
+def overlay (more disabled existsOld : Bool) : Trace := @overlay@
+def lookupSignal (empty : Bool) : Trace := @signal@
+def numeric : Trace := @number@
+def level (sysinit boot : Bool) : Trace := @rank@
+def logger (more different later : Bool) : Trace := @promote@
+def initial : List String := @defaults@
+def flush (timer service : Bool) : Trace := @flush@
+def names (valid : Bool) : Trace := @names@
+def finish (single double started : Bool) : Trace := @endArgs@
+def scales : List Nat := @suffix@
+def seconds (empty : Bool) : Trace := @duration@
+def backup : Trace := @backupLimit@
+def delay : Trace := @restartDelay@
+def longest : Trace := @maxDelay@
+def quote (dq : Bool) : Trace := @single@
+def dquote (sq : Bool) : Trace := @double@
+def slash (sq another : Bool) : Trace := @escape@
+def plain (space sq dq started : Bool) : Trace := @plain@
+
+inductive Mount where
+  | flags (set clear : Nat)
+  | skip | automatic | failure | disableUser
+  deriving DecidableEq
+def mountTable : List (String × Mount) := @mounts@
+
+-- Linux mount flag positions. Each row identifies bits to set and clear.
+-- User, auto and fail policy fields are handled separately from these flags.
+def mountSpec : List (String × Mount) := [
+  ("",.skip),("_netdev",.skip),("async",.flags 0 16),("atime",.flags 0 (2^10)),
+  ("auto",.automatic),("bind",.flags (2^12) 0),("defaults",.skip),("dev",.flags 0 4),
+  ("diratime",.flags 0 (2^11)),("dirsync",.flags 128 0),("exec",.flags 0 8),
+  ("fail",.failure),("group",.flags (2+4) 0),("lazytime",.flags (2^25) 0),
+  ("noatime",.flags (2^10) (2^21+2^24)),("noauto",.automatic),("nodev",.flags 4 0),
+  ("nodiratime",.flags (2^11) 0),("noexec",.flags 8 0),("nofail",.failure),
+  ("nogroup",.skip),("nolazytime",.flags 0 (2^25)),("noowner",.skip),("nosuid",.flags 2 0),
+  ("nouser",.disableUser),("nousers",.disableUser),("owner",.flags (2+4) 0),
+  ("rbind",.flags (2^12+2^14) 0),("relatime",.flags (2^21) (2^10+2^24)),
+  ("remount",.flags 32 0),("ro",.flags 1 0),("rw",.flags 0 1),
+  ("strictatime",.flags (2^24) (2^10+2^21)),("suid",.flags 0 2),("sync",.flags 16 0),
+  ("user",.flags (2+4+8) 0),("users",.flags (2+4+8) 0)]
+
+theorem validName : ∀ n a b c d e : Bool, user n a b c d e =
+    (if n && (a && b || c && d || e) then [.allBytes] else [.reject]) := by decide +kernel
+theorem ids : ∀ m v : Bool, idStep m v =
+    (if !m then [.ok] else if v then [.insert,.next] else [.error]) := by decide +kernel
+theorem member : ∀ f l n : Bool, addMember f l n =
+    (if !f then [.error] else (if !l && n then [.comma] else []) ++
+      (if l then [] else [.add]) ++ [.ok]) := by decide +kernel
+theorem freeId : loginRange = [1000,60000] ∧ ∀ u p g : Bool, sources u p g =
+    [.uid] ++ (if u then [] else [.primary]) ++ (if u || p then [] else [.gid]) ++
+      (if u || p || g then [.error] else [.next]) := by decide +kernel
+theorem scan : ∀ m : Bool, allocate m = (if m then [.insert,.next] else [.find]) := by decide +kernel
+theorem plan : ∀ m a i : Bool, planPath m a i =
+    (if !m then [.done] else if a && !i then [.next] else [.error]) := by decide +kernel
+theorem systemId : systemRange = [100,999] := by decide +kernel
+theorem groups : ∀ m n p g v d l s : Bool, groupStep m n p g v d l s =
+    (if !m then [.done] else if n && p && g && v && d && l && !s then [.add,.next]
+      else [.next]) := by decide +kernel
+theorem append : ∀ e n : Bool, appendRow e n =
+    (if e || n then [.add] else [.newline,.add]) := by decide +kernel
+theorem cronField : ∀ s l r : Bool, interval s l r =
+    (if s || l || r then [.error] else [.ok]) := by decide +kernel
+theorem advanceBit : ∀ f w : Bool, advance f w = [.bit, if f && w then .next else .done] := by decide +kernel
+def untilError : List (Event × Bool) → Trace
+  | [] => [.ok]
+  | (f,bad) :: rest => f :: (if bad then [.error] else untilError rest)
+
+theorem fiveFields : ∀ a b c d e : Bool, fields a b c d e =
+    untilError [(.minute,a),(.hour,b),(.day,c),(.month,d),(.week,e)] := by decide +kernel
+theorem cronMatch : ∀ m d l h t w : Bool, validTime m d l h t w =
+    (if m && d && !(l || h || t || w) then [.check] else [.reject]) := by decide +kernel
+theorem filterTime : ∀ a b c : Bool, masks a b c =
+    (if a && b && c then [.dayCheck] else [.reject]) := by decide +kernel
+theorem nextAfter : ∀ d i y : Bool, future d i y = [.divide] ++
+    (if d then [] else [.increment]) ++ (if d || i then [] else [.civil]) ++
+    (if d || i || y then [.reject] else [.search]) := by decide +kernel
+theorem minuteCarry : ∀ f c n : Bool, minutes f c n =
+    (if f then [.scan, if n then .reject else .ok] else [.hour] ++
+      (if c then [.day] else []) ++ [.next]) := by decide +kernel
+theorem decode : ∀ m e s a b c d f g : Bool, octal m e s a b c d f g =
+    (if !m then [.done] else [if e && s && a && b && c && d && f && g then .decoded else .literal, .next]) := by decide +kernel
+theorem fstab : ∀ e : Bool, options e =
+    (if e then [] else [.comma]) ++ [.decode,.extend,.next] := by decide +kernel
+theorem validate : ∀ b r x e : Bool, checkBind b r x e =
+    (if b && !r && (x || !e) then [.error] else [.ok]) := by decide +kernel
+theorem sourcePath : ∀ e a b f l s : Bool, identifier e a b f l s =
+    (if e || s || (a && l) || (b && f && l) then [.error] else [.join]) := by decide +kernel
+theorem entries : records = [.split,.trim,.filter,.parse] := by decide +kernel
+theorem units : sections = [.services,.timers] := by decide +kernel
+theorem apply : ∀ m d e : Bool, overlay m d e =
+    (if !m then [.done] else if d then [.next] else [if e then .replace else .add, .next]) := by decide +kernel
+theorem signal : numeric = [.parse,.ok,.filter] ∧ ∀ e : Bool,
+    lookupSignal e = [.trim, if e then .reject else .search] := by decide +kernel
+theorem rank : ∀ s b : Bool, level s b = [if s then .early else if b then .boot else .other] := by decide +kernel
+theorem promote : ∀ m d l : Bool, logger m d l =
+    (if !m || d then [.done] else if l then [.replace,.push,.next] else [.next]) := by decide +kernel
+theorem defaults : initial = ["localhost","auto","kmsg","/var/log","/etc"] := by decide +kernel
+theorem parse : ∀ t s : Bool, flush t s = (if t then [.timers] else []) ++
+    (if s then [.services] else []) ++ [.filter,.done] := by decide +kernel
+theorem backupLimit : backup = [.warn,.fallback 3] := by decide +kernel
+theorem restartDelay : delay = [.warn,.fallback 1] := by decide +kernel
+theorem maxDelay : longest = [.warn,.fallback 60] := by decide +kernel
+theorem configNames : ∀ v : Bool, names v = (if v then [.keep] else [.warn,.reject]) := by decide +kernel
+theorem argv : ∀ s d a : Bool, finish s d a =
+    (if s || d then [.error] else (if a then [.add] else []) ++ [.ok]) := by decide +kernel
+theorem quoting : ∀ s d a : Bool,
+    quote d = [if d then .literal else .single, .next] ∧
+    dquote s = [if s then .literal else .double, .next] ∧
+    slash s a = [if !s && a then .escaped else .literal, .next] := by decide +kernel
+theorem whitespace : ∀ w s d a : Bool, plain w s d a =
+    (if !w || s || d then [.literal,.next] else if a then [.add,.next] else [.next]) := by decide +kernel
+theorem duration : scales = [1,86400,3600,60,1] ∧ ∀ e : Bool, seconds e =
+    (if e then [.reject] else [.parse,.filter,.scale,.seconds]) := by decide +kernel
+
+theorem mountFlags : mountTable = mountSpec := by decide +kernel

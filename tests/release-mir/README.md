@@ -37,6 +37,11 @@ For example, the account update lemma proves which list a Boolean choice
 returns on failure. The guest separately checks that a duplicate user
 leaves three real files unchanged. Neither covers every possible I/O error.
 
+All 325 PID 1 bodies in those groups also have [compiled path
+checks](#pid-1-graph-contracts). The remaining 2,994 belong to 38 other
+groups. These figures describe the shared reader and can overlap with
+other checks.
+
 Other readers check properties such as expression equivalence under
 callee contracts. The inventory counts bodies with a check of any of
 these kinds. It cannot measure the fraction of behaviors proved or
@@ -212,6 +217,38 @@ run_init, whose initial segment also has the composed proof above.
 The rest of the boot sequence, supervisor interleavings and shutdown
 still lack a single proof connecting executable behavior to a PID 1
 specification.
+
+### PID 1 graph contracts
+
+[The join](init_paths.py) matches each body in the five init graph groups
+to exactly one path reader by artifact, source position in MIR, signature,
+group and claim. It rejects missing, extra and duplicate mappings. See
+`ARCH-init-paths.tsv` for the individual entries. Timer and event paths
+share the same original group.
+
+| Compiled properties per target | Bodies | Theorems | Rejected changes |
+| --- | ---: | ---: | ---: |
+| [Control requests, admission and prerequisites](admin_path.py) | 93 | 103 | 93 |
+| [Boot, mounts and service setup](boot_path.py) | 89 | 111 | 93 |
+| [Option masks, validation and parsing](config_path.py) | 30 | 37 | 26 |
+| [Events, sockets, signals and restart decisions](event_path.py) | 59 | 69 | 13 |
+| [Timer and reload decisions](timer_path.py) | 9 | 21 | 10 |
+| [Platform calls, credentials, clocks and descriptors](platform_path.py) | 45 | 48 | 12 |
+| Total | 325 | 389 | 247 |
+
+The readers project selected branches, constants and calls from release
+MIR. For example, the configuration reader follows byte comparisons for
+37 fstab option spellings. The boot reader checks the accumulation of
+automatic mount requests. Some administration proofs are narrower. They
+check that a destination cannot be reached after removing required edges,
+including paths through loops. They say nothing about whether execution
+will reach the destination. The negative runs change the projected paths
+and require Lean to reject the corresponding claims.
+
+The labels assigned to calls, argument interpretation, iterator steps and
+the relation between Rust and MIR remain trusted. These local properties
+do not give one specification of all service state changes, termination,
+Linux effects or interactions between concurrently arriving events.
 
 ### Readiness and PID handoff
 
@@ -449,7 +486,7 @@ Depth-first traversal marks the targets of back edges. Each other step
 must strictly decrease the remaining rank. [Lean](Flow.lean) proves that
 a trace from entry stays inside the graph and takes fewer than
 `(header visits + 1) × blocks` local steps. The kernel checks the general
-proof and three examples. The Lean interpreter evaluates the predicate on
+proofs and six examples. The Lean interpreter evaluates the predicates on
 every serialized graph. This trusts the reader, serialization and Lean
 execution. Branches are nondeterministic. Calls can stop or return.
 The bound gives no guarantee that a call returns, a loop eventually exits,
@@ -480,6 +517,35 @@ Two newline predicates in `cmp` were replaced by calls to the checked
 371 to 369. The reader additionally requires two calls with byte 10 in
 `cmp`. Checking those arguments does not establish the input ranges,
 the diagnostic formatting or overall correctness of the caller.
+
+### Result assignments and error returns
+
+For 12,626 bodies per target, `Flow.result` requires a whole assignment to
+the MIR return place on every path to normal return. A call writes its
+destination on the normal successor edge. Each graph starts with the
+result mode, followed by block records containing rank, loop header,
+possible arrival before a write, whole write, normal return and successor
+indices. The 1,688 unit or unit-like results are excluded from this check.
+See `result_mode` in `ARCH-flow.tsv`. An assignment alone says nothing
+about the assigned value or later changes.
+
+[The error reader](residual.py) checks every emitted
+`::from_residual(` call in these functions. The conversion must target
+the return place directly and consume a Break payload or an explicit
+constant Err or None. In 1,808 bodies on each target there are 7,392
+conversions on ARM64 and 7,390 on x86_64. Of these, 200 use constant Err
+and 606 use None on each target. The two extra payload transfers are in
+the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
+entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
+
+[Residual.preserved](Residual.lean) checks strictly decreasing ranks and
+preservation of an arbitrary converted value through cleanup. The reader
+examines all normal successors without pruning switch arms and rejects
+explicit uses of the return place. A new write inserted before a real
+return fails this check. This assumes correct conversion, normal destructor
+behavior and no aliased writes to the result. It proves neither which
+input triggers an error nor its final process status. These checks overlap
+the body inventory and do not add new bodies.
 
 ## Linking source lines
 

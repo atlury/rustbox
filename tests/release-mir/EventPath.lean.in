@@ -1,0 +1,205 @@
+import Std
+namespace Checked
+inductive Event where
+  | accept | active | advance | after | allocate | backoff | bare | before | bind | blocked
+  | blocking | busy | cancel | chain | chmod | choose | clamp | clear | clone | close
+  | cmd | collect | combined | conditions | conflict | control | cooldown | cwd | deadline | decode
+  | deny | dependencies | direct | dirty | drain | elapsed | empty | enable | env | error
+  | exists | exit | failed | file | filter | find | fingerprint | flags | floor | format
+  | group | halt | id | ids | iface | inactive | increment | init | insert | install
+  | intern | kernel | kill | launch | line | load | log | logger | lookup | manual
+  | map | millis | min | missing | mkdir | multi | newline | next | noPid | now
+  | ok | old | optional | parse | path | pending | pid | pipe | pipes | plain
+  | pong | queue | read | ready | reap | recheck | register | reject | reload | remove
+  | rename | reopen | reply | reserve | reset | restart | result | resume | retry | reverse
+  | route | sample | saturate | service | settled | single | sleep | slot | sort | sorted
+  | start | status | stderr | stop | stopped | stopping | store | take | target | temp
+  | tick | timeout | triggers | trim | tty | unlessReady | unlink | update | user | wait
+  | watch | watchdogs | write | zero
+  deriving DecidableEq
+abbrev Trace := List Event
+
+@defs@
+
+-- Arguments are replies or comparisons, conditional on reaching each
+-- decision. The expected order is specified separately from MIR edges.
+def whenTrue (b : Bool) (e : Event) : Trace := if b then [e] else []
+def admit (valid known present conflict : Bool) : Trace :=
+  if !valid then [.reject] else if !known || !present then [.lookup,.reject]
+  else [.lookup,.conflict] ++ whenTrue conflict .reject
+def launchResult (bad : Bool) : Trace := .launch :: whenTrue bad .log
+
+theorem conditionParse : ∀ empty optional pid route iface path user cmd : Bool,
+    p_conditionParse empty optional pid route iface path user cmd =
+    if empty then [] else
+    [if optional then .optional else .blocking,
+     if pid then .pid else if route then .route else if iface then .iface else
+     if path then .path else if user then .user else if cmd then .cmd else .bare] := by decide
+
+-- PID, interface and user labels reject slash, NUL and double dot.
+-- Path conditions require a leading slash and reject double dot and NUL.
+theorem conditionCheck : ∀ a b c : Bool,
+    p_check0 a b c = [if a || b || c then .reject else .exists] ∧
+    p_check2 a b c = [if a || b || c then .reject else .read] ∧
+    p_check4 a b c = [if a || b || c then .reject else .exists] ∧
+    p_check3 a b c = [if !a || b || c then .reject else .exists] := by decide
+theorem conditions : p_conditions = [.parse,.sample,.result] := rfl
+theorem serviceNew : p_serviceNew = [.now,.clone,.conditions,.init] ∧
+    (@ready@, @adopted_mainpid@) = (false, false) := by decide
+theorem stopSignal : ∀ live kill : Bool, p_stopSignal live kill =
+    if !live then [] else if kill then [.stop] else [.stop,.resume] := by decide
+theorem killSignal : ∀ live : Bool, p_killSignal live = whenTrue live .kill := by decide
+theorem signalPid : ∀ low high adopted failed : Bool, p_signalPid low high adopted failed =
+    if low || high then [] else if adopted then [.single] else .group :: whenTrue failed .single := by decide
+theorem commandOption : p_commandOption = [.service,.tty,.format] := rfl
+theorem env : ∀ dir more : Bool, p_env dir more = whenTrue dir .cwd ++ whenTrue more .env := by decide
+theorem insert : ∀ absent : Bool, p_insert absent = [.find,if absent then .insert else .update] := by decide
+theorem new : ∀ more : Bool, p_new more =
+    if more then [.mkdir,.chmod] else [.watch,.watchdogs,.fingerprint,.init] := by decide
+theorem intern : ∀ short : Bool, p_intern short =
+    if short then [.intern,.slot,.pipe,.target,.inactive] else [.intern] := by decide
+theorem sorted : p_sorted = [.ids,.filter] := rfl
+theorem bindControl : ∀ bad : Bool, p_bindControl bad = [.bind,if bad then .log else .install] := by decide
+theorem allocate : p_allocate = [.old,.increment,.update] := rfl
+theorem schedule : ∀ more duplicate : Bool, p_schedule more duplicate =
+    if more then [.pipes,.find,if duplicate then .log else .register] else [.pipes] := by decide
+theorem register : ∀ disabled socket bad : Bool, p_register disabled socket bad =
+    [.allocate,.intern] ++ (if disabled then [.stopped,.manual] else
+      if socket then [.bind,if bad then .failed else .stopped] else [.pending]) ++ [.store] := by decide
+theorem pipes : ∀ active absent bad : Bool, p_pipes active absent bad =
+    if active && absent then [.pipe,if bad then .log else .store] else [] := by decide
+theorem pipeFilter : p_pipeFilter = [.find,.ok,.map] := rfl
+theorem advance : ∀ bad present : Bool, p_advance bad present =
+    if !bad then [.dependencies] else if present then [.dependencies,.log,.failed,.clear,.dirty]
+    else [.dependencies,.log,.dirty] := by decide
+theorem readiness : ∀ present : Bool, p_readiness present = if present then [.close,.ready] else [] := by decide
+theorem dependencies : p_dependencies = [.lookup,.after,.logger,.before,.chain,.chain] := rfl
+theorem settled : ∀ present waiting starting noPid pending : Bool,
+    p_settled present waiting starting noPid pending =
+    [if !present || !waiting || starting && noPid then .settled else if pending then .unlessReady else .blocked] := by decide
+theorem failed : ∀ present bad stopped noSocket : Bool, p_failed present bad stopped noSocket =
+    if !present then [.missing] else if bad then [.failed] else whenTrue (stopped && noSocket) .stopped := by decide
+theorem conflict : ∀ found : Bool, p_conflict found = if found then [.direct] else [.sorted,.reverse] := by decide
+theorem conflictFilter : p_conflictFilter = [.lookup,.active] := rfl
+
+theorem reap : ∀ bad intr nonpositive known : Bool, p_reap bad intr nonpositive known =
+    if bad then .wait :: whenTrue intr .retry else if nonpositive then [.wait] else
+    [.wait,.decode,.remove] ++ (if known then [.dirty,.exit] else []) ++ [.retry] := by decide
+theorem step : ∀ shutdown dirty pending : Bool, p_step shutdown dirty pending =
+    if shutdown then [.drain,.triggers] else
+    [.drain,.triggers,.tick,.reap] ++ whenTrue dirty .control ++ whenTrue pending .halt := by decide
+theorem periodic : ∀ due dynamic dirty : Bool, p_periodic due dynamic dirty =
+    (if due && dynamic then [.sample,.advance] else []) ++ whenTrue dirty .write := by decide
+theorem poll : ∀ allowed bad : Bool, p_poll allowed bad =
+    if allowed then launchResult bad else [.backoff] := by decide
+theorem timeout : ∀ present : Bool, p_timeout present =
+    if present then [.retry,.floor,.timeout] else [.retry] := by decide
+theorem timeoutItem : p_timeoutItem = [.choose,.store] := rfl
+theorem dispatch : ∀ verb ping ps root : Bool, p_dispatch verb ping ps root =
+    if !verb then [.empty] else if ping then [.pong] else if ps then [.status,.reply] else
+    whenTrue (!root) .deny := by decide
+theorem stop : ∀ remove live stopping : Bool, p_stop remove live stopping =
+    [.manual] ++ whenTrue (!remove) .cancel ++ [.clear,.dirty] ++
+    (if live then [.stopping,.deadline] ++ whenTrue (!stopping) .stop else [.stopped]) := by decide
+theorem startRequest : ∀ a b c d : Bool, p_startRequest a b c d = admit a b c d := by decide
+theorem restart : ∀ a b c d : Bool, p_restart a b c d = admit a b c d := by decide
+theorem liveRestart : ∀ remove once replace stopping : Bool, p_liveRestart remove once replace stopping =
+    if remove then [.reject] else [.enable] ++ whenTrue (!(once || replace)) .restart ++
+      [.stopping,.clear] ++ whenTrue (!stopping) .stop := by decide
+theorem pollConditions : ∀ present live manual idle : Bool, p_pollConditions present live manual idle =
+    if present && live && !manual && idle then [.recheck,.stopping,.clear,.stop] else [] := by decide
+theorem restarts : ∀ more bad : Bool, p_restarts more bad =
+    if more then .collect :: launchResult bad else [.collect] := by decide
+theorem triggers : ∀ valid : Bool,
+    p_trigger0 valid = (if valid then [.unlink,.stop] else []) ∧
+    p_trigger1 valid = (if valid then [.unlink,.restart] else []) ∧
+    p_trigger2 valid = (if valid then [.unlink,.start] else []) := by decide
+theorem formatStatus : ∀ manual notStopping pid : Bool, p_formatStatus manual notStopping pid =
+    whenTrue (manual && notStopping) .manual ++ [if pid then .pid else .noPid] := by decide
+theorem writeStatus : ∀ written renamed : Bool, p_writeStatus written renamed =
+    [.format,.temp] ++ whenTrue written .rename ++ whenTrue (!(written && renamed)) .direct := by decide
+theorem reloadCheck : ∀ requested marker auto changed : Bool, p_reloadCheck requested marker auto changed =
+    if requested then [.reload] else if marker then [.exists,.unlink,.reload] else
+    [.exists] ++ whenTrue auto .fingerprint ++ whenTrue (auto && changed) .reload := by decide
+theorem reload : ∀ bad : Bool, p_reload bad =
+    if bad then [.tick,.load,.reject] else [.tick,.load,.pipes,.sort,.collect] := by decide
+theorem stopAll : ∀ present live : Bool, p_stopAll present live = whenTrue (present && live) .stop ∧
+    p_escalate present live = whenTrue (present && live) .kill := by decide
+theorem waitGroup : ∀ live expired : Bool, p_waitGroup live expired =
+    if live && !expired then [.tick,.reap,.clamp,.sleep] else [.tick,.reap] := by decide
+
+theorem reply : ∀ ok empty newline : Bool, p_reply ok empty newline =
+    [if !ok then .error else if empty then .plain else if newline then .multi else .line] := by decide
+theorem bindAt : ∀ parent bad flags : Bool, p_bindAt parent bad flags =
+    whenTrue parent .mkdir ++ [.unlink,.bind] ++ (if bad then [.reject] else
+      if flags then [.chmod,.flags,.reject,.close] else [.chmod,.flags,.ok]) := by decide
+theorem nextTimeout : ∀ delay : Bool, p_nextTimeout delay =
+    if delay then [.min,.floor,.cooldown] else [.min] := by decide
+theorem deadline : p_deadline = [.elapsed,.saturate,.millis] ∧
+    ∀ elapsed : Nat, (@seconds@ * 1000000000 - elapsed) / 1000000 = 0 ↔
+      elapsed > 1999000000 := by
+  refine ⟨rfl, ?_⟩
+  intro elapsed
+  omega
+theorem acceptPending : ∀ full perUid capacity : Bool, p_acceptPending full perUid capacity =
+    [if full || perUid || capacity then .busy else .accept] := by decide
+theorem rootQuota : ∀ full evictable : Bool, p_rootQuota full evictable =
+    if !full then [.accept] else if evictable then [.remove,.close,.accept] else [.busy] := by decide
+theorem collectReady : ∀ remove reply complete : Bool, p_collectReady remove reply complete =
+    if remove then .remove :: whenTrue reply .reply else
+    if complete then [.remove,.decode,.trim,.queue] else [.next] := by decide
+theorem writeFirst : ∀ path success : Bool, p_writeFirst path success =
+    if !path then [.reject] else if success then [.ok] else [.reopen,.store] := by decide
+theorem writeClosure : ∀ short success : Bool, p_writeClosure short success =
+    if short then [.combined] else .write :: whenTrue success .newline := by decide
+theorem reserve : ∀ closed window recent full : Bool, p_reserve closed window recent full =
+    if closed then [.reject] else if !(window && recent) then [.reset]
+    else if full then [.reject] else [.increment] := by decide
+theorem writeSecond : ∀ admit success : Bool, p_writeSecond admit success =
+    if !admit then [.reserve,.reject] else if success then [.reserve,.ok] else [.reserve,.reopen,.store] := by decide
+theorem init : ∀ hasLog pid1 : Bool, p_init hasLog pid1 =
+    whenTrue hasLog .id ++ whenTrue (hasLog && pid1) .store := by decide
+theorem log : ∀ file kernel : Bool,
+    p_log0 file kernel = [.stderr] ∧
+    p_log1 file kernel = .kernel :: whenTrue (!kernel) .stderr ∧
+    p_log2 file kernel = .file :: (if file then [] else p_log1 file kernel) := by decide
+theorem registerSocket : ∀ unix bad flags missing : Bool, p_registerSocket unix bad flags missing =
+    [.remove] ++ whenTrue unix .unlink ++ [.bind] ++
+    (if bad then [.reject] else if flags then [.flags,.close,.reject]
+     else [.flags,if missing then .insert else .update,.ok]) := by decide
+theorem clearSockets : ∀ more unix : Bool, p_clearSockets more unix =
+    [.take] ++ whenTrue more .close ++ whenTrue (more && unix) .unlink := by decide
+theorem triggered : ∀ missing started : Bool, p_triggered missing started =
+    if missing || started then [.reject] else [.start,.clear] := by decide
+theorem backoff : ∀ missing : Bool, p_backoff missing =
+    if missing then [] else [.reset,.zero,.store] := by decide
+
+-- Link selected branch predicates to the literals in the compiler output.
+theorem recipients (pid : Nat) (adopted failed : Bool) :
+    p_signalPid (decide (pid ≤ @low@)) (decide (pid > @high@)) adopted failed = [] ↔
+      pid < 3 ∨ pid ≥ 2^31 := by
+  simp only [signalPid]
+  cases adopted <;> simp <;> omega
+
+theorem nonRootAdmission (other same total : Nat) :
+    p_acceptPending (decide (other ≥ @nonroot@)) (decide (same ≥ @sameUid@))
+      (decide (total ≥ @total@)) = [.accept] ↔ other < 4 ∧ same < 2 ∧ total < 16 := by
+  simp [acceptPending, ge_iff_le, not_or, and_assoc]
+
+theorem logWindow (age count : Nat) :
+    p_reserve false true (decide (age < @duration@)) (decide (count ≥ @count@)) = [.reject] ↔
+      age < 6 ∧ 10 ≤ count := by
+  simp [reserve, ge_iff_le]; split <;> simp_all <;> omega
+
+theorem logRecord (n : Nat) :
+    p_writeClosure (decide (n < @capacity@)) true = [.combined] ↔ n + 1 ≤ 512 := by
+  simp [writeClosure]; omega
+
+theorem orderIndex (n : Nat) (valid : n < 2^64) :
+    min (n + @stride@) (2^64-1) = n ↔ n = 2^64-1 := by omega
+
+-- The selected retry delay is clamped before taking the earliest event.
+theorem earliestRetry (other delay : Nat) :
+    let wait := min other (max delay @floor@)
+    wait ≤ other ∧ wait ≤ max delay 10 ∧ (other ≥ 10 → wait ≥ 10) := by
+  dsimp; omega

@@ -1,0 +1,499 @@
+import Std
+namespace Checked
+set_option maxHeartbeats 1000000
+inductive Event where
+  | mkdir  | mount  | links  | ok  | error  | retry  | record  | refresh  | next
+  | metadata  | link  | compare  | no  | read  | parse  | resolve  | ready  | validate
+  | apply  | cache  | fsck  | defaults  | enabled  | units  | collect  | promote  | directory
+  | append  | open  | escape  | literal  | endQuote  | list  | files  | visit  | sort
+  | yes  | splitNames  | add  | group  | index  | modprobe  | args  | wait  | warn
+  | endList  | key  | words  | name  | mask  | clone  | stdout  | stderr  | ram
+  | skip  | root  | user  | override  | watchdog  | config  | watch  | close  | disable
+  | selfPath  | command  | setup  | spawn  | store  | empty  | tty  | one  | diskless
+  | system  | erofs  | cmdline  | extract  | options  | row
+  | digits | plain | chars | chmod | pipe | unblock | install | pipeHandler | file | filter | shell | replace
+  | paths
+  | newline | package | localDir | scriptDir | done | lines | anyLine | lookup | lock
+  | media | restore | clear | walk | print | probe | tree | unlink | trim
+  | now | elapsed | seconds | format | mib | kib | bytes | console | write
+  | advance | poll | again | endWrite | connect | timeouts | finish | reply | reboot
+  | power | pidOne | test | save | third | request | kill | dropKernel | dropFile
+  | fallback | cleanup | gone | reverse | zpk | hostname | deref | gib
+  deriving DecidableEq, BEq
+
+def pathConfigError : List Event := @pathConfigError@
+def pathRuntime : List Event := @pathRuntime@
+def pathServiceError : List Event := @pathServiceError@
+def pathScripts (more stat dir text sys template valid : Bool) : List Event := @pathScripts@
+def pathLogLink (stat link read resolved dir outside name utf8 self valid : Bool) : List Event := @pathLogLink@
+def pathMounted : List Event := @pathMounted@
+def pathLogCycle (more visited found tty explicitLog defaultLog notLog : Bool) : List Event := @pathLogCycle@
+def pathPaths (more dir read : Bool) : List Event := @pathPaths@
+def pathSnapshotName (empty slash dots nul backslash : Bool) : List Event := @pathSnapshotName@
+def pathUpper (empty absolute dots stat link : Bool) : List Event := @pathUpper@
+def pathCommit (opened busy located valid found : Bool) : List Event := @pathCommit@
+def pathSnapshot (valid found spawned success : Bool) : List Event := @pathSnapshot@
+def pathRollback (named valid located safe found present : Bool) : List Event := @pathRollback@
+def pathDiff (found : Bool) : List Event := @pathDiff@
+def pathWalk (more dir link : Bool) : List Event := @pathWalk@
+def pathMedia (empty dir : Bool) : List Event := @pathMedia@
+def pathWipe (more dir link removed : Bool) : List Event := @pathWipe@
+def pathBackups (opened excess : Bool) : List Event := @pathBackups@
+def pathByDate (matchesStart matchesEnd other : Bool) : List Event := @pathByDate@
+def pathTimestamp : List Event := @pathTimestamp@
+def pathHuman (mib kib : Bool) : List Event := @pathHuman@
+def pathConsoles (more console valid : Bool) : List Event := @pathConsoles@
+def pathInteractive (more usable : Bool) : List Event := @pathInteractive@
+def pathResolveTty (empty dots nul auto dev absolute safe : Bool) : List Event := @pathResolveTty@
+def pathWriteSlices (empty success zero interrupted blocked expired timeout : Bool) : List Event := @pathWriteSlices@
+def pathControl (connected timeouts sent received : Bool) : List Event := @pathControl@
+def pathShutdown (init reboot success : Bool) : List Event := @pathShutdown@
+def pathSymbols (line matchesName empty fits : Bool) : List Event := @pathSymbols@
+def pathSymbol : List Event := @pathSymbol@
+def pathTryBoot (board read found written : Bool) : List Event := @pathTryBoot@
+def pathSignalAll (more numeric reserved self high : Bool) : List Event := @pathSignalAll@
+def pathRelease : List Event := @pathRelease@
+def pathConfigure (kernel file usable : Bool) : List Event := @pathConfigure@
+def pathLogDir (more empty opened : Bool) : List Event := @pathLogDir@
+def pathShell (tty spawned : Bool) : List Event := @pathShell@
+def pathReapShell (success positive target noChildren : Bool) : List Event := @pathReapShell@
+def pathBootMedia (more present dots slash read mounted : Bool) : List Event := @pathBootMedia@
+def pathGetSetting (found : Bool) : List Event := @pathGetSetting@
+def pathInitramfs (more empty comment pair noKey noValue : Bool) : List Event := @pathInitramfs@
+def pathRestore (supplied http present : Bool) : List Event := @pathRestore@
+def pathExtract (spawned success media present restored : Bool) : List Event := @pathExtract@
+def pathModloop (found spawned success modules firmware : Bool) : List Event := @pathModloop@
+def pathCache (dir : Bool) : List Event := @pathCache@
+def pathOverlay (found spawned success created started mounted : Bool) : List Event := @pathOverlay@
+def pathInject (existing present : Bool) : List Event := @pathInject@
+def pathSystem (empty success : Bool) : List Event := @pathSystem@
+def pathSysctlOrder : List Event := @pathSysctlOrder@
+def pathFormatBytes (gib mib kib : Bool) : List Event := @pathFormatBytes@
+
+def traceTty (empty long dots nul pts bare vc : Bool) : List Event := @tty@
+def tracePlain (slash console tty hvc xvc hvsi sclp : Bool) : List Event := @plain@
+def traceSignals (needPipe init disabled : Bool) : List Event := @signals@
+def traceSignal (more : Bool) : List Event := @signal@
+def traceHook (stat root : Bool) : List Event := @hook@
+def traceHooks (opened : Bool) : List Event := @hooks@
+def traceScript (more : Bool) : List Event := @script@
+def traceSysctl (more conf known : Bool) : List Event := @sysctl@
+def traceLegacy (legacy : Bool) : List Event := @legacy@
+
+def failureBit (prev nofail : Bool) := @failure@
+def childFallback : String := @installed@
+def fingerprintCall : List Event := @fingerprint@
+def traceEarly (already : Bool) : List Event := @early@
+def traceVirtual (more cached point failed pts retryFailed required proc clean : Bool) : List Event := @virtual@
+def traceLinks (more failed : Bool) : List Event := @links@
+def tracePoint (parent cur par : Bool) : List Event := @point@
+def traceFstab (read missing : Bool) : List Event := @fstab@
+def traceRow (more failed parsed auto resolved device target kind : Bool) : List Event := @row@
+def traceApply (cached point valid data success : Bool) : List Event := @apply@
+def traceFsck (pass spawn exited accepted created : Bool) : List Event := @fsck@
+def traceConfig (read : Bool) : List Event := @config@
+def traceServices (read missing units : Bool) : List Event := @services@
+def traceScripts (more loaded : Bool) : List Event := @scripts@
+def traceInsert (more duplicate : Bool) : List Event := @insert@
+def traceSmall (metadata regular opened : Bool) : List Event := @small@
+def traceQuote (more tick : Bool) : List Event := @quote@
+def traceUnits (more directory listed : Bool) : List Event := @units@
+def traceUnit (more loaded : Bool) : List Event := @unit@
+def traceTomls (more entry toml : Bool) : List Event := @tomls@
+def traceEnabled (more utf8 empty : Bool) : List Event := @enabled@
+def traceRoute (more field zero : Bool) : List Event := @route@
+def traceAdd (empty option valid known : Bool) : List Event := @add@
+def traceCmd (more : Bool) : List Event := @cmd@
+def traceName (more : Bool) : List Event := @name@
+def tracePrepare (empty release : Bool) : List Event := @prepare@
+def traceLoad (more args success : Bool) : List Event := @load@
+def traceFeature (more comment empty matchKey : Bool) : List Event := @feature@
+def traceFeatureName (more empty comment : Bool) : List Event := @featureName@
+def traceModules (more empty comment : Bool) : List Event := @modules@
+def traceModuleFile (more empty comment semi : Bool) : List Event := @moduleFile@
+def traceGpu (more known : Bool) : List Event := @gpu@
+def traceRules (more empty comment disabled pair none : Bool) : List Event := @rules@
+def traceFallback (opened cloned : Bool) : List Event := @fallback@
+def traceLog (primary : Bool) : List Event := @log@
+def traceIdentity (blank empty account found : Bool) : List Event := @identity@
+def traceUser (more matchKey password uid parsed gid number : Bool) : List Event := @user@
+def traceGroup (numeric read : Bool) : List Event := @group@
+def traceGroupRow (more matchKey password gid : Bool) : List Event := @groupRow@
+def traceTrigger (more failed : Bool) : List Event := @trigger@
+def traceOptional (more present failed : Bool) : List Event := @optional@
+def traceChild : List Event := @child@
+def traceCmdline (cached read : Bool) : List Event := @cmdline@
+def traceRescue (single : Bool) : List Event := @rescue@
+def traceShell (more present spawned : Bool) : List Event := @shell@
+def traceTest (single short : Bool) : List Event := @test@
+def traceMode (config diskless sys erofs overlay root mounts : Bool) : List Event := @mode@
+def traceRoot (more fields root tmp ram overlay erofs : Bool) : List Event := @root@
+def traceState (more present spawned success : Bool) : List Event := @state@
+def traceUpper (more overlay second options : Bool) : List Event := @upper@
+def traceFind (more key : Bool) : List Event := @find@
+
+def mountColumn : Nat := @column@
+
+theorem procEarly : ∀ already : Bool, traceEarly already =
+    (.mkdir :: (if already then [] else [.mount])) := by decide +kernel
+
+theorem virtualFs : ∀ more cached point failed pts retryFailed required proc clean : Bool, traceVirtual more cached point failed pts retryFailed required proc clean =
+    (if !more then [.links, if clean then .ok else .error] else [.mkdir] ++ (if cached || point then [] else [.mount] ++ (if failed && pts then [.retry] else []) ++ (if failed && (!pts || retryFailed) then (if required then [.record] else []) else if proc then [.refresh] else [])) ++ [.next]) := by decide +kernel
+
+theorem stdio : ∀ more failed : Bool, traceLinks more failed =
+    (if more then [.metadata] ++ (if failed then [.link] else []) ++ [.next] else []) := by decide +kernel
+
+theorem point : ∀ parent cur par : Bool, tracePoint parent cur par =
+    (if parent then [.metadata,.metadata, if cur && par then .compare else .no] else [.no]) := by decide +kernel
+
+theorem fstab : ∀ read missing : Bool, traceFstab read missing =
+    (.read :: (if read then [.parse,.next] else [if missing then .ok else .error])) := by decide +kernel
+
+theorem entry : ∀ more failed parsed auto resolved device target kind : Bool, traceRow more failed parsed auto resolved device target kind =
+    (if !more then [if failed then .error else .ok] else if !parsed then [.error] else if !auto then [.next] else [.resolve,if resolved && device && target && kind then .ready else .error]) := by decide +kernel
+
+theorem applyEntry : ∀ cached point valid data success : Bool, traceApply cached point valid data success =
+    (if cached || point then [.next] else if valid && data then [.validate,.apply,if success then .cache else .record,.next] else [.validate,.error]) := by decide +kernel
+
+theorem mountOption : ∀ pass spawn exited accepted created : Bool, traceFsck pass spawn exited accepted created =
+    ((if pass then [.fsck] else []) ++ (if pass && !(spawn && exited && accepted) then [.error] else [.mkdir,if created then .mount else .error])) := by decide +kernel
+
+theorem config : ∀ read : Bool, traceConfig read =
+    (if read then [.read,.parse,.ok] else [.read,.error]) := by decide +kernel
+
+theorem services : ∀ read missing units : Bool, traceServices read missing units =
+    (if read || missing then [if read then .parse else .defaults,.enabled,.units,if units then .next else .error] else [.error]) := by decide +kernel
+
+theorem directory : ∀ more loaded : Bool, traceScripts more loaded =
+    (if more then [.collect,if loaded then .next else .error] else [.promote,.ok]) := by decide +kernel
+
+theorem precedence : ∀ more duplicate : Bool, traceInsert more duplicate =
+    (if !more then [.directory] else (if duplicate then [] else [.append]) ++ [.next]) := by decide +kernel
+
+theorem smallFile : ∀ metadata regular opened : Bool, traceSmall metadata regular opened =
+    (if metadata && regular then [.metadata,.open,if opened then .read else .no] else [.metadata,.no]) := by decide +kernel
+
+theorem quote : ∀ more tick : Bool, traceQuote more tick =
+    (if more then [if tick then .escape else .literal,.next] else [.endQuote]) := by decide +kernel
+
+theorem units : ∀ more directory listed : Bool, traceUnits more directory listed =
+    (if !more then [.ok] else if directory then [.list,if listed then .files else .error] else [.next]) := by decide +kernel
+
+theorem visit : ∀ more loaded : Bool, traceUnit more loaded =
+    (if more then .read :: (if loaded then [.visit,.next] else [.error]) else [.directory]) := by decide +kernel
+
+theorem tomls : ∀ more entry toml : Bool, traceTomls more entry toml =
+    (if !more then [.sort,.ok] else if !entry then [.error] else (if toml then [.append] else []) ++ [.next]) := by decide +kernel
+
+theorem enabled : ∀ more utf8 empty : Bool, traceEnabled more utf8 empty =
+    (if !more then [.sort] else (if utf8 && !empty then [.append] else []) ++ [.next]) := by decide +kernel
+
+theorem defaultRoute : ∀ more field zero : Bool, traceRoute more field zero =
+    (if !more then [.no] else [if field && zero then .yes else .next]) := by decide +kernel
+
+theorem add : ∀ empty option valid known : Bool, traceAdd empty option valid known =
+    (if valid && !empty && !option && !known then [.append] else []) := by decide +kernel
+
+theorem fromCmdline : ∀ more : Bool, traceCmd more =
+    (if more then [.splitNames,.next] else []) := by decide +kernel
+
+theorem moduleName : ∀ more : Bool, traceName more =
+    (if more then [.add,.next] else [.group]) := by decide +kernel
+
+theorem index : ∀ empty release : Bool, tracePrepare empty release =
+    (if empty then [] else [.read] ++ (if release then [.index] else []) ++ [.next]) := by decide +kernel
+
+theorem load : ∀ more args success : Bool, traceLoad more args success =
+    (if !more then [] else [.parse] ++ (if args then [.modprobe,.args,.wait] ++ (if success then [] else [.warn]) else []) ++ [.next]) := by decide +kernel
+
+theorem features : ∀ more comment empty matchKey : Bool, traceFeature more comment empty matchKey =
+    (if !more then [.endList] else if comment || empty then [.next] else [.key,if matchKey then .words else .next]) := by decide +kernel
+
+theorem featureLine : ∀ more empty comment : Bool, traceFeatureName more empty comment =
+    (if !more then [.endList] else (if empty || comment then [] else [.name,.add]) ++ [.next]) := by decide +kernel
+
+theorem loadModules : ∀ more empty comment : Bool, traceModules more empty comment =
+    (if !more then [.directory] else (if empty || comment then [] else [.append]) ++ [.next]) := by decide +kernel
+
+theorem moduleLine : ∀ more empty comment semi : Bool, traceModuleFile more empty comment semi =
+    (if !more then [.endList] else (if empty || comment || semi then [] else [.append]) ++ [.next]) := by decide +kernel
+
+theorem gpu : ∀ more known : Bool, traceGpu more known =
+    (if !more then [.endList] else (if known then [] else [.append]) ++ [.next]) := by decide +kernel
+
+theorem pci : ∀ more empty comment disabled pair none : Bool, traceRules more empty comment disabled pair none =
+    (if !more then [.endList] else (if empty || comment then [] else if disabled then [.mask] else if pair && !none then [.append] else []) ++ [.next]) := by decide +kernel
+
+theorem fallback : ∀ opened cloned : Bool, traceFallback opened cloned =
+    (if !opened then [] else if cloned then [.clone,.stdout,.stderr] else [.clone]) := by decide +kernel
+
+theorem files : ∀ primary : Bool, traceLog primary =
+    ([.open,if primary then .yes else .ram]) := by decide +kernel
+
+theorem credentials : ∀ blank empty account found : Bool, traceIdentity blank empty account found =
+    (if blank && empty then [.skip] else (if blank then [.root] else [.user]) ++ (if !blank && !account then [.error] else if empty then [.ok] else if found then [.group,.override,.ok] else [.group,.error])) := by decide +kernel
+
+theorem user : ∀ more matchKey password uid parsed gid number : Bool, traceUser more matchKey password uid parsed gid number =
+    (if !more then [.no] else if !matchKey then [.next] else [if password && uid && parsed && gid && number then .yes else .no]) := by decide +kernel
+
+theorem group : ∀ numeric read : Bool, traceGroup numeric read =
+    (if numeric then [.yes] else [.read,if read then .next else .no]) := by decide +kernel
+
+theorem groupEntry : ∀ more matchKey password gid : Bool, traceGroupRow more matchKey password gid =
+    (if !more then [.no] else if !matchKey then [.next] else [if password && gid then .parse else .no]) := by decide +kernel
+
+theorem triggers : ∀ more failed : Bool, traceTrigger more failed =
+    (if !more then [.watchdog,.config,.directory] else if failed then [.watch,.close,.no] else [.watch,.next]) := by decide +kernel
+
+theorem watch : ∀ more present failed : Bool, traceOptional more present failed =
+    (if !more then [.ok] else (if !present then [] else if failed then [.watch,.disable] else [.watch]) ++ [.next]) := by decide +kernel
+
+theorem commitChild : traceChild  =
+    ([.selfPath,.command,.args,.setup,.spawn]) := by decide +kernel
+
+theorem cmdline : ∀ cached read : Bool, traceCmdline cached read =
+    (if cached then [.cache] else [.read,if read then .store else .empty]) := by decide +kernel
+
+theorem rescue : ∀ single : Bool, traceRescue single =
+    (if single then [.tty,.next] else [.no]) := by decide +kernel
+
+theorem rescueShell : ∀ more present spawned : Bool, traceShell more present spawned =
+    (if !more then [.no] else if !present then [.next] else if spawned then [.spawn,.wait,.yes] else [.spawn,.next]) := by decide +kernel
+
+theorem rescueMatch : ∀ single short : Bool, traceTest single short =
+    ([if single || short then .yes else .one]) := by decide +kernel
+
+theorem detect : ∀ config diskless sys erofs overlay root mounts : Bool, traceMode config diskless sys erofs overlay root mounts =
+    (if config && (diskless || sys || erofs) then [if diskless then .diskless else if sys then .system else .erofs] else if overlay || root then [.cmdline,.erofs] else [.cmdline,.read,if mounts then .next else .system]) := by decide +kernel
+
+theorem rootType : ∀ more fields root tmp ram overlay erofs : Bool, traceRoot more fields root tmp ram overlay erofs =
+    (if !more then [.system] else if !(fields && root) then [.next] else [if tmp || ram then .diskless else if !overlay then .system else if erofs then .erofs else .diskless]) := by decide +kernel
+
+theorem state : ∀ more present spawned success : Bool, traceState more present spawned success =
+    (if !more then [.ok] else if !present then [.next] else [.extract,if spawned && success then .ok else .error]) := by decide +kernel
+
+theorem upperDir : ∀ more overlay second options : Bool, traceUpper more overlay second options =
+    (if !more then [.error] else [if (overlay || second) && options then .options else .next]) := by decide +kernel
+
+theorem upperKey : ∀ more key : Bool, traceFind more key =
+    (if !more then [.row] else [if key then .yes else .next]) := by decide +kernel
+
+theorem ttyPath : ∀ e l d n p b v : Bool, traceTty e l d n p b v =
+    [if e || l || d || n then .no else if p || v then (if b then .no else .digits)
+     else .plain] := by decide +kernel
+
+theorem terminal : ∀ s c t h x v p : Bool, tracePlain s c t h x v p =
+    [if !s && (c || t || h || x || v || p) then .chars else .no] := by decide +kernel
+
+theorem handlers : ∀ p i d : Bool, traceSignals p i d =
+    [.mkdir,.chmod] ++ (if p then [.pipe] else []) ++ (if i then [.disable] else []) ++
+    (if i && d then [.store] else []) ++ [.unblock,.next] := by decide +kernel
+
+theorem signal : ∀ m : Bool, traceSignal m =
+    (if m then [.install,.next] else [.pipeHandler]) := by decide +kernel
+
+theorem byName : ∀ s r : Bool, traceHook s r = [if s && r then .file else .no] := by decide +kernel
+
+theorem hooks : ∀ o m : Bool,
+    traceHooks o = (if o then [.read,.filter,.sort,.next] else [.read]) ∧
+    traceScript m = (if m then [.shell,.args,.wait,.next] else []) := by decide +kernel
+
+theorem sysctl : ∀ m c k l : Bool,
+    traceSysctl m c k = (if !m then [.directory] else if !c then [.next]
+                        else [if k then .replace else .append,.next]) ∧
+    traceLegacy l = (if l then [.filter,.append] else [.filter]) := by decide +kernel
+
+-- The list contains validated, automatic entries. Each triple is the
+-- already-mounted observation, completion result, and nofail flag.
+abbrev Attempt := Bool × Bool × Bool
+def updateFailure (prev : Bool) (a : Attempt) :=
+  if (traceApply a.1 false true true a.2.1).contains .record then
+    failureBit prev a.2.2 else prev
+
+def mandatoryError (a : Attempt) := !a.1 && !a.2.1 && !a.2.2
+
+theorem fstabStep : ∀ p c ok optional : Bool,
+    updateFailure p (c,ok,optional) = (p || mandatoryError (c,ok,optional)) := by decide +kernel
+
+theorem fstabFold (xs : List Attempt) (prev : Bool) :
+    xs.foldl updateFailure prev = (prev || xs.any mandatoryError) := by
+  induction xs generalizing prev with
+  | nil => simp
+  | cons a xs ih =>
+    rcases a with ⟨cached,ok,optional⟩
+    rw [List.foldl_cons, ih, fstabStep, List.any_cons, Bool.or_assoc]
+
+theorem fstabResult (xs : List Attempt) :
+    traceRow false (xs.foldl updateFailure false) false false false false false false =
+      [if xs.any mandatoryError then .error else .ok] := by
+  rw [fstabFold]
+  cases xs.any mandatoryError <;> rfl
+
+theorem childArg : childFallback = "/usr/bin/rust-init" := by decide +kernel
+
+theorem fingerprint : fingerprintCall = [.paths] := by decide +kernel
+
+theorem configError : pathConfigError =
+    ([.newline,.stderr]) := by decide +kernel
+
+theorem runtime : pathRuntime =
+    ([.package,.localDir,.enabled,.scriptDir,.collect]) := by decide +kernel
+
+theorem serviceError : pathServiceError =
+    ([.newline,.stderr]) := by decide +kernel
+
+theorem scripts : ∀ more stat dir text sys template valid : Bool, pathScripts more stat dir text sys template valid =
+    (if !more then [.done] else [.metadata] ++ (if stat && dir && text && !sys && !template && valid then [.append] else []) ++ [.next]) := by decide +kernel
+
+theorem logLink : ∀ stat link read resolved dir outside name utf8 self valid : Bool, pathLogLink stat link read resolved dir outside name utf8 self valid =
+    ((if stat && link then [.read] else []) ++ (if stat && link && read then [.resolve] else []) ++ (if stat && link && read && resolved && dir && !outside && name && utf8 && !self && valid then [.yes] else [])) := by decide +kernel
+
+theorem mounted : pathMounted =
+    ([.lines,.anyLine]) := by decide +kernel
+
+theorem logCycle : ∀ more visited found tty explicitLog defaultLog notLog : Bool, pathLogCycle more visited found tty explicitLog defaultLog notLog =
+    (if !more || visited then [.yes] else [.lookup, if found && !tty && (explicitLog || (defaultLog && notLog)) then .next else .no]) := by decide +kernel
+
+theorem paths : ∀ more dir read : Bool, pathPaths more dir read =
+    (if !more then [] else if !dir then [.metadata,.next] else [.metadata,.read] ++ (if read then [.sort,.files] else [.next])) := by decide +kernel
+
+theorem snapshotName : ∀ empty slash dots nul backslash : Bool, pathSnapshotName empty slash dots nul backslash =
+    ([if empty || slash || dots || nul || backslash then .error else .ok]) := by decide +kernel
+
+theorem upper : ∀ empty absolute dots stat link : Bool, pathUpper empty absolute dots stat link =
+    (if empty || !absolute || dots then [.error] else [.metadata, if stat && link then .error else .ok]) := by decide +kernel
+
+theorem commit : ∀ opened busy located valid found : Bool, pathCommit opened busy located valid found =
+    (if !opened then [.open,.error] else [.open,.lock] ++ (if busy then [.error] else [.resolve,if located then .validate else .root] ++ (if located && !valid then [.error] else [.media, if found then .ready else .error]))) := by decide +kernel
+
+theorem snapshot : ∀ valid found spawned success : Bool, pathSnapshot valid found spawned success =
+    (if !valid then [.validate,.error] else if !found then [.validate,.media,.error] else [.validate,.media,.mkdir,.extract,if spawned && success then .ok else .error]) := by decide +kernel
+
+theorem rollback : ∀ named valid located safe found present : Bool, pathRollback named valid located safe found present =
+    (if named && !valid then [.validate,.error] else (if named then [.validate] else []) ++ [.resolve] ++ (if !located then [.error] else if !safe then [.validate,.error] else if !named then [.validate,.clear] else [.validate,.media,if found && present then .restore else .error])) := by decide +kernel
+
+theorem diff : ∀ found : Bool, pathDiff found =
+    (if found then [.resolve,.walk,.ok] else [.resolve,.error]) := by decide +kernel
+
+theorem walk : ∀ more dir link : Bool, pathWalk more dir link =
+    (if more then [if dir && !link then .walk else .print,.next] else []) := by decide +kernel
+
+theorem media : ∀ empty dir : Bool, pathMedia empty dir =
+    (if empty then [.next] else [.probe,if dir then .yes else .next]) := by decide +kernel
+
+theorem wipe : ∀ more dir link removed : Bool, pathWipe more dir link removed =
+    (if more then [if dir && !link then .tree else .unlink,if removed then .next else .error] else [.ok]) := by decide +kernel
+
+theorem backups : ∀ opened excess : Bool, pathBackups opened excess =
+    (if !opened then [.read] else [.read,.filter] ++ (if excess then [.sort,.trim] else [])) := by decide +kernel
+
+theorem byDate : ∀ matchesStart matchesEnd other : Bool, pathByDate matchesStart matchesEnd other =
+    (if matchesStart && matchesEnd && other then [.metadata,.yes] else [.no]) := by decide +kernel
+
+theorem timestamp : pathTimestamp =
+    ([.now,.elapsed,.seconds,.format]) := by decide +kernel
+
+theorem human : ∀ mib kib : Bool, pathHuman mib kib =
+    ([if mib then .mib else if kib then .kib else .bytes]) := by decide +kernel
+
+theorem consoles : ∀ more console valid : Bool, pathConsoles more console valid =
+    (if !more then [] else if !console then [.next] else [.validate] ++ (if valid then [.append] else []) ++ [.next]) := by decide +kernel
+
+theorem interactive : ∀ more usable : Bool, pathInteractive more usable =
+    (if more then [.probe,if usable then .yes else .next] else [.console]) := by decide +kernel
+
+theorem resolveTty : ∀ empty dots nul auto dev absolute safe : Bool, pathResolveTty empty dots nul auto dev absolute safe =
+    (if empty || dots || nul then [.no] else if auto then [.tty] else if absolute && !dev then [.no] else [.validate,if safe then .yes else .no]) := by decide +kernel
+
+theorem writeSlices : ∀ empty success zero interrupted blocked expired timeout : Bool, pathWriteSlices empty success zero interrupted blocked expired timeout =
+    (if empty then [.next] else .write :: (if success then (if zero then [.endWrite] else [.advance,.again]) else if interrupted then [.again] else if blocked && !expired then [.poll,if timeout then .endWrite else .again] else [.endWrite])) := by decide +kernel
+
+theorem control : ∀ connected timeouts sent received : Bool, pathControl connected timeouts sent received =
+    (if !connected then [.connect,.error] else if !timeouts then [.connect,.timeouts,.error] else [.connect,.timeouts,.write] ++ (if sent then [.finish,.read,if received then .reply else .error] else [.error])) := by decide +kernel
+
+theorem shutdown : ∀ init reboot success : Bool, pathShutdown init reboot success =
+    (if init then [.pidOne] else [if reboot then .reboot else .power,if success then .ok else .error]) := by decide +kernel
+
+theorem symbols : ∀ line matchesName empty fits : Bool, pathSymbols line matchesName empty fits =
+    (if line then [.test,if matchesName then .yes else .next] else (if !empty && fits then [.save] else []) ++ [.read]) := by decide +kernel
+
+theorem symbol : pathSymbol =
+    ([.splitNames,.filter,.third,.compare]) := by decide +kernel
+
+theorem tryBoot : ∀ board read found written : Bool, pathTryBoot board read found written =
+    (if !board then [.read,.error] else if !read || !found then [.read,.lookup,.error] else [.read,.lookup,.write,if written then .request else .error]) := by decide +kernel
+
+theorem signalAll : ∀ more numeric reserved self high : Bool, pathSignalAll more numeric reserved self high =
+    (if more then (if numeric && !reserved && !self && !high then [.kill] else []) ++ [.next] else []) := by decide +kernel
+
+theorem release : pathRelease =
+    ([.lock,.disable,.dropKernel,.lock,.dropFile]) := by decide +kernel
+
+theorem configure : ∀ kernel file usable : Bool, pathConfigure kernel file usable =
+    (if kernel then [.store,.cleanup] else if !file then [.store,.cleanup] else if usable then [.resolve,.lock,.store,.cleanup] else [.resolve,.fallback]) := by decide +kernel
+
+theorem logDir : ∀ more empty opened : Bool, pathLogDir more empty opened =
+    (if !more then [.no] else if empty then [.next] else [.mkdir,.open,if opened then .yes else .next]) := by decide +kernel
+
+theorem shell : ∀ tty spawned : Bool, pathShell tty spawned =
+    (if !tty then [.setup,.spawn] else if spawned then [.setup,.spawn,.yes] else [.setup,.spawn,.setup,.spawn]) := by decide +kernel
+
+theorem reapShell : ∀ success positive target noChildren : Bool, pathReapShell success positive target noChildren =
+    (.wait :: (if success && positive then (if target then [.store,.next] else [.next]) else if !success && noChildren then [.gone] else [.done])) := by decide +kernel
+
+theorem bootMedia : ∀ more present dots slash read mounted : Bool, pathBootMedia more present dots slash read mounted =
+    (if !more then [] else if !present || dots || slash then [.probe,.next] else [.probe,.read] ++ (if read && mounted then [.next] else [.mkdir,.files])) := by decide +kernel
+
+theorem getSetting : ∀ found : Bool, pathGetSetting found =
+    ([.reverse,.lookup,if found then .clone else .defaults]) := by decide +kernel
+
+theorem initramfs : ∀ more empty comment pair noKey noValue : Bool, pathInitramfs more empty comment pair noKey noValue =
+    (if more then (if !empty && !comment && pair && !noKey && !noValue then [.append] else []) ++ [.next] else [.endList]) := by decide +kernel
+
+theorem restore : ∀ supplied http present : Bool, pathRestore supplied http present =
+    (if !supplied || http then [.fallback] else [.probe,if present then .extract else .fallback]) := by decide +kernel
+
+theorem extract : ∀ spawned success media present restored : Bool, pathExtract spawned success media present restored =
+    (if !spawned || !success then [.extract,.error] else if media && present then [.extract,.cache,if restored then .ok else .error] else [.extract,.ok]) := by decide +kernel
+
+theorem modloop : ∀ found spawned success modules firmware : Bool, pathModloop found spawned success modules firmware =
+    (if !found then [.no] else [.mkdir,.mount] ++ (if !(spawned && success) then [.warn] else (if modules then [.link] else []) ++ (if firmware then [.link] else []) ++ [.index])) := by decide +kernel
+
+theorem cache : ∀ dir : Bool, pathCache dir =
+    (if dir then [.mkdir,.link,.zpk,.ok] else [.ok]) := by decide +kernel
+
+theorem overlay : ∀ found spawned success created started mounted : Bool, pathOverlay found spawned success created started mounted =
+    (if !found then [.error] else [.mkdir,.mount] ++ (if !spawned || !success then [.error] else if !created then [.mkdir,.error] else [.mkdir,.mount,if started && mounted then .ready else .error])) := by decide +kernel
+
+theorem inject : ∀ existing present : Bool, pathInject existing present =
+    (if existing then [.done] else [.probe,if present then .done else .next]) := by decide +kernel
+
+theorem system : ∀ empty success : Bool, pathSystem empty success =
+    ([if empty then .read else .clone,.hostname] ++ (if success then [.list,.next] else [.error])) := by decide +kernel
+
+theorem sysctlOrder : pathSysctlOrder =
+    ([.deref,.file]) := by decide +kernel
+
+theorem formatBytes : ∀ gib mib kib : Bool, pathFormatBytes gib mib kib =
+    ([if gib then .gib else if mib then .mib else if kib then .kib else .bytes]) := by decide +kernel
+
+
+-- Contract for the inner predicate is equality after field decoding.
+theorem mountedRows {A : Type} (rows : List (List A)) (same : A → Bool) :
+    rows.any (fun row => (row[mountColumn]?).any same) = true ↔
+    ∃ row ∈ rows, ∃ field, row[1]? = some field ∧ same field = true := by
+  simp [mountColumn, List.any_eq_true, Option.any_eq_true]
+
+theorem humanScale (n : Nat) :
+    pathHuman (decide (n ≥ @humanMiB@)) (decide (n ≥ @humanKiB@)) =
+      [if n < 1024 then .bytes else if n < 1024^2 then .kib else .mib] := by
+  rw [human]
+  simp only [decide_eq_true_eq]
+  grind
+
+theorem displayScale (n : Nat) :
+    pathFormatBytes (decide (n ≥ @displayGiB@)) (decide (n ≥ @displayMiB@)) (decide (n ≥ @displayKiB@)) =
+      [if n < 1024 then .bytes else if n < 1024^2 then .kib else if n < 1024^3 then .mib else .gib] := by
+  rw [formatBytes]
+  simp only [decide_eq_true_eq]
+  grind
