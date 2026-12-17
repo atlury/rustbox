@@ -228,13 +228,13 @@ share the same original group.
 
 | Compiled properties per target | Bodies | Theorems | Rejected changes |
 | --- | ---: | ---: | ---: |
-| [Control requests, admission and prerequisites](admin_path.py) | 93 | 104 | 93 |
+| [Control requests, admission and prerequisites](admin_path.py) | 93 | 106 | 95 |
 | [Boot, mounts and service setup](boot_path.py) | 89 | 111 | 93 |
 | [Option masks, validation and parsing](config_path.py) | 30 | 37 | 26 |
 | [Events, sockets, signals and restart decisions](event_path.py) | 59 | 69 | 13 |
 | [Timer and reload decisions](timer_path.py) | 9 | 21 | 10 |
 | [Platform calls, credentials, clocks and descriptors](platform_path.py) | 45 | 48 | 12 |
-| Total | 325 | 390 | 247 |
+| Total | 325 | 392 | 249 |
 
 The readers project selected branches, constants and calls from release
 MIR. For example, the configuration reader follows byte comparisons for
@@ -250,11 +250,26 @@ for start, stop and restart with the argument check, name validation and
 control request. For all six Boolean inputs it checks the nested effects
 and the choice of diagnostic exit or normal return. Only unavailability
 allows a trigger write. A rejected request or failed write must produce
-an error. This treats the socket reply and filesystem outcomes as inputs.
-It does not establish delivery or exactly-once handling. The
-[restart guest](restart_cases.py) checks all three commands against a
-live PID 1, then temporarily moves the socket inside the disposable guest
-to exercise fallback success and failure. All four installations passed.
+an error.
+
+The reader extracts the server's response prefixes and the client's
+prefix comparisons independently. For an arbitrary body, complete
+frame delivery and a valid request, `completeReply` and `replyStatus`
+connect the server's choice of frame to the CLI result. A busy error
+allows fallback. Other complete errors must be rejected. Inputs include
+the result of comparing the trimmed error text with busy and the result
+of a trigger write. This assumes the string and I/O contracts. It does
+not prove complete delivery, exactly-once handling or the final service
+state. The negative checks change the server's rejection branch and
+the client's handling of non-busy errors.
+
+The [restart guest](restart_cases.py) exercises all three commands
+against a live PID 1 and temporarily moves the socket inside the
+disposable guest to test trigger writes. A local test peer checks the
+request bytes for start and returns nine different replies. The guest
+checks the process status and both output streams, including for an
+empty reply, a bare OK, multiline output, busy, rejection and malformed
+responses. All four installations passed.
 
 The labels assigned to calls, argument interpretation, iterator steps and
 the relation between Rust and MIR remain trusted. These local properties

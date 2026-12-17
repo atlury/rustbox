@@ -1,9 +1,27 @@
 """PID 1 administrative requests, trigger files, timer jobs and watchdog paths."""
+import json
 import re
 from flow import edges
 from compose import require
 from graph_group import check_layouts
 from launch_path import group, project, verify
+
+
+def protocol(c):
+    # Prefixes come from the sending and receiving blocks separately.
+    def literal(key,pc):
+        data, = re.findall(r'const b?("[^"]*")'," ".join(c[key][pc]))
+        return str(list(json.loads(data).encode()))
+    frame = project(c["server"],{0:"ok",2:"empty",6:"newline"},{},stops={
+        3:literal("emptyFrame",0), 7:literal("server",7)+" ++ body",
+        10:literal("server",10)+" ++ body ++ "+literal("server",11),
+        15:literal("server",15)+" ++ body ++ "+literal("server",16)})
+    checks = {pc:"("+literal("response",pc-1)+".isPrefixOf wire)" for pc in (37,42,54)}
+    checks.update({49:"bareOK",58:"busy",63:"wire.isEmpty"})
+    response = project(c["response"],checks,{},36,
+                       {39:"Event.ok",45:"Event.ok",51:"Event.ok",59:"Event.trigger",
+                        60:"Event.error",65:"Event.trigger",69:"Event.error"})
+    return dict(frame=frame,response=response)
 
 
 def extract(c):
@@ -85,8 +103,18 @@ def extract(c):
 def validate(arch,files,out):
     code,hits = group(files,arch,"InitAdmin",93,__name__)
     check_layouts(arch,out,("rust_init",),{"signal::ControlError":"Rejected1 Unavailable1"})
+    # The other readers check these exact graphs and promoted constants.
+    for alias,title,name in [("server","InitEvents","reply"), ("response","InitBoot","control")]:
+        other,_ = group(files,None,title,1,__name__,lambda n:n==name)
+        code[alias] = other[name]
+    init, = (p for p in files if p.name.startswith("rust_init-"))
+    promoted, = re.findall(r"^const signal::<impl [^\n]+>::reply::promoted\[0\]: [^\n]+\n(.*?)^\}",
+                           init.read_text(),re.M|re.S)
+    code["emptyFrame"] = [[promoted]]
     tables, changes = certify(code)
     verify(arch,out,"AdminPath",code,hits,tables,"validName",changes+(
+        ("response",58,"0: bb60","0: bb59","response [69,82,82,32,120] false false = .error"),
+        ("server",0,"0: bb15","0: bb1","frame false true false [] = [69,82,82,32,10]"),
         ("run",197,"1: bb198","1: bb202","cmdStart false true = [.validate,.start,.stderr,.exit1]"),
         ("validate",82,"bb85","bb93","accept true = [.check,.ok]"),
         ("watchdog",3,"otherwise: bb4","otherwise: bb6","arm true false true = [.log]"),
@@ -257,6 +285,7 @@ def certify(code):
 
     def tables(c):
         values = extract(c)
+        values.update(protocol(c))
         for key,name,pc in (("readMax","commandError",0),("tableMax","parse",1),
                             ("fieldMax","parse",35),("jobMax","parse",51),
                             ("firstLine","invalid",0),("logMax","logPath",7)):

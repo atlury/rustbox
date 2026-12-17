@@ -11,11 +11,43 @@ if sys.platform == "darwin":
 def prepare(root, arch, binaries, packages):
     fixture(packages, root, arch)
     shutil.copy(binaries/"rust-init", root/"init")
-    # A local client in the test image only. A successful connect alone
+    # Local Unix socket peers in the test image only. A successful connect alone
     # does not prove activation, so the observer also waits for a new PID.
     subprocess.run(["rustc", "-", "--target", arch+"-unknown-linux-musl", "-C", "linker=rust-lld",
                     "-C", "strip=symbols", "-o", root/"connect"], check=True,
-                   input=b'fn main() { std::os::unix::net::UnixStream::connect(std::env::args().nth(1).unwrap()).unwrap(); }')
+                   input=br'''
+use std::{io::{Read, Write}, os::unix::net::{UnixListener, UnixStream}, process::{Command, Stdio}};
+fn main() {
+    if let Some(path) = std::env::args().nth(1) {
+        UnixStream::connect(path).unwrap();
+        return;
+    }
+    let path = "/run/rust-init/ctl.sock";
+    let server = UnixListener::bind(path).unwrap();
+    for (reply, code, text) in [
+        ("OK\n", 0, "start requested for 'probe'"), ("OK", 0, "start requested for 'probe'"),
+        ("OK accepted\n", 0, "accepted"), ("OK\nline1\nline2", 0, "line1\nline2"),
+        ("ERR refused\n", 1, "refused"), ("ERR busy\n", 0, "Start requested for 'probe'"),
+        ("", 0, "Start requested for 'probe'"), ("O", 1, "O"), ("OKAY", 1, "OKAY"),
+    ] {
+        let child = Command::new("/init").args(["start","probe"])
+            .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let (mut channel, _) = server.accept().unwrap();
+        let mut request = String::new();
+        channel.read_to_string(&mut request).unwrap();
+        assert_eq!(request, "start probe\n");
+        channel.write_all(reply.as_bytes()).unwrap();
+        drop(channel);
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(code));
+        let (wanted, other) = if code == 0 { (out.stdout,out.stderr) } else { (out.stderr,out.stdout) };
+        assert!(other.is_empty());
+        assert_eq!(String::from_utf8(wanted).unwrap().trim_end(),
+                   if code == 0 { text.into() } else { format!("ERROR: {}",text) });
+    }
+    std::fs::remove_file(path).unwrap();
+    println!("CONTROL_REPLY_OK");
+}''')
     (root/"etc/init.toml").write_text("""
 [[service]]
 name = "sink"
@@ -194,6 +226,7 @@ for verb in start stop restart; do
     /init "$verb" absent >/run/out
     $B grep -q "requested for 'absent'" /run/out
 done
+/connect
 $B mv "$ctl.saved" "$ctl"
 echo "CONTROL_CASES_OK"
 echo "Logger reached EOF and PID 1 released both ends of $pipe"

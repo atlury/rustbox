@@ -153,12 +153,33 @@ def requestSpec (verb : Event) (arity named valid failed unavailable io : Bool) 
    [.check] ++ (if valid then [.send] else []) ++
    (if valid && fallback then [verb,.write] else []) ++ [if error then .error else .ok])
 
+-- Prefix matching on bytes. bareOK and busy are the two trimmed-string
+-- comparisons. A complete ERR frame cannot trim to a bare OK.
+def frame (ok empty newline : Bool) (body : List Nat) : List Nat := @frame@
+def response (wire : List Nat) (bareOK busy : Bool) : Event := @response@
+
 theorem validName : ∀ v : Bool, name v = [if v then .ok else .error] := by decide
 
 theorem clientResult : ∀ a n v f u w : Bool,
     client cmdStart .start a n v f u w = requestSpec .start a n v f u w ∧
     client cmdStop .stop a n v f u w = requestSpec .stop a n v f u w ∧
     client cmdRestart .restart a n v f u w = requestSpec .restart a n v f u w := by decide +kernel
+
+theorem completeReply (body : List Nat) (ok empty newline busy : Bool) :
+    response (frame ok empty newline body) false busy =
+      if ok then .ok else if busy then .trigger else .error := by
+  cases ok <;> cases empty <;> cases newline <;> cases busy <;> rfl
+
+theorem replyStatus (body : List Nat) (ok empty newline busy io : Bool) :
+    let outcome := response (frame ok empty newline body) false busy
+    let run := fun cmd verb => client cmd verb true true true
+      (decide (outcome ≠ .ok)) (decide (outcome = .trigger)) io
+    let status := if ok || (busy && !io) then Event.ok else Event.exit1
+    (run cmdStart .start).1.getLast? = some status ∧
+    (run cmdStop .stop).1.getLast? = some status ∧
+    (run cmdRestart .restart).1.getLast? = some status := by
+  rw [completeReply]
+  cases ok <;> cases busy <;> cases io <;> exact ⟨rfl,rfl,rfl⟩
 
 theorem service : ∀ m i f u a b c w : Bool, control m i f u a b c w =
     (if m then [.error] else if i then [.check,.error] else [.check,.send] ++
