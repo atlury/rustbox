@@ -25,6 +25,8 @@ import shutdown_path
 import launch_path
 import notify_path
 import init_paths
+import availability
+import assertions
 import residual
 import linux_io
 import startup as startup_checks
@@ -834,8 +836,8 @@ if __name__ == "__main__":
             restart_path.validate(arch, out)
             archive_path.validate(arch, out)
             init_paths.validate(arch, files, out)
-            import availability
             availability.validate(arch, files, out)
+            assertions.validate(arch, files, out)
         altered = regression(arch, *texts)
         verify(arch, altered, "-negative")
         verify(arch, altered, "-witness")

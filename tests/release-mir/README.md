@@ -601,6 +601,42 @@ individual fields, pointee initialization, aliases, validity of memory
 accesses, callee implementations or correctness of a computed value.
 It cannot establish the separate named algorithmic claims on its own.
 
+### Bounds, division and remainder assertions
+
+[The assertion reader](assertions.py) follows every release MIR assert
+terminator back to the definition of its condition. It requires a unique
+producer across incoming edges, including back edges, and rejects direct
+reassignment of its input locals along the way. It checks the bounds
+operands against the diagnostic operands, and the divisor against the
+division or remainder instruction. One reused remainder reaches a switch
+instead of another arithmetic operation.
+
+Lean checks four normalized predicates for arbitrary operands. A successful
+index check leaves room for the indexed element and a possibly empty suffix.
+A nonzero divisor is strictly positive or negative. For 32-bit and 64-bit
+signed division or remainder, division by minus one requires the negated
+dividend to fit the signed range. The reader rejects a different expression
+under the same theorem name. Four negative checks admit the upper endpoint,
+change the zero comparison or invert one of the signed checks. Each must
+fail on a concrete boundary case.
+
+| Release assert terminators | ARM64 | x86_64 |
+| --- | ---: | ---: |
+| Bounds | 3,838 | 3,831 |
+| Zero divisor | 152 | 152 |
+| Signed overflow | 13 | 13 |
+| Total | 4,003 | 3,996 |
+| Comparison defined in a different block | 401 | 396 |
+| Distinct bodies | 1,068 | 1,067 |
+
+The 1,759-body subset contributes 2,049 sites in 431 bodies on each
+target. `ARCH-assertions.tsv` identifies each assertion, its producer
+block and its theorem. These are properties of emitted checks, assuming
+Rust comparison, layout and control-transfer semantics and stable operands
+through aliases. They do not show that all calls satisfy their
+preconditions, that no check can fail or that every operation needs or
+has a runtime check.
+
 ### Result assignments and error returns
 
 For 12,626 bodies per target, `Flow.result` checks that the return place

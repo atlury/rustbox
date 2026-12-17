@@ -575,6 +575,8 @@ Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh
 
 [Operand availability](tests/release-mir/README.md#operand-availability) checks all 14,314 bodies per target. The 3,319 shared graph contracts include 325 PID 1 bodies and 1,235 other bodies with Try paths. The remaining 1,759 now each have a checked local-storage trace and a rejected mutation. These checks cover whole-local uses, assignments, moves, storage changes and conditional cleanup under the documented assumptions. They do not prove functional equivalence to the named contracts or memory safety through aliases.
 
+[Arithmetic assertion checks](tests/release-mir/README.md#bounds-division-and-remainder-assertions) follow 4,003 ARM64 and 3,996 x86_64 assertion conditions to their producers. Each target includes 2,049 sites in 431 of the 1,759 bodies above. Four altered predicates failed in Lean per target. This verifies how emitted checks classify their operands. Proving that a caller always supplies valid inputs is separate.
+
 The [return checks](tests/release-mir/README.md#result-assignments-and-error-returns) require a live result at each explicit use and normal return in 12,626 bodies per target. They account for 54 moves out of the return place on each architecture. They also follow 7,406 ARM64 and 7,404 x86_64 Try branches and check result preservation after 7,392 ARM64 and 7,390 x86_64 error conversions across 1,808 bodies on each target under the documented cleanup assumptions. These counts overlap the local checks.
 
 | Functional checks on release MIR | ARM64 | x86_64 |
