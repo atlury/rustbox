@@ -25,14 +25,15 @@ def check(folder,reason=None,proofs=models):
 check(sweep)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
-    for name in ('MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+    for name in ('MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
         (root/name).symlink_to(models/name)
         for log in models.glob(name+'.*.log'):
-            if name in ('StageFailure','MoveExchange'):
+            if name in ('StageFailure','MoveExchange','MoveBatch'):
                 (root/log.name).write_bytes(log.read_bytes())
             else:
                 (root/log.name).symlink_to(log)
     for name,tags in [('StageFailure',('tlc','Private','Replace','Stuck')),
+                      ('MoveBatch',('tlc','Replace','Lost','Redirect','Stuck')),
                       ('MoveExchange',('tlc','Replace','Undo','Redirect','Stuck'))]:
         for tag in tags:
             log = root/f'{name}.{tag}.log'
