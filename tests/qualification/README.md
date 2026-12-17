@@ -156,12 +156,23 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 513 | 511 |
-| Of these, rejected stdout writes | 156 | 155 |
-| Names checked with rejected stdout writes | 154 | 153 |
-| Distinct names in those checks | 258 | 257 |
-| Additional names in integration suites | 52 | 52 |
+| Direct checks in [effects.py](effects.py) | 827 | 824 |
+| Of these, rejected stdout writes including `yes` | 157 | 156 |
+| Names checked with rejected stdout writes | 155 | 154 |
+| Distinct names with [boundary checks](boundary.py) | 310 | 309 |
+| Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
+
+Every installed name must have a separate boundary case. These cover missing
+operands or files, malformed data, rejected actions and valid limits. Each
+checks exit status, stdout, a diagnostic rule and the workspace snapshot.
+The unbounded writer `yes` instead requires status 1 and a diagnostic when
+stdout goes to `/dev/full`. Four extra cases cover a second `shred` failure and
+short records for `who`, `users` and `uptime`. The `script` case requires the
+transcript creation error with devpts mounted. A failure to open the terminal
+would otherwise pass a generic rejection check. Most cases check only the
+presence or absence of stderr. The snapshots exclude state outside the
+temporary directory and cannot detect changes reversed before exit.
 
 For repeatable output checks, first require the expected bytes or output
 pattern. Repeating the same request with stdout on `/dev/full` must yield
@@ -175,7 +186,7 @@ stdout and before/after directory snapshots. Snapshots include inode, link
 count, mode, owner, group, modification time, contents and symlink targets.
 Other cases range from output patterns to byte comparisons and live kernel
 effects. Integration labels identify the suite whose success is required.
-Nine names have both direct rejection and successful integration checks.
+A boundary check alone never qualifies a name.
 
 The driver checks executable bytes against the builds, requires the same
 direct cases on both targets and checks installed names and hashes again

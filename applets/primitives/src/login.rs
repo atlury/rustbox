@@ -39,15 +39,15 @@ pub(super) fn visit(
     input: &stream::Operand,
     mut session: impl FnMut(Record<'_>),
 ) -> Result<(), String> {
-    records(input.open()?, false, |r| {
+    records(input.open()?, |r| {
         session(r);
         Ok(())
     })
 }
 
+// Only EOF at a record boundary is a complete database.
 pub(super) fn records(
     r: stream::Reader,
-    strict: bool,
     mut session: impl FnMut(Record<'_>) -> Result<(), String>,
 ) -> Result<(), String> {
     let mut record = [0; RECORD];
@@ -56,7 +56,7 @@ pub(super) fn records(
         while filled < RECORD {
             let n = r.read(&mut record[filled..])?;
             if n == 0 {
-                if strict && filled > 0 {
+                if filled > 0 {
                     return Err("truncated utmp record".into());
                 }
                 return Ok(());

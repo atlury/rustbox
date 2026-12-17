@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import boundary
 import hashlib, os, re, shlex, stat, subprocess, sys, tarfile, time, zipfile
 
 stage = Path(sys.argv[1]).resolve(strict=True)
@@ -398,5 +399,6 @@ with workspace() as tmp:
     p=run(['rustbox-accounts','passwd','-S','rb-missing'])
     record('rustbox-accounts','missing-account',p.returncode==1 and b'passwd' in p.stderr and not p.stdout,
            (p.returncode,p.stderr))
+boundary.exercise(stage, workspace, files, snapshot, run, record)
 print('EFFECTS',len(seen),'failed',failed)
 sys.exit(bool(failed))

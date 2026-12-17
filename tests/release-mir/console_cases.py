@@ -7,7 +7,7 @@ from offline_guest import run
 def prepare(root, gnu):
     tests = Path("tests/rootfs")
     shutil.copytree(tests/"fixture", root/"fixture")
-    for cmd in ("mktemp cmp grep head awk sort wc mkdir cat gzip rm uname dd ln seq sleep timeout cp").split():
+    for cmd in ("mktemp cmp grep head awk tr sort wc mkdir cat gzip rm uname dd ln seq sleep timeout cp").split():
         (root/"bin"/cmd).symlink_to("busybox")
     script = """
 /bin/busybox mkdir -p /dev/pts
@@ -36,4 +36,4 @@ def prepare(root, gnu):
 
 
 run("console", "xxd hexdump rev column uuidgen uuidparse clear reset nroff man vi dc cal ncal "
-    "utmpdump users script gpgv tr wc sum factor", prepare)
+    "utmpdump users who uptime logname stty script gpgv tr wc sum factor", prepare)

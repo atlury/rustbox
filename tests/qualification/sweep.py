@@ -29,13 +29,16 @@ def prepare(root,arch,binaries,pkgs):
         shutil.copytree(stage/arch/mode/'usr/bin',root/mode/'usr/bin',symlinks=True)
     shutil.copy('tests/rootfs/dns.py',root)
     shutil.copy(dns,root/'reference.json')
-    shutil.copy(Path(__file__).with_name('effects.py'),root)
+    for script in ('effects.py','boundary.py'):
+        shutil.copy(Path(__file__).with_name(script),root)
     (root/'init').write_text("""#!/bin/sh
 set -eu
 B=/bin/busybox
 trap 'echo WAVE_FAIL; exec $B sleep 200' EXIT
 export PATH=/usr/bin:/bin LC_ALL=C HOME=/root PYTHONDONTWRITEBYTECODE=1
 $B mount -t devtmpfs devtmpfs /dev
+$B mkdir -p /dev/pts
+$B mount -t devpts devpts /dev/pts
 $B mount -t proc proc /proc
 $B mount -t sysfs sysfs /sys
 exec </dev/null >/dev/console 2>&1
@@ -107,7 +110,9 @@ def direct(arch):
         section = lines[lines.index(begin)+1:lines.index(end)]
         cases = [s.split()[1:] for s in section if s.startswith('EFFECT ')]
         checks = {(n,k) for n,k,status in cases if status=='pass'}
-        count, writes = (513,156) if mode=='full' else (511,155)
+        count, writes = (827,156) if mode=='full' else (824,155)
+        if {n for n,k in checks if k=='boundary'}!={p.name for p in (stage/arch/mode/'usr/bin').iterdir()}:
+            raise ValueError((log,mode,'missing command boundary'))
         if (sum(k.startswith('write-') for _,k in checks)!=writes
                 or len(cases)!=count or len(checks)!=count or section[-1]!=f'EFFECTS {count} failed 0'
                 or section.count('14 BIND comparisons and 12 independent DNS checks passed')!=1):
@@ -126,7 +131,7 @@ def direct(arch):
             if rc=='1':
                 alternatives.append(f'{call} false true = .request :: reject')
             claims.append('example : ('+' ∨ '.join(alternatives)+') := by decide +kernel')
-        observations('linktrace',out,out/f'{arch}-{mode}.log',claims,20)
+        observations('linktrace',out,out/f'{arch}-{mode}.log',claims,22)
         rows[mode] = checks
     return rows
 

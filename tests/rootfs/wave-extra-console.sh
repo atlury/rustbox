@@ -35,6 +35,34 @@ put "$((offset+2*word))" '\177\000\000\001'
 /rb/utmpdump record >out
 grep -Fx '[7] [00321] [xx12] [jane    ] [pts/4       ] [testhost            ] [127.0.0.1      ] [2023-11-14T22:13:20,123456+00:00]' out
 [ "$(/rb/users record)" = jane ]
+/rb/who record >active
+grep -q '^jane ' active
+put 0 '\002'
+cat record >sessions
+put 0 '\007'
+cat record >>sessions
+/rb/uptime sessions >summary
+grep -q ' 1 user' summary
+# A trailing fragment invalidates the summary, even after good records.
+cat sessions >partial
+n=1
+while [ "$n" -lt "$size" ]; do
+    printf '\000' >>partial
+    for report in users who uptime; do
+        rc=0
+        /rb/"$report" partial >got 2>err || rc=$?
+        [ "$rc" = 1 ] && [ ! -s got ] && grep -q 'truncated utmp' err || exit 1
+    done
+    n=$((n+1))
+done
+# A complete empty slot is valid and must leave the active user unchanged.
+printf '\000' >>partial
+[ "$(/rb/users partial)" = jane ]
+/rb/who partial >got
+cmp got active
+/rb/uptime partial >summary
+grep -q ' 1 user' summary
+echo "UTMP_PASS $((size-1)) fragment lengths"
 cat record record | /rb/utmpdump >twice
 cat out out | cmp - twice
 if printf x | /rb/utmpdump; then exit 1; fi

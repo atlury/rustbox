@@ -527,8 +527,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
-| Blocks | 275,985 | 275,967 |
-| Blocks in bodies with local checks | 275,985 | 275,967 |
+| Blocks | 275,989 | 275,971 |
+| Blocks in bodies with local checks | 275,989 | 275,971 |
 | Acyclic bodies | 12,451 | 12,452 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
@@ -585,9 +585,9 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,319 | 14,319 |
-| Block and flag combinations | 291,536 | 291,518 |
-| Explicit non-consuming uses including value returns | 234,214 | 234,026 |
-| Consuming uses including whole drops | 225,795 | 225,785 |
+| Block and flag combinations | 291,540 | 291,522 |
+| Explicit non-consuming uses including value returns | 234,216 | 234,028 |
+| Consuming uses including whole drops | 225,800 | 225,790 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
 | Blocks in the 1,762-body subset | 69,716 | 69,703 |
 | Independently rejected mutations in that subset | 1,762 | 1,762 |
@@ -2036,8 +2036,8 @@ shadow. The guest checked mode 0600 on shadow.
 
 ## Platform operations
 
-The [reader](sysplatform.py) checks 178 graphs, 7,364 ARM64 blocks and
-7,365 x86_64 blocks, with 68 x86_64 graph variants. Of 91 promoted
+The [reader](sysplatform.py) checks 178 graphs, 7,369 ARM64 blocks and
+7,370 x86_64 blocks, with 68 x86_64 graph variants. Of 91 promoted
 constants, one poll list differs on x86_64. The comparison substitutes
 that exact line once. The [claims](Platform.lean.in) include terminal
 settings, publication decisions, partition entry offsets, worker counts
@@ -2109,11 +2109,11 @@ preserved the previous file on HTTP 404. Only guest loopback was used.
 ## Console tools and dispatch
 
 The [reader](consoletools.py) checks 75 graphs, 141 promoted constants,
-6,772 blocks on ARM64 and 6,775 on x86_64 with two variant graphs.
+6,770 blocks on ARM64 and 6,773 on x86_64 with two variant graphs.
 It checks utmp field offsets and follows wc counters into the output
 column order. The [local claims](ConsoleTools.lean.in) include set ranges,
 checksum block counts, buffer consumption and dispatch. Lean rejected 75
-altered claims. The reader distinguished 37,911 graph edits on ARM64
+altered claims. Earlier comparisons distinguished 37,911 graph edits on ARM64
 and 37,925 on x86_64. These checks do not establish complete editor
 or signature verification semantics.
 
@@ -2126,7 +2126,7 @@ used matching descriptor types, with regular files and pipes tested separately.
 
 ## System and process tools
 
-The [reader](systemtools.py) checks 103 graphs, 11,551 blocks and 184
+The [reader](systemtools.py) checks 103 graphs, 11,552 blocks and 184
 promoted constants with 16 x86_64 variants. It checks the use of
 saturating addition and the priority clamp in renice. [Local claims](SystemTools.lean.in)
 cover selected process fields, copy progress, cache layout, CPU masks,
@@ -2153,6 +2153,33 @@ output helper. A failed normal output takes the explicit status 3 branch.
 The reader changes each path separately and Lean rejects all three altered
 claims per architecture. The claims assume the helper replies and leave
 loader execution, pipe buffering and actual delivery to the kernel open.
+
+### Session input and wipe diagnostics
+
+The [reader](session_errors.py) projects login and process decisions from release MIR.
+[Lean](SessionErrors.lean.in) checks that only an implicit live database
+can treat ENOENT as absence. EOF finishes the reader only at a record
+boundary. The claims assume the pin and read results. They leave the
+record fields and the consistency of a changing live database open.
+Given the result of the `pstree` root lookup, a match starts traversal.
+Absence constructs the diagnostic and returns an error. The lookup itself
+and the consistency of the process snapshot remain assumptions.
+
+For the wipe filter, the reader decodes five instructions in emitted array
+order. Given the syscall number in the accumulator, the prefix allows
+`write` on descriptor 2 and passes every other case to the next checks with
+the original number. This assumes the Linux syscall numbers, argument word
+offsets, instruction constructor and ALLOW constant. It covers neither the
+rest of the filter nor delivery of the diagnostic. Lean rejected five
+mutations on each target across these four decisions.
+
+The [console guest](../rootfs/wave-extra-console.sh) builds valid boot
+and user records and appends zeros one byte at a time. Each of `who`,
+`users` and `uptime` must fail with a truncation diagnostic and empty
+stdout at all 399 incomplete lengths on ARM64 and 383 on x86_64. A full
+empty record must succeed and leave the reported session unchanged. The [boundary cases](../qualification/boundary.py)
+also check missing explicit inputs, a missing `pstree` root and diagnostics
+for missing and non-directory paths in `shred`.
 
 ## Volumes and mount tables
 
@@ -2329,7 +2356,7 @@ possible faults, atomic entry updates and weak fairness. TLC visits 74
 states. Disabling the atomic precondition must break the invariant.
 
 The [installed sweep](../qualification/README.md#installed-command-sweep)
-replays 20 operand counts, statuses and diagnostic flags per installation
+replays 22 operand counts, statuses and diagnostic flags per installation
 against the projection. Observations alone cannot distinguish preparation
 failure from a failed request. Guest checks also compare symlink identity,
 link counts and contents, and run eight pairs of creators and eight pairs

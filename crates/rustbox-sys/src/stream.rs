@@ -216,17 +216,17 @@ pub(super) fn generator_inputs(
     sandbox::generator_streams(&pins, root.as_ref(), sink)?;
     Ok((operands, root.map(BuildRoot)))
 }
-/// GNU utmp iteration treats a missing database as empty. A dash is a literal filename here.
+/// Only the implicit live database may be absent. A dash is a literal filename here.
 pub fn login_records(name: &[u8], live: bool) -> Result<Option<Operand>, String> {
-    let file = login_database(name)?;
+    let file = login_database(name, live)?;
     let pins: Vec<_> = file.iter().filter_map(Operand::pin).collect();
     if live { sandbox::for_sessions(&pins)?; } else { sandbox::for_streams(&pins, None)?; }
     Ok(file)
 }
-pub fn login_database(name: &[u8]) -> Result<Option<Operand>, String> {
+pub fn login_database(name: &[u8], live: bool) -> Result<Option<Operand>, String> {
     let file = match pin_file(name) {
         Ok(fd) => Some(Operand(Ok(check_input(fd)?))),
-        Err(libc::ENOENT) => None,
+        Err(libc::ENOENT) if live => None,
         Err(e) => return Err(alloc::format!("pin login database: Linux errno {e}")),
     };
     Ok(file)

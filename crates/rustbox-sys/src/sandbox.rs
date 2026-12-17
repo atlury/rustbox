@@ -1113,19 +1113,19 @@ fn filter(
                     let mut fsync_sub = vec![ins(BPF_LOAD, 0, 0, 16)];
                     push_fds(&mut fsync_sub, &dir_fds);
                     fsync_sub.push(ins(BPF_JA, 0, 0, (file_nrs.len() + 2) as u32));
+                    // Permit diagnostics only for write(2, ...). Restore nr for target checks.
                     code.extend([
+                        ins(BPF_EQUAL, 0, 4, libc::SYS_write as u32),
+                        ins(BPF_LOAD, 0, 0, 16),
+                        ins(BPF_EQUAL, 0, 1, 2),
+                        ALLOW,
+                        ins(BPF_LOAD, 0, 0, 0),
                         ins(BPF_EQUAL, 1, 0, libc::SYS_fsync as u32),
                         ins(BPF_JA, 0, 0, fsync_sub.len() as u32),
                     ]);
                     code.extend(fsync_sub);
-
                     for (idx, &nr) in file_nrs.iter().enumerate() {
-                        code.push(ins(
-                            BPF_EQUAL,
-                            (file_nrs.len() - idx) as u8,
-                            0,
-                            nr as u32,
-                        ));
+                        code.push(ins(BPF_EQUAL, (file_nrs.len() - idx) as u8, 0, nr as u32));
                     }
                     code.extend([
                         ins(BPF_JA, 0, 0, (1 + check_file_fds.len()) as u32),

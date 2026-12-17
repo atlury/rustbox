@@ -531,7 +531,7 @@ fn hierarchy(args: &[&[u8]]) -> Result<(), String> {
             .then(a.pid.cmp(&b.pid))
     });
     let Some(start) = rows.iter().position(|t| t.pid == root) else {
-        return Ok(());
+        return Err("pstree: process not found".into());
     };
     let mut stack = alloc::vec![(start, 0, b' ')];
     let mut prefix = Vec::new();

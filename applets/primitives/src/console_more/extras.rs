@@ -182,7 +182,7 @@ fn dump(args: &[&[u8]]) -> Result {
         _ => return Err("expected one utmp file".into()),
     };
     let f = stream::confine(&[file])?;
-    crate::login::records(filter_input(&f[0])?, true, |r| {
+    crate::login::records(filter_input(&f[0])?, |r| {
         let addr = if r.address[4..] == [0; 12] {
             format!(
                 "{}",

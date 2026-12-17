@@ -1,0 +1,32 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | absent | reject | finish | resume | diagnostic | traverse
+  deriving DecidableEq
+
+def unavailable (missing live : Bool) : List Event := @missing@
+def input (eof partialRecord : Bool) : List Event := @record@
+
+def tree (found : Bool) : List Event := @tree@
+
+-- None means ALLOW. Otherwise pass the accumulator to the next filter.
+def guardWrite (nr fd : Nat) : Option Nat := @guard@
+
+theorem login (missing live : Bool) :
+    unavailable missing live = if missing && live then [.absent] else [.reject] := by
+  cases missing <;> cases live <;> decide
+
+theorem records (eof : Bool) (filled : Nat) :
+    input eof (decide (filled > 0)) =
+      if eof then (if filled = 0 then [.finish] else [.reject]) else [.resume] := by
+  cases eof <;> simp [input] <;> split <;> split <;> simp_all <;> omega
+
+theorem hierarchy (found : Bool) :
+    tree found = if found then [.traverse] else [.diagnostic, .reject] := by
+  cases found <;> decide
+
+theorem filter (nr fd : Nat) :
+    guardWrite nr fd = if nr = @write@ ∧ fd = 2 then none else some nr := by
+  simp only [guardWrite]
+  split <;> simp_all
