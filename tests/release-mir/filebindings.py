@@ -12,7 +12,7 @@ def validate(arch, files, out):
         "primitives::password::Secret": "tuple 0",
         "primitives::flush::Flush": "All File Data Filesystem",
         "primitives::files::Slot": "named path base dir rel",
-        "primitives::files::Files": "named sys job sealed ancestors source_pins inputs outputs suffix proc",
+        "primitives::files::Files": "named sys job sealed ancestors source_pins inputs outputs suffix proc link_errors",
         "primitives::removal::Removal": "tuple 0",
         "primitives::attributes::AttrOp": "Mode Owner Read Xattr Acl Touch1",
         "primitives::attributes::Handle": "named pin data",
@@ -47,4 +47,4 @@ def validate(arch, files, out):
     sigs = [('rustbox_sys', 'fn empty_path() -> *const u8 {', 'fn empty_path() -> *const i8 {'), ('rustbox_sys', 'fn attr_path() -> *const u8 {', 'fn attr_path() -> *const i8 {')]
     files = [p for p in files if p.name.startswith("rustbox_sys-") and "fn paths::" in p.read_text()]
     return certify(arch, out, files, "filebindings", "FileBindings", "FileBindingsConstants",
-                   crates, 57, names, x86, scope, sigs)
+                   crates, 59, names, x86, scope, sigs)

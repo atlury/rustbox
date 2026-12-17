@@ -577,6 +577,7 @@ for path in sorted(stage.iterdir()):
 
 standard_cli.exercise(stage, workspace, files, snapshot, record, env)
 standard_cli.entries(stage, workspace, files, snapshot, record, env)
+standard_cli.parent_errors(stage, workspace, files, snapshot, record, env)
 lexical.exercise(stage, workspace, files, snapshot, run, record, env)
 lexical.grammar(stage, workspace, files, snapshot, record, env)
 booleans.exercise(stage, workspace, files, snapshot, record, env)

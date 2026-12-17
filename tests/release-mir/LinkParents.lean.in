@@ -1,0 +1,64 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+inductive Update where
+  | grant
+  | save (write : Bool)
+  deriving DecidableEq
+
+def source (failed links : Bool) : List Update := @source@
+def target (failed links : Bool) : List Update := @target@
+
+inductive Action where
+  | next | saved | fallback
+  deriving DecidableEq
+
+def step (present sameRole sameName : Bool) : Action := @decision@
+def denied : Nat := @denied@
+-- Natural numbers stand for equality classes of canonical byte strings.
+abbrev Failure := Nat × Bool × Nat
+def lookup (write : Bool) (name : Nat) : List Failure → Nat
+  | [] => denied
+  | (path,role,err)::rest =>
+    match step true (role == write) (path == name) with
+    | .saved => err
+    | .fallback => denied
+    | .next => lookup write name rest
+
+theorem prepare : ∀ failed links : Bool,
+    source failed links = (if !failed then [.grant] else if links then [.save false] else []) ∧
+    target failed links = (if !failed then [.grant] else if links then [.save true] else []) := by decide
+
+theorem slotMiss : ∀ present role name : Bool,
+    step present role name =
+      if !present then .fallback else if role && name then .saved else .next := by decide
+
+theorem firstError (write : Bool) (name : Nat) (errors : List Failure) :
+    lookup write name errors =
+      (errors.findSome? fun e =>
+        if e.2.1 == write && e.1 == name then some e.2.2 else none).getD 13 := by
+  induction errors with
+  | nil => rfl
+  | cons e rest ih =>
+    obtain ⟨path,role,err⟩ := e
+    by_cases w : role = write <;> by_cases n : path = name <;>
+      simp [lookup,slotMiss,w,n,ih]
+
+theorem originalErrno (write : Bool) (name errno : Nat) (rest : List Failure) :
+    lookup write name ((name,write,errno)::rest) = errno := by
+  simp [lookup,slotMiss]
+
+theorem unmatched (write : Bool) (name : Nat) (errors : List Failure)
+    (miss : ∀ e ∈ errors, e.2.1 ≠ write ∨ e.1 ≠ name) : lookup write name errors = 13 := by
+  induction errors with
+  | nil => rfl
+  | cons e rest ih =>
+    obtain ⟨path,role,err⟩ := e
+    have h := miss (path,role,err) (by simp)
+    have tail := ih (fun e he => miss e (List.mem_cons_of_mem _ he))
+    rcases h with roleNe | pathNe
+    · change role ≠ write at roleNe
+      simp [lookup,slotMiss,roleNe,tail]
+    · change path ≠ name at pathNe
+      simp [lookup,slotMiss,pathNe,tail]

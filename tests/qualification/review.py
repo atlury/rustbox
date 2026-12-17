@@ -34,7 +34,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3599),('compact',3587)]:
+    for mode,count in [('full',3614),('compact',3602)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -249,6 +249,14 @@ for name,group in sorted(rows.items()):
         race += ' + permitted peer committed during denial'
         fault += ' + permission denial'
         progress += ' + fair DeniedPeer model'
+    if name in ('link','ln'):
+        flags = [''] if name=='link' else ['-T','-sT']
+        parents = {'parent'+flag+'-'+side+'-'+component for flag in flags
+                   for side in ('in','out') for component in ('missing','dst')}
+        if name=='link':
+            parents.update(('parent-directory','parent-close','parent-resume'))
+        if not parents <= cases:
+            sys.exit('missing parent errors for '+name)
     if name in ('link','unlink'):
         entries = {'success','symlink','arity0','arity3','directory/','directory/.'}
         if name=='link':

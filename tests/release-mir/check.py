@@ -144,7 +144,7 @@ import macros
 import predicates
 import xargs_path
 import backup_path
-import link_trace
+import link_trace, link_parents
 import removal_path
 import follow
 import textstreams
@@ -757,8 +757,8 @@ def regression(arch, core, abi, app, files):
     slot = replace(files[begin:end], "Err(const 1_i32)", "Err(const 13_i32)")
     slot = replace(slot, "_47 = &((*_1).5:", "_47 = &((*_1).6:")
     files = files[:begin] + slot + files[end:]
-    files = replace(files, "switchInt(copy _26) -> [2: bb27, otherwise: bb31];",
-                    "switchInt(copy _26) -> [20: bb27, otherwise: bb31];")
+    files = replace(files, "switchInt(copy ((_14 as Err).0: i32)) -> [2: bb19, otherwise: bb18];",
+                    "switchInt(copy ((_14 as Err).0: i32)) -> [20: bb19, otherwise: bb18];")
     return generate(arch, core, abi, app, files)
 
 
@@ -850,6 +850,7 @@ if __name__ == "__main__":
             xargs_path.validate(arch, files, out)
             backup_path.validate(arch, files, out)
             link_trace.validate(arch, files, out)
+            link_parents.validate(arch, files, out)
             removal_path.validate(arch, files, out)
             follow.validate(arch, files, out)
             archive_path.validate(arch, out)

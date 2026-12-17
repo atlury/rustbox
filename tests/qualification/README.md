@@ -156,7 +156,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,599 | 3,587 |
+| Direct checks in [effects.py](effects.py) | 3,614 | 3,602 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | Extra lexical outputs replayed in four pairs each | 15 | 15 |
@@ -246,7 +246,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 28 incomplete or misattributed reports.
+to check rejection of 31 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -289,8 +289,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 45 proof results
-on each architecture. All 97 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 50 proof results
+on each architecture. All 107 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -371,13 +371,22 @@ operand model](../../proofs/DirectoryOperand.tla). No progress is claimed
 for stalled external services. Concurrent account rewrites, shared output
 sinks, changing mount topology and durability are outside the review.
 
-On this build `link missing/item new` and `link src missing/new` report
-permission denial when a parent does not exist. A regular file as either
-parent also produces permission denial. The error should identify the
-missing component or non-directory. The same destination errors affect
-`ln -T` and `ln -sT`. The commands returned one and preserved the tree
-on all four installations. Keep correctness and fault handling for the
-`link` refusal contract open.
+At `2016658a`, `link missing/item new` and `link src missing/new` reported
+permission denial for a missing parent. Using a regular file as either
+parent gave the same wrong answer. The destination errors also affected
+`ln -T` and `ln -sT`. Nine of 15 [cases](standard_cli.py) failed on each
+installation. Require ENOENT for a missing component and ENOTDIR for a
+regular file used as a directory. Verify status, both streams and the
+whole tree. A symbolic link may hold either unresolved source verbatim.
+Hard linking a directory must fail, whether rejected by the access policy
+or by the filesystem. Create a missing parent during a blocked diagnostic
+and require no retry after draining or closing the pipe.
+
+The [compiled checks](../release-mir/README.md#directory-resolution)
+verify the error choice after grant lookup. Independent probes of `cp`,
+`mv`, `install` and `ginstall` still found misleading permission errors
+for missing destination parents. Both install names also misreported a
+non-directory parent. These four inventories remain open.
 
 ### Directory-only removal
 
@@ -556,7 +565,7 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 14,372 direct checks,
+The two architectures and two profiles contribute 14,432 direct checks,
 including 9,088 writer pairs and 2,272 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the

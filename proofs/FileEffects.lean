@@ -32,6 +32,7 @@ structure Layout where
   suffix : Bytes
   outputs : List Slot
   inputs : List Slot
+  linkErrors : List (Bytes × Bool × Nat)
 
 -- Canonical names are keys only. Keep ".." for the later component check.
 def joinName (a b : Bytes) : Bytes :=
@@ -114,7 +115,10 @@ def select (t : Layout) (pins : List Pin) (p : Bytes) (write : Bool) : R Key :=
   if !t.sealed then .error 1 else
   match (candidates t pins p write).head? with
   | some key => .ok key
-  | none => .error 13
+  | none =>
+      let failure := t.linkErrors.findSome? fun e =>
+        if e.2.1 == write && e.1 == canonical p then some e.2.2 else none
+      .error (failure.getD 13)
 
 structure World where
   layout : Layout

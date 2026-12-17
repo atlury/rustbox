@@ -394,7 +394,9 @@ def validate(arch, files, out, checked):
             claim = theorem(kind, spec, code)
             hits[key] = "binding_"+kind, proofs.setdefault(claim, f"binding_{len(proofs)}")
             counts[kind] += 1
-    minimum = Counter(invoke=657, test=79, pack=54, record=29, convert=62)
+    # Files::prepare no longer converts a failed Slot::new to None.
+    # The two explicit result branches are checked by link_parents.
+    minimum = Counter(invoke=658, test=79, pack=54, record=29, convert=61)
     if minimum - counts:
         raise ValueError(("missing source operand coverage", minimum - counts))
     dest = out/(arch+"-bindings.lean")

@@ -187,7 +187,7 @@ bb6 return;
 
 slot(_1: &Files<'_>, _2: &[u8], _3: bool) -> Result<(&Fd, @T), i32>
 bb0 _4 = copy ((*_1).2: bool); switchInt(@M4) -> [0: bb1, otherwise: bb2];
-bb1 _0 = Result::<(&Fd, @T), i32>::Err(const $unsealed_i32); goto -> bb60;
+bb1 _0 = Result::<(&Fd, @T), i32>::Err(const $unsealed_i32); goto -> bb71;
 bb2 _5 = clean(@M2)@R3@E
 bb3 _7 = &((*_1).$outputs: alloc::vec::Vec<@FSlot>); _6 = <&alloc::vec::Vec<Slot> as IntoIterator>::into_iter(@M7)@R4@E
 bb4 _8 = @M6; goto -> bb5;
@@ -199,7 +199,7 @@ bb9 switchInt(@C3) -> [0: bb18, otherwise: bb15];
 bb10 _17 = &((*_1).7: @T); _16 = @D(@M17)@R11@E
 bb11 _18 = copy ((*_1).3: bool); _13 = Slot::relative(@C12, @M14, @M16, @M18)@R12@E
 bb12 _19 = discriminant(_13); switchInt(@M19) -> [1: bb13, 0: bb14, otherwise: bb7];
-bb13 _20 = move ((_13 as Some).0: @T); _22 = &((*_12).2: Fd); _21 = (@C22, @C20); _0 = Result::<(&Fd, @T), i32>::Ok(@M21); goto -> bb58;
+bb13 _20 = move ((_13 as Some).0: @T); _22 = &((*_12).2: Fd); _21 = (@C22, @C20); _0 = Result::<(&Fd, @T), i32>::Ok(@M21); goto -> bb69;
 bb14 goto -> bb5;
 bb15 _24 = &((*_1).1: @FJob); _23 = <Job as PartialEq>::eq(@M24, const @FFiles::<'_>::slot::promoted[1])@R16@E
 bb16 switchInt(@M23) -> [0: bb35, otherwise: bb17];
@@ -208,7 +208,7 @@ bb18 _26 = &((*_1).4: alloc::vec::Vec<(@T, @T, paths::Inode)>); _25 = <&alloc::v
 bb19 _27 = @M25; goto -> bb20;
 bb20 _29 = &mut _27; _28 = <@A(@T, @T, Inode)>@Nnext(@M29)@R21@E
 bb21 _30 = discriminant(_28); switchInt(@M30) -> [0: bb23, 1: bb22, otherwise: bb7];
-bb22 _66 = no_retag copy ((_28 as Some).0: &(@T, @T, paths::Inode)); _31 = &((*_66).$pinPath: @T); // DBG: _32 = &((*_66).2: paths::Inode); _35 = &_5; _34 = @D(@M35)@R24@E
+bb22 _80 = no_retag copy ((_28 as Some).0: &(@T, @T, paths::Inode)); _31 = &((*_80).$pinPath: @T); // DBG: _32 = &((*_80).2: paths::Inode); _35 = &_5; _34 = @D(@M35)@R24@E
 bb23 switchInt(@C3) -> [0: bb39, otherwise: bb36];
 bb24 _36 = @D(@M31)@R25@E
 bb25 _33 = under(@M34, @M36)@R26@E
@@ -217,8 +217,8 @@ bb27 _38 = copy ((_33 as Some).0: &[u8]); _39 = @Sis_empty(@C38)@R28@E
 bb28 switchInt(@M39) -> [0: bb29, otherwise: bb33];
 bb29 _40 = within(@C38)@R30@E
 bb30 switchInt(@M40) -> [0: bb33, otherwise: bb31];
-bb31 _42 = &(((*_66).2: paths::Inode).0: Fd); _43 = @I(@M38)@R32@E
-bb32 _41 = (@C42, @M43); _0 = Result::<(&Fd, @T), i32>::Ok(@M41); goto -> bb58;
+bb31 _42 = &(((*_80).2: paths::Inode).0: Fd); _43 = @I(@M38)@R32@E
+bb32 _41 = (@C42, @M43); _0 = Result::<(&Fd, @T), i32>::Ok(@M41); goto -> bb69;
 bb33 goto -> bb34;
 bb34 goto -> bb20;
 bb35 goto -> bb36;
@@ -238,15 +238,26 @@ bb48 _59 = copy ((_53 as Some).0: &[u8]); _60 = within(@C59)@R49@E
 bb49 switchInt(@M60) -> [0: bb53, otherwise: bb50];
 bb50 _62 = &((*_52).2: Fd); _65 = &((*_52).3: @T); _64 = @D(@M65)@R51@E
 bb51 _63 = cat(@M64, @M59)@R52@E
-bb52 _61 = (@C62, @M63); _0 = Result::<(&Fd, @T), i32>::Ok(@M61); goto -> bb58;
+bb52 _61 = (@C62, @M63); _0 = Result::<(&Fd, @T), i32>::Ok(@M61); goto -> bb69;
 bb53 goto -> bb54;
 bb54 goto -> bb41;
 bb55 goto -> bb56;
-bb56 _0 = Result::<(&Fd, @T), i32>::Err(const $denied_i32); drop(_5)@R57@E
-bb57 goto -> bb60;
-bb58 drop(_5)@R59@E
-bb59 goto -> bb60;
-bb60 return;
+bb56 _67 = &((*_1).9: alloc::vec::Vec<(@T, bool, i32)>); _66 = <&alloc::vec::Vec<(@T, bool, i32)> as IntoIterator>::into_iter(@M67)@R57@E
+bb57 _68 = @M66; goto -> bb58;
+bb58 _70 = &mut _68; _69 = <@A(@T, bool, i32)>@Nnext(@M70)@R59@E
+bb59 _71 = discriminant(_69); switchInt(@M71) -> [0: bb61, 1: bb60, otherwise: bb7];
+bb60 _81 = no_retag copy ((_69 as Some).0: &(@T, bool, i32)); _72 = &((*_81).0: @T); // DBG: _73 = &((*_81).1: bool); // DBG: _74 = &((*_81).2: i32); _76 = copy ((*_81).1: bool); _75 = Eq(@M76, @C3); switchInt(@M75) -> [0: bb66, otherwise: bb62];
+bb61 _0 = Result::<(&Fd, @T), i32>::Err(const $denied_i32); drop(_5)@R68@E
+bb62 _78 = &_5; _77 = <@T as PartialEq>::eq(@M72, @M78)@R63@E
+bb63 switchInt(@M77) -> [0: bb65, otherwise: bb64];
+bb64 _79 = copy ((*_81).2: i32); _0 = Result::<(&Fd, @T), i32>::Err(@M79); goto -> bb69;
+bb65 goto -> bb67;
+bb66 goto -> bb67;
+bb67 goto -> bb58;
+bb68 goto -> bb71;
+bb69 drop(_5)@R70@E
+bb70 goto -> bb71;
+bb71 return;
 
 slot::promoted[0]: &Job =
 bb0 _1 = Job::Move; _0 = &_1; return;
@@ -256,52 +267,45 @@ bb0 _1 = Job::Move; _0 = &_1; return;
 
 new(_1: &[u8], _2: bool) -> Result<Slot, i32>
 bb0 _3 = clean(@M1)@R1@E
-bb1 _36 = const true; _7 = &_3; _6 = @D(@M7)@R2@E
+bb1 _35 = const true; _7 = &_3; _6 = @D(@M7)@R2@E
 bb2 _5 = parts(@M6)@R3@E
-bb3 _28 = copy (_5.0: &[u8]); _4 = copy (_5.1: &[u8]); _9 = &_3; _8 = <@T as PartialEq<&[u8; 1]>>::eq(@M9, const @FSlot::new::promoted[1])@R4@E
+bb3 _27 = copy (_5.0: &[u8]); _4 = copy (_5.1: &[u8]); _9 = &_3; _8 = <@T as PartialEq<&[u8; 1]>>::eq(@M9, const @FSlot::new::promoted[1])@R4@E
 bb4 switchInt(@M8) -> [0: bb6, otherwise: bb5];
 bb5 goto -> bb9;
 bb6 _11 = &_3; _10 = <@T as PartialEq<&[u8; 1]>>::eq(@M11, const @FSlot::new::promoted[0])@R7@E
 bb7 switchInt(@M10) -> [0: bb11, otherwise: bb8];
 bb8 goto -> bb9;
-bb9 _12 = &_3; _28 = @D(@M12)@R10@E
+bb9 _12 = &_3; _27 = @D(@M12)@R10@E
 bb10 _4 = const b"." as &[u8] (@U); goto -> bb12;
 bb11 goto -> bb12;
 bb12 _13 = @I(@M4)@R13@E
-bb13 _35 = const true; goto -> bb14;
-bb14 _15 = @C28; _14 = pin_directory(@M15)@R15@E
-bb15 _16 = discriminant(_14); switchInt(@M16) -> [0: bb19, 1: bb18, otherwise: bb16];
+bb13 _34 = const true; goto -> bb14;
+bb14 _15 = @C27; _14 = entries::pin(@M15)@R15@E
+bb15 _16 = discriminant(_14); switchInt(@M16) -> [0: bb20, 1: bb17, otherwise: bb16];
 bb16 unreachable;
-bb17 _34 = errno()@R36@E
-bb18 switchInt(@C2) -> [0: bb17, otherwise: bb25];
-bb19 _17 = move ((_14 as Ok).0: Fd); _20 = &_13; _19 = @D(@M20)@R20@E
-bb20 _18 = within(@M19)@R21@E
-bb21 switchInt(@M18) -> [0: bb23, otherwise: bb22];
-bb22 _22 = @I(@M28)@R24@E
-bb23 _0 = Result::<Slot, i32>::Err(const $invalidChild_i32); drop(_17)@R38@E
-bb24 _35 = const false; _23 = @M13; _24 = @M17; _36 = const false; _25 = @M3; _21 = Slot { path: @M25, base: @M22, dir: @M24, rel: @M23 }; _0 = Result::<Slot, i32>::Ok(@M21); goto -> bb38;
-bb25 _26 = errno()@R26@E
-bb26 switchInt(@C26) -> [$retryErr: bb27, otherwise: bb31];
-bb27 _27 = PtrMetadata(@C28); switchInt(@C27) -> [1: bb29, otherwise: bb28];
-bb28 _30 = parts(@M28)@R32@E
-bb29 switchInt(copy (*_28)[0 of 1]) -> [47: bb30, 46: bb30, otherwise: bb28];
-bb30 goto -> bb17;
-bb31 goto -> bb17;
-bb32 _28 = copy (_30.0: &[u8]); _29 = copy (_30.1: &[u8]); _33 = &_13; _32 = @D(@M33)@R33@E
-bb33 _31 = cat(@M29, @M32)@R34@E
-bb34 drop(_13)@R35@E
-bb35 _35 = const true; _13 = @M31; _37 = discriminant(_14); switchInt(@M37) -> [0: bb37, 1: bb42, otherwise: bb16];
-bb36 _0 = Result::<Slot, i32>::Err(@M34); goto -> bb44;
-bb37 goto -> bb14;
-bb38 goto -> bb44;
-bb39 switchInt(@C35) -> [0: bb40, otherwise: bb45];
-bb40 switchInt(@C36) -> [0: bb41, otherwise: bb46];
-bb41 return;
-bb42 drop(_14)@R37@E
-bb43 drop(_14)@R39@E
-bb44 _38 = discriminant(_14); switchInt(@M38) -> [0: bb39, 1: bb43, otherwise: bb16];
-bb45 drop(_13)@R40@E
-bb46 drop(_3)@R41@E
+bb17 switchInt(copy ((_14 as Err).0: i32)) -> [$retryErr: bb19, otherwise: bb18];
+bb18 _33 = copy ((_14 as Err).0: i32); _0 = Result::<Slot, i32>::Err(@C33); goto -> bb35;
+bb19 switchInt(@C2) -> [0: bb18, otherwise: bb26];
+bb20 _17 = move ((_14 as Ok).0: Fd); _20 = &_13; _19 = @D(@M20)@R21@E
+bb21 _18 = within(@M19)@R22@E
+bb22 switchInt(@M18) -> [0: bb24, otherwise: bb23];
+bb23 _22 = @I(@M27)@R25@E
+bb24 _0 = Result::<Slot, i32>::Err(const $invalidChild_i32); drop(_17)@R34@E
+bb25 _23 = @M13; _24 = @M17; _35 = const false; _25 = @M3; _21 = Slot { path: @M25, base: @M22, dir: @M24, rel: @M23 }; _0 = Result::<Slot, i32>::Ok(@M21); goto -> bb36;
+bb26 _26 = PtrMetadata(@C27); switchInt(@C26) -> [1: bb28, otherwise: bb27];
+bb27 _29 = parts(@M27)@R30@E
+bb28 switchInt(copy (*_27)[0 of 1]) -> [47: bb29, 46: bb29, otherwise: bb27];
+bb29 goto -> bb18;
+bb30 _27 = copy (_29.0: &[u8]); _28 = copy (_29.1: &[u8]); _32 = &_13; _31 = @D(@M32)@R31@E
+bb31 _30 = cat(@M28, @M31)@R32@E
+bb32 drop(_13)@R33@E
+bb33 _34 = const true; _13 = @M30; goto -> bb14;
+bb34 goto -> bb35;
+bb35 switchInt(@C34) -> [0: bb36, otherwise: bb38];
+bb36 switchInt(@C35) -> [0: bb37, otherwise: bb39];
+bb37 return;
+bb38 drop(_13)@R36@E
+bb39 drop(_3)@R37@E
 
 new::promoted[0]: &&[u8; 1] =
 bb0 _1 = const b"."; _0 = &_1; return;

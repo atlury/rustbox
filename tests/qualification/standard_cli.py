@@ -250,3 +250,74 @@ def labels(name):
     if name=='whoami':
         required.add('missing-uid')
     return required
+
+
+def parent_errors(stage,workspace,files,snapshot,record,env):
+    for parent,reason in [('missing','No such file or directory'),('dst','Not a directory')]:
+        path = parent+'/item'
+        for name,flag in [('link',''),('ln','-T'),('ln','-sT')]:
+            for output in (False,True):
+                with workspace():
+                    files()
+                    src,dst = ('src',path) if output else (path,'new')
+                    cmd = [stage/name,*([flag] if flag else []),src,dst]
+                    expected = snapshot()
+                    if name=='link':
+                        msg = f"cannot create link '{dst}' to '{src}'"
+                    elif flag=='-sT':
+                        msg = f"failed to create symbolic link '{dst}'"
+                    elif output:
+                        msg = f"failed to create hard link '{dst}' => '{src}'"
+                    else:
+                        msg = f"failed to access '{src}'"
+                    err = f'{name}: {msg}: {reason}\n'.encode()
+                    # The contents of a symbolic link need not resolve.
+                    literal = flag=='-sT' and not output
+                    p = subprocess.run(cmd,stdin=subprocess.DEVNULL,capture_output=True,env=env,timeout=8)
+                    after = snapshot()
+                    if literal:
+                        intact = os.path.islink(dst) and os.readlink(dst)==src
+                        if intact:
+                            del after[dst]
+                    else:
+                        intact = True
+                    result = (p.returncode,p.stdout,p.stderr)
+                    want = (0,b'',b'') if literal else (1,b'',err)
+                    label = 'parent'+flag+('-out-' if output else '-in-')+parent
+                    record(name,label,result==want and intact and after==expected,
+                           (result,want,intact,after==expected))
+
+    with workspace():
+        files()
+        expected = snapshot()
+        p = subprocess.run([stage/'link','empty/','new'],stdin=subprocess.DEVNULL,
+                           capture_output=True,env=env,timeout=8)
+        # Either the filesystem or the access policy may reject a directory.
+        errors = [b"link: cannot create link 'new' to 'empty/': "+reason+b'\n'
+                  for reason in (b'Operation not permitted',b'Permission denied')]
+        record('link','parent-directory',p.returncode==1 and not p.stdout and
+               p.stderr in errors and snapshot()==expected,(p.returncode,p.stdout,p.stderr))
+
+    import boundary
+    for close in (False,True):
+        with workspace(),boundary.deadline(('parent',close)) as stack:
+            files()
+            before = snapshot()
+            pipe,writer,pad = boundary.filled(stack)
+            task = stack.enter_context(subprocess.Popen([stage/'link','src','missing/new'],env=env,
+                stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=writer,restore_signals=False))
+            stack.callback(task.kill)
+            writer.close()
+            boundary.stalled(task,'link',2)
+            intact = before==snapshot()
+            os.mkdir('missing')
+            expected = snapshot()
+            boundary.stalled(task,'link',2)
+            if close:
+                pipe.close()
+            else:
+                intact &= boundary.drain(pipe,pad)==(
+                    b"link: cannot create link 'missing/new' to 'src': No such file or directory\n")
+            rc = task.wait()
+            record('link','parent-'+('close' if close else 'resume'),intact and
+                   rc==1 and task.stdout.read()==b'' and snapshot()==expected,rc)

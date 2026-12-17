@@ -38,6 +38,7 @@ pub struct Files<'a> {
     outputs: Vec<Slot>,
     suffix: Vec<u8>,
     proc: Fd,
+    link_errors: Vec<(Vec<u8>, bool, i32)>,
 }
 impl Deref for Files<'_> {
     type Target = Sys;
@@ -149,7 +150,7 @@ impl Slot {
         }
         let mut rest = rel.to_vec();
         loop {
-            match crate::pin_directory(base) {
+            match super::entries::pin(base) {
                 Ok(dir) => {
                     if !within(&rest) {
                         return Err(libc::EXDEV);
@@ -161,12 +162,12 @@ impl Slot {
                         path,
                     });
                 }
-                Err(_) if parents && errno() == libc::ENOENT && !matches!(base, b"/" | b".") => {
+                Err(libc::ENOENT) if parents && !matches!(base, b"/" | b".") => {
                     let (next, leaf) = parts(base);
                     rest = cat(leaf, &rest);
                     base = next;
                 }
-                Err(_) => return Err(errno()),
+                Err(e) => return Err(e),
             }
         }
     }
@@ -207,6 +208,7 @@ impl<'a> Files<'a> {
             outputs: Vec::new(),
             suffix: Vec::new(),
             proc: crate::pin_directory(b"/proc/self/fd")?,
+            link_errors: Vec::new(),
         })
     }
     pub fn paths(&self) -> Paths {
@@ -232,10 +234,18 @@ impl<'a> Files<'a> {
         parents: bool,
         anchor: Option<&[u8]>,
     ) -> Result<(), String> {
-        self.inputs = src
-            .iter()
-            .filter_map(|s| Slot::new(s, false).ok())
-            .collect();
+        // Preserve failed link operands separately from grants. Symbolic
+        // links do not require the source to resolve, and a batch may
+        // still have usable operands after one failed parent lookup.
+        self.link_errors.clear();
+        self.inputs.clear();
+        for s in src {
+            match Slot::new(s, false) {
+                Ok(slot) => self.inputs.push(slot),
+                Err(e) if self.job == Job::Link => self.link_errors.push((clean(s), false, e)),
+                Err(_) => {}
+            }
+        }
         let anchored = anchor
             .map(|root| {
                 let path = clean(root);
@@ -267,8 +277,12 @@ impl<'a> Files<'a> {
                     base: a.base.clone(),
                     dir,
                 });
-            } else if let Ok(slot) = Slot::new(d, parents) {
-                self.outputs.push(slot);
+            } else {
+                match Slot::new(d, parents) {
+                    Ok(slot) => self.outputs.push(slot),
+                    Err(e) if self.job == Job::Link => self.link_errors.push((clean(d), true, e)),
+                    Err(_) => {}
+                }
             }
         }
         self.suffix = suffix.to_vec();
@@ -324,6 +338,13 @@ impl<'a> Files<'a> {
                 {
                     return Ok((&s.dir, cat(&s.rel, child)));
                 }
+            }
+        }
+        // No grant matched. Only reproduce an error for the same
+        // operand and access direction. Never retry the lookup by name.
+        for (path, output, error) in &self.link_errors {
+            if *output == write && *path == p {
+                return Err(*error);
             }
         }
         Err(libc::EACCES)

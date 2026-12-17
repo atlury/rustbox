@@ -36,7 +36,7 @@ fn parent(p: &[u8]) -> (&[u8], &[u8]) {
         None => (b".", p),
     }
 }
-fn pin(p: &[u8]) -> Result<Fd, i32> {
+pub(super) fn pin(p: &[u8]) -> Result<Fd, i32> {
     let path = CString::new(p).map_err(|_| libc::EINVAL)?;
     let fd = unsafe { libc::open(path.as_ptr(), DIRECTORY) };
     if fd < 0 { Err(errno()) } else { Ok(Fd(fd)) }

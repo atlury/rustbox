@@ -553,10 +553,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,318 | 14,318 |
-| Blocks | 275,937 | 275,919 |
-| Blocks in bodies with local checks | 275,937 | 275,919 |
-| Acyclic bodies | 12,450 | 12,451 |
+| Function bodies | 14,317 | 14,317 |
+| Blocks | 275,959 | 275,941 |
+| Blocks in bodies with local checks | 275,959 | 275,941 |
+| Acyclic bodies | 12,449 | 12,450 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -611,7 +611,7 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,318 | 14,318 |
+| Functions | 14,317 | 14,317 |
 | Block and flag combinations | 291,482 | 291,464 |
 | Explicit non-consuming uses including value returns | 234,197 | 234,009 |
 | Consuming uses including whole drops | 225,759 | 225,749 |
@@ -2081,7 +2081,7 @@ exercise every filesystem or thread interleaving.
 
 ## File and environment bindings
 
-The [reader](filebindings.py) checks 143 graphs, 3,698 blocks and 57
+The [reader](filebindings.py) checks 143 graphs, 3,718 blocks and 59
 promoted constants with 63 x86_64 graph variants and two pointer signature
 changes. In the earlier 141-graph run, Lean rejected 141 altered [local claims](FileBindings.lean.in).
 The graph comparison distinguished 20,944 changes on ARM64 and 20,856
@@ -6152,7 +6152,7 @@ leave the general parser and patch placement algorithms open.
 
 ## Closure operands, filesystem calls, diagnostics and packed words
 
-The [operand reader](bindings.py) checks 882 bodies per architecture using
+The [operand reader](bindings.py) checks 881 bodies per architecture using
 724 distinct Lean certificates. It reads closure patterns at the source span
 and single-expression functions from the expanded Rust syntax tree. The
 reader separately traces argument registers, captures, declaration fields,
@@ -6162,7 +6162,7 @@ operands with the values obtained by following those bindings.
 * 658 calls preserve the ordered request and response under a returning
   callee contract. The reader checks the printed target against the Rust
   spelling and trusts rustc for method resolution, shortened paths and types.
-* 62 other calls check the conversion of each possible response to a Boolean
+* 61 other calls check the conversion of each possible response to a Boolean
   or optional value. For example, `ok()` must retain every success payload
   and discard an error.
 * 79 integer predicates compare against mathematical relations, including
@@ -7193,13 +7193,28 @@ Run `bash tests/release-mir/words.sh /absolute/path/to/staged/usr/bin /path/to/f
 
 The [reader](slot_reader.py) compares every basic block, closure and promoted constant in the seven path routines with [MIR patterns](Slots.mir.in). It expands the abbreviations on the pattern side, checks field order and substitutes the captured byte values, field projections and error numbers into [Lean definitions](Slots.lean.in). An unrecognized branch, instruction or call stops the check. The translation from each recognized graph to its Lean definition is trusted.
 
-The independent [contract](../../proofs/FileEffects.lean) builds a list of eligible directory and name pairs. The first pair must agree with the early returns in the three Rust loops. For a non-Move write, `writeUsesOutput` requires an actual matching output. The parent search records each directory attempted. Only a missing directory with parent creation enabled can trigger a retry. Neither the root nor the current directory can trigger another retry. The rank drops on each retry, so the number of attempts is at most the initial rank plus one. These results assume each pin operation returns and its errno stays stable across reads.
+The independent [contract](../../proofs/FileEffects.lean) builds a list of eligible directory and name pairs. The first pair must agree with the early returns in the three Rust loops. For a non-Move write, `writeUsesOutput` requires an actual matching output. The parent search records each directory attempted. Only a missing directory with parent creation enabled can trigger a retry. Neither the root nor the current directory can trigger another retry. The rank drops on each retry, so the number of attempts is at most the initial rank plus one. These results assume each pin operation returns. The pin now supplies
+the errno directly to the retry test and the failing return.
+
+For the `link` and `ln` jobs, [the reader](link_parents.py) projects the
+two branches of unanchored slot preparation and the lookup after all
+grants miss. Failed inputs and outputs record the canonical operand,
+access direction and returned errno separately from grants. After a miss
+each iteration consumes one record. The first record matching both
+fields supplies the error. The absence of a match gives EACCES. The
+[proof](LinkParents.lean.in) uses equality classes of canonical byte
+strings and assumes finite tables. It checks all access directions,
+job tests and result branches. Eight independent edits must be rejected,
+including discarding the error, swapping a direction, ignoring the path,
+and returning EACCES without examining a saved failure. This covers the
+ordinary single-entry path. Batch resolution and concurrent changes to
+a parent directory remain outside the claim.
 
 ## Assumptions and limits
 
 The trusted boundary includes rustc, the Python MIR reader, standard Rust library and derived comparison semantics, valid Rust representations, and Linux ABI contracts. Clock reads use explicit syscall outcomes. Successful samples have signed 64-bit seconds and normalized nanoseconds. Sleep requests use seconds that fit a signed timespec. A finite response list models a completed sleep or an interrupted prefix. Termination requires an eventual response other than interruption. Condition samples are inputs. The checker does not establish that the operating system returned the right observation.
 
-The filesystem model fixes responses for one operation. It assumes successful allocation, valid slice lengths, descriptor ownership and cleanup, prepared tables and Linux lookup results. `Slot::new` and selection from a supplied table are checked separately. `Files::prepare`, including anchors, descriptor duplication and collection of pins, remains outside the proof. The reader normalizes libc responses to success or an errno using the checked `raw` branch. It recognizes the exact `take` descriptor transfer. It trusts the target libc field layout, device encoding, metadata, descriptor name conversion, proc filesystem and syscall results. The reopening proof checks flags and results including reads from `/dev/null` and refusal to write to that device.
+The filesystem model fixes responses for one operation. It assumes successful allocation, valid slice lengths, descriptor ownership and cleanup, prepared tables and Linux lookup results. `Slot::new` and selection from a supplied table are checked separately. The remaining `Files::prepare` logic, including anchors, descriptor duplication and collection of pins, remains outside the proof. The reader normalizes libc responses to success or an errno using the checked `raw` branch. It recognizes the exact `take` descriptor transfer. It trusts the target libc field layout, device encoding, metadata, descriptor name conversion, proc filesystem and syscall results. The reopening proof checks flags and results including reads from `/dev/null` and refusal to write to that device.
 
 For a stable regular destination, Linux must reject lookup, exclusive creation and rename with a trailing slash. Requests using the bare name remain unconstrained. Under these premises `regularDestinationRefused` proves both an error return and failure of every attempted mutation for create and rename. `noSlotNoMutation` proves both traces empty on a selection failure. `regularOutputSafe` handles either selection result for non-Move jobs when every matching output has the regular-destination property. Inferring unchanged contents requires that failed requests preserve state. Concurrent directory changes and complete cp, mv and install control flow remain outside this proof.
 

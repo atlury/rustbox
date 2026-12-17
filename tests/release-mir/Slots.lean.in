@@ -75,12 +75,15 @@ def rb_select (t : Layout) (pins : List Pin) (p : Bytes) (write : Bool) : R Key 
       | some k => .ok k
       | none => match inputs with
         | some k => .ok k
-        | none => .error $denied
+        | none =>
+          let failure := t.linkErrors.findSome? fun e =>
+            if e.2.1 == write && e.1 == name then some e.2.2 else none
+          .error (failure.getD $denied)
   else .error $unsealed
 
 def rb_slot (w : World) := rb_select w.layout w.pins
 
--- Slot::new bb14–36. The two errno reads observe the same stable failure.
+-- Slot::new bb14–35. Match the errno returned directly by entries::pin.
 def rb_missing (e : Nat) := decide (e = $retryErr)
 
 def rb_retryParent (parents : Bool) (e : Nat) (base : Bytes) : Bool :=
