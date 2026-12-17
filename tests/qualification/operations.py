@@ -16,7 +16,7 @@ here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import output_path, port_paths, primitive_bytes, startup
-import boolean_messages
+import boolean_messages, copy_names, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
 
@@ -30,7 +30,8 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (standard_path,identity,accounts,link_trace,link_parents,removal_path):
+    for reader in (standard_path,identity,accounts,link_trace,link_parents,removal_path,
+                   stage_path,copy_names,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
     # PortPaths includes unrelated copy theorems. Lean rechecks this
@@ -139,6 +140,21 @@ def contracts(name,covered):
                        'field subsets','repeated and mixed flags'):
                 yield decision(op,logic,output=True,ordinary=True)
     else:
+        if name in ('cp','mv','install','ginstall'):
+            caller = {'cp':'copynames.copyOne','mv':'copynames.move copynames.fallback',
+                      'install':'copynames.install','ginstall':'copynames.install'}[name]
+            faults = 'stagepair.lookupResult stagepair.pairFailure copynames.copyStream copynames.writeOrClose'
+            if name=='cp':
+                faults += ' copynames.cloneFailure'
+            yield 'staged file output','Staged outputs',(
+                ('open','stagepair.stageNames '+caller),
+                ('open','stagepair.stagePair stagepair.publication'),
+                ('open',faults),('open',''))
+        if name=='mv':
+            yield 'non-directory rename on one mount','Move identity',(
+                ('open','movemount.prepare movemount.forFiles movemount.sameMount movemount.otherMount'),
+                ('open',''),('open','movemount.parentMount movemount.failedParent'),
+                ('open','movemount.nextParent movemount.prefixScan'))
         yield 'inventory open','Per-applet review',(('open',''),)*4
 
 
@@ -149,7 +165,8 @@ def write_reports(names,surfaces,covered):
     for arch in arches:
         verified[arch] = set()
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
-                     'standardpath','identity','accounts','linktrace','linkparents','removalpath'):
+                     'standardpath','identity','accounts','linktrace','linkparents','removalpath',
+                     'stagepair','copynames','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
             claims = re.findall(r"^'Checked\.(\w+)' ",log,re.M)

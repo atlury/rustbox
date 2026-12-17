@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,328 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,329 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -38,11 +38,11 @@ returns on failure. The guest separately checks that a duplicate user
 leaves three real files unchanged. Neither covers every possible I/O error.
 
 All 325 PID 1 bodies in those groups also have [compiled path
-checks](#pid-1-graph-contracts). The remaining 3,001 belong to 38 other
+checks](#pid-1-graph-contracts). The remaining 3,004 belong to 38 other
 groups, including [100 archive command bodies](#archive-command-paths)
 with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
-43 groups and reports the 1,764 outside the PID 1 and Try subsets
+43 groups and reports the 1,765 outside the PID 1 and Try subsets
 separately.
 
 Other readers check properties such as expression equivalence under
@@ -564,10 +564,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,318 | 14,318 |
-| Blocks | 276,006 | 275,988 |
-| Blocks in bodies with local checks | 276,006 | 275,988 |
-| Acyclic bodies | 12,450 | 12,451 |
+| Function bodies | 14,319 | 14,319 |
+| Blocks | 276,046 | 276,028 |
+| Blocks in bodies with local checks | 276,046 | 276,028 |
+| Acyclic bodies | 12,451 | 12,452 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -622,16 +622,16 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,318 | 14,318 |
-| Block and flag combinations | 291,546 | 291,528 |
-| Explicit non-consuming uses including value returns | 234,287 | 234,099 |
-| Consuming uses including whole drops | 225,868 | 225,858 |
+| Functions | 14,319 | 14,319 |
+| Block and flag combinations | 291,586 | 291,568 |
+| Explicit non-consuming uses including value returns | 234,316 | 234,128 |
+| Consuming uses including whole drops | 225,895 | 225,885 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,764-body subset | 69,707 | 69,694 |
-| Independently rejected mutations in that subset | 1,764 | 1,764 |
+| Blocks in the 1,765-body subset | 69,721 | 69,708 |
+| Independently rejected mutations in that subset | 1,765 | 1,765 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
-bodies with Try paths and 1,764 with neither. Of the latter, 1,760 have a
+bodies with Try paths and 1,765 with neither. Of the latter, 1,761 have a
 reachable operand use. The negative run invalidates that slot immediately
 before the use and recomputes the incoming facts. The other four
 (`byteError`, `paths`, `cold` and `debugFits`) must be bare unit-like
@@ -671,7 +671,7 @@ fail on a concrete boundary case.
 | Comparison defined in a different block | 401 | 396 |
 | Distinct bodies | 1,069 | 1,068 |
 
-The 1,764-body subset contributes 2,049 sites in 431 bodies on each
+The 1,765-body subset contributes 2,049 sites in 431 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
 block and its theorem. These are properties of emitted checks, assuming
 Rust comparison, layout and control-transfer semantics and stable operands
@@ -681,15 +681,15 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,631 bodies per target, `Flow.result` checks that the return place
+For 12,632 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
 orders right-hand operands before the store. A call writes its destination
 on the normal edge. The verifier rejects a read added before the first
-assignment and a move inserted before return. Of these bodies, 12,613
+assignment and a move inserted before return. Of these bodies, 12,615
 have an explicit assignment. The remaining 17 have no normal return
-instruction. The 1,688 unit or unit-like bodies are excluded.
+instruction. The 1,687 unit or unit-like bodies are excluded.
 
 Each graph starts with the result mode, followed by blocks recording
 rank, loop header, possible arrival without a live result, ordered
@@ -701,19 +701,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,418 ARM64 and 7,416 x86_64
+[The error reader](residual.py) checks all 7,419 ARM64 and 7,417 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,322 and 5,321 cases respectively. The remaining successful
+Continue in 5,323 and 5,322 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,810 bodies on each target there are 7,404
-conversions on ARM64 and 7,402 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,810 bodies on each target there are 7,405
+conversions on ARM64 and 7,403 on x86_64. Of these, 200 use constant Err
 and 603 use None on each target. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
 entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
@@ -2075,8 +2075,8 @@ shadow. The guest checked mode 0600 on shadow.
 
 ## Platform operations
 
-The [reader](sysplatform.py) checks 178 graphs, 7,369 ARM64 blocks and
-7,370 x86_64 blocks, with 68 x86_64 graph variants. Of 91 promoted
+The [reader](sysplatform.py) checks 179 graphs, 7,409 ARM64 blocks and
+7,410 x86_64 blocks, with 69 x86_64 graph variants. Of 92 promoted
 constants, one poll list differs on x86_64. The comparison substitutes
 that exact line once. The [claims](Platform.lean.in) include terminal
 settings, publication decisions, partition entry offsets, worker counts
@@ -7199,6 +7199,31 @@ The [word reader](words.py) translates straight-line MIR and a small set of call
 * Changing either device mask, the BSD rotation, the System V addition, register shift, match bias, cache stride or exit mask must produce an executable disagreement in Lean.
 
 Run `bash tests/release-mir/words.sh /absolute/path/to/staged/usr/bin /path/to/fixtures` on Linux. Provide a file named `plain` and its independently compressed `reference.gz`. The QEMU run used the 256 byte values repeated 257 times followed by 11,771 copies of ABC, compressed with host `gzip -cn`. The smoke test checks the installed commands for permissions, empty installation from /dev/null, six child exit codes, external gzip decoding and a local round trip. It does not establish which codec paths execute.
+
+## Move parent mounts
+
+[The reader](move_mount.py) selects three release graphs from the
+platform and file binding checks. It projects the move pin flag,
+`statx` arguments and result test, iteration over both parent slices,
+mount comparison and source and destination masks. The platform
+constant check binds the job comparison to `Job::Move`.
+
+[Eight Lean theorems](MoveMount.lean.in) check the projected decisions.
+The scan consumes one parent on each back edge. An arbitrary finite
+prefix of equal IDs preserves the first ID. Exhaustion keeps the
+narrow mask. A failed lookup stops preparation and a mismatch selects
+the copy mask without consulting later parents. An earlier mismatch
+can therefore prevent a later lookup error from being observed.
+The narrow output mask is a subset of the copy mask and excludes file
+read, write and truncate. All 21 changed decisions per target failed
+their observations, including selecting the copy mask on equal mounts.
+
+Assume the Linux ABI, valid pinned descriptors, returning calls, the
+reported file types and mount IDs, and the iterator and job equality
+contracts. The recursive scan models the iteration using the projected
+step. The proof does not derive filesystem behavior or the effective
+rights of overlapping rules. See [move identity](../qualification/README.md#move-identity)
+for the release tests and open directory, exchange and mixed cases.
 
 ## Copy error destinations
 

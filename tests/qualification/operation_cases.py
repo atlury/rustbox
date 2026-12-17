@@ -53,9 +53,13 @@ for name,ordinary in {
 }.items():
     passed.update((name,op) for op in ['--help','--version','invalid arguments',*ordinary])
 passed = {(n,'invalid arguments' if op=='invalid' else op) for n,op in passed}
+partial = {(name,'staged file output') for name in ('cp','mv','install','ginstall')}
+partial.add(('mv','non-directory rename on one mount'))
+if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-{n for n,_ in passed}:
+    sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=365 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=64 or counts(families,'partial')!=0
+        or len(keys)!=len(cases) or len(keys)!=370 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=64 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -82,6 +86,12 @@ with TemporaryDirectory() as tmp:
                 ('identity','kernel'),('identity','field'),('accounts','byId'),
                 ('linktrace','link'),('linktrace','unlink'),('removalpath','unlink'),
                 ('removalpath','directoryOnly')]
+    controls.extend(('stagepair',claim) for claim in
+                    ('stagePair','lookupResult','publication','stageNames','pairFailure'))
+    controls.extend(('copynames',claim) for claim in
+                    ('copyStream','cloneFailure','writeOrClose','copyOne','install','move','fallback'))
+    controls.extend(('movemount',claim) for claim in
+                    ('parentMount','prepare','forFiles','nextParent','prefixScan','sameMount','failedParent','otherMount'))
     controls.extend(('linkparents',claim) for claim in
                     ('prepare','slotMiss','firstError','originalErrno','unmatched'))
     controls.extend(('standardpath',claim) for claim in (

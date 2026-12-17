@@ -320,6 +320,14 @@ patch 2.7.6, grep 3.8 and GNU Awk 5.4.1.
 | AWK differential and upstream fixtures | 35 + 12 |
 | grep differential | 147 |
 
+At `802e23f7`, all four installations passed these 561 checks again
+with fresh musl drivers and the same reference versions. The separate
+[glibc generator replay](#glibc-generator-replay) used GNU Awk 5.2.1
+and the three pinned inputs. Each installation matched 22 generated
+files and the version map assignments. Lean checked 257 stable rows,
+23 first occurrences and 162 publication observations per installation.
+These runs leave full toolchain rebuilds on this candidate open.
+
 The initial ARM64 run with GNU Awk 5.2.1 returned `1 2` for
 `rshift(1,64), lshift(1,65)`. GNU Awk 5.4.1 and Rustbox returned `0 0`.
 The runner requires the pinned version to keep this check reproducible.

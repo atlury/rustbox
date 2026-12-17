@@ -156,7 +156,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,700 | 3,688 |
+| Direct checks in [effects.py](effects.py) | 3,728 | 3,716 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | Extra lexical outputs replayed in four pairs each | 15 | 15 |
@@ -169,6 +169,13 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Distinct names with [boundary checks](boundary.py) | 310 | 309 |
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
+
+At `802e23f7`, all four installations passed the direct checks and
+the guest workloads, including all 37 wave markers. The 54 installed
+executables matched the independent MIR validation builds byte for
+byte. The [toolchain replay](../toolchain/README.md#production-qualification)
+passed 561 cases per installation. The original archive comparison
+still has 28 differences per installation.
 
 Every installed name must have a separate boundary case. These cover missing
 operands or files, malformed data, rejected actions and valid limits. Each
@@ -246,7 +253,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 43 incomplete or misattributed reports.
+to check rejection of 48 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -289,8 +296,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 50 proof results
-on each architecture. All 107 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 70 proof results
+on each architecture. All 147 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -310,10 +317,14 @@ on each architecture. All 107 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `3f360138` executable set, 64 contracts pass all four checks.
+On the `802e23f7` executable set, 64 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers the other
-41. There are 301 names in 31 families with incomplete inventories.
+41. Five partial rows cover [staged outputs](#staged-outputs) for
+`cp`, `mv`, `install` and `ginstall`, plus [move identity](#move-identity).
+Each row names the evidence for individual decisions. The four guarantees
+remain open for each row, including when the corresponding claims are
+present. There are 301 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
 
 ### Help and version replays
@@ -482,10 +493,10 @@ The clone and write cases exercise new, existing, hard-linked and
 non-UTF-8 destinations. For `mv` use a regular file in a private
 directory on devtmpfs as the source and check that the filesystems
 differ. This forces the copy path independently of the same-filesystem
-defect below. The [compiled checks](../release-mir/README.md#copy-error-destinations)
+cases below. The [compiled checks](../release-mir/README.md#copy-error-destinations)
 follow the two names and close attempts.
 
-Run `--stage-peer` separately in the same guest. Block stderr at the
+The direct checks also include `--stage-peer`. Block stderr at the
 write error, verify a single byte in the private file and atomically
 replace the final name. Drain or close the pipe. Both schedules must
 preserve the source, the old file through its other hard link and the
@@ -503,18 +514,58 @@ and reporting a private name each violated preservation. Refusing to
 return on disconnect deadlocked. Failed cleanup and a reader that never
 responds remain open.
 
-**Open move defect.** Run `--move-identity` separately. The original
-six cases failed on `1176bd2e`. The expanded check fails eight of
-twelve cases per installation on both `81627c36` and `3f360138`.
-A successful same-filesystem rename must preserve the source inode and
-its other hard link. A direct kernel rename works for each pair in
-the fixture. With `-v` and `--no-copy`, moving within a directory or
-up to its parent preserves the inode. Moving down to a child or across
-to a sibling directory reports a copy and loses the link, or with
-`--no-copy` reports a cross-device error and preserves the original
-tree. Relative, absolute, symlink-parent and `-t` cases also lose
-identity when moving down. These results remain outside the direct
-check totals.
+### Move identity
+
+A successful rename preserves the inode, including its other links.
+In each guest, run `--move-identity` and `--move-entries` as separate
+arguments to `/effects.py` after the installed bin directory. Both sets
+also run in the direct sweep. The table gives failures per installation
+on both architectures, in both profiles.
+
+| Guest option | Cases | `3f360138` | `802e23f7` |
+| --- | ---: | ---: | ---: |
+| `--move-identity` | 12 | 8 | 0 |
+| `--move-entries` | 8 | 6 | 0 |
+| `--move-rebind` (separate) | 6 | 3 | 0 |
+| `--move-batches` (separate, open) | 5 | 5 | 5 |
+
+The first six identity cases failed at `1176bd2e`. The expanded
+identity tests also failed eight times at `81627c36`. Check relative,
+absolute, symlink-parent and `-t` destinations. For `-v` and `--no-copy`
+first perform and reverse a kernel rename within a directory, up, down
+and between siblings. Moving down or across used to report a copy
+and lose the hard link, or report a cross-device error with `--no-copy`.
+The entry cases check a FIFO, links to a file, directory and missing
+target, a backup and two regular sources. The last two controls use
+a distinct filesystem. Require a real copy and source removal, or a
+diagnostic and unchanged state with `--no-copy`. Check both streams,
+status and the resulting entries.
+
+For `--move-rebind`, keep hard links to both entries. Wait for the
+overwrite prompt, move the source parent, destination parent or both
+aside and put peer files at the original paths. Acceptance must move
+the original inode between the pinned directories, keeping the old
+destination through its other link. Refusal must preserve everything.
+Check both link counts, bytes, metadata, streams and status. All three
+acceptance cases used to lose the source link. The six cases run
+separately from the direct totals.
+
+[Linux Landlock](https://docs.kernel.org/userspace-api/landlock.html)
+can return `EXDEV` when a rename would give the moved object additional
+access. That error alone cannot establish that the mounts differ.
+The [compiled checks](../release-mir/README.md#move-parent-mounts)
+cover the narrower output rights for a non-directory batch with
+matching parent mounts. Assume stable directory bindings and file
+types, a kernel that supplies mount IDs, ordinary rename semantics,
+returning calls and serviced output. The checks leave arbitrary
+concurrent replacements and unresponsive devices open.
+
+**Open failures.** Run `--move-batches` separately on the same guests.
+Moving an empty directory or a directory with a child loses identity.
+An exchange across parents returns permission denied. A directory
+in the batch or a source on another mount can also cause a regular
+file on the destination mount to be copied. The five failures per
+installation remain outside the direct pass counts.
 
 ### Directory-only removal
 
@@ -693,7 +744,7 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 14,776 direct checks,
+The two architectures and two profiles contribute 14,888 direct checks,
 including 9,088 writer pairs and 2,272 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the
