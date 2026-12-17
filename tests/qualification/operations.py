@@ -10,13 +10,14 @@ import sys
 
 import advertised
 from installed_names import arches, inventory
-import lexical
+import lexical, standard_cli
 
 here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import output_path, port_paths, primitive_bytes, startup
 import boolean_messages
+import accounts, check, file_ops, identity, link_trace, removal_path, slot_reader, standard_path
 
 
 def implementation(arch):
@@ -28,10 +29,19 @@ def implementation(arch):
     files = sorted((base/'build'/(arch+'-unknown-linux-musl/release/deps')).glob('*.mir'))
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
+    shutil.copy(base/(arch+'.types'),work)
+    for reader in (standard_path,identity,accounts,link_trace,removal_path):
+        reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
     # PortPaths includes unrelated copy theorems. Lean rechecks this
     # prerequisite in the combined file along with the fresh ABI projection.
-    shutil.copy(base/(arch+'-copy-status.lean'),work)
+    prerequisite = base/(arch+'-copy-status.lean')
+    system, = [p for p in files if p.name.startswith('rustbox_sys-')]
+    mir = system.read_text()
+    operations = slot_reader.generate(mir,check.blocks)+'\n'+file_ops.generate(mir,arch,check.blocks)
+    if prerequisite.read_text().count(operations)!=1:
+        sys.exit('stale filesystem operations '+arch)
+    shutil.copy(prerequisite,work)
     (work/'build').symlink_to(base/'build')
     try:
         port_paths.validate(arch,work)
@@ -86,6 +96,53 @@ def contracts(name,covered):
             ('pass',parsing+' pathPart errorResult'),('pass','scheduledReplies errorResult'),
             ('pass','errorResult write_all_sys_failure attachedValue'),
             ('pass','remaining servicedWrite write_all_sys_bound'))
+    elif name in standard_cli.authors:
+        scope = 'Entry and identity commands'
+        parser = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
+                  + ('parse' if name=='uname' else 'standardScan')+' '+name+'Info')
+        reject = 'diagnose portDiagnostic portExit'
+        write = 'send emit portStreams booleanStreams'
+        scheduled = 'scheduledReplies booleanIsolation'
+        failure = 'write_all_sys_failure '+reject
+        progress = 'scanProgress servicedWrite write_all_sys_bound'
+
+        def decision(op,logic='',*,output=False,ordinary=False):
+            value = ' '.join(filter(None,(parser,logic,'portStreams' if output else 'portExit')))
+            race = (scheduled if output else 'scheduledReplies')+' '+name+'Info'
+            fault = failure+(' '+write if output else '')
+            advance = progress+' '+name+'Info'
+            if ordinary:
+                race += ' '+logic
+                fault += ' '+logic
+                advance += ' '+logic
+            return op,scope,tuple(('pass',s) for s in (value,race,fault,advance))
+
+        for op in ('--help','--version'):
+            yield decision(op,output=True)
+        yield decision('invalid arguments', 'linktrace.'+name if name in ('link','unlink') else
+                       {'arch':'archResult','uname':'kernelResult','whoami':'accountResult'}[name])
+        if name in ('link','unlink'):
+            logic = 'linktrace.'+name+' untouched roundTrip '
+            logic += 'hardLink' if name=='link' else 'removalpath.unlink directoryOnly'
+            for op in ('ordinary entry','symlink entry','literal operand','refused request'):
+                if name=='link' and op=='refused request':
+                    # A failed parent lookup is currently reported as EACCES.
+                    # Keep both the diagnostic and the error path open.
+                    _,_,(_,race,_,advance) = decision(op,logic,ordinary=True)
+                    yield op,scope,(('open',''),race,('open',''),advance)
+                else:
+                    yield decision(op,logic,ordinary=True)
+        elif name=='arch':
+            yield decision('machine','kernel decoded archResult',output=True,ordinary=True)
+        elif name=='whoami':
+            logic = 'byId firstUser lookupUid nameField accountResult'
+            yield decision('effective user',logic,output=True,ordinary=True)
+            yield decision('lookup failure',logic,ordinary=True)
+        else:
+            logic = 'kernel decoded field fieldKeys kernelResult fieldResult lineEnd'
+            for op in ('default',*('--'+word for word in standard_cli.options),
+                       'field subsets','repeated and mixed flags'):
+                yield decision(op,logic,output=True,ordinary=True)
     else:
         yield 'inventory open','Per-applet review',(('open',''),)*4
 
@@ -96,10 +153,15 @@ def write_reports(names,surfaces,covered):
     verified = {}
     for arch in arches:
         verified[arch] = set()
-        for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results'):
+        for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
+                     'standardpath','identity','accounts','linktrace','removalpath'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
-            verified[arch].update(re.findall(r"^'Checked\.(\w+)' ",log,re.M))
+            claims = re.findall(r"^'Checked\.(\w+)' ",log,re.M)
+            if not claims or 'sorryAx' in log or 'error:' in log:
+                sys.exit('invalid implementation evidence '+arch+' '+part)
+            verified[arch].update(part+'.'+claim for claim in claims)
+            verified[arch].update(claim for claim in claims if claim not in ('unlink','getopt'))
     for name in sorted(names):
         family = groups[name]
         for op,scope,contract in contracts(name,covered):

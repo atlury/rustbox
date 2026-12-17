@@ -246,7 +246,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 26 incomplete or misattributed reports.
+to check rejection of 28 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -289,8 +289,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses ten proof results
-on each architecture. All 27 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 45 proof results
+on each architecture. All 97 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -310,10 +310,12 @@ on each architecture. All 27 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `10a24448` executable set, the two Boolean commands have six scoped
-passes. The two path commands have 17 scoped passes. The remaining 306
-names in 31 families still need complete contract counts. The installed results and requested
-claims are separate from the historical fixture results.
+On the `2f3e3d14` executable set, 63 contracts pass all four checks.
+The two Boolean commands account for six and the two lexical path
+commands account for 17. The table below covers the other 40 and
+one partial result. The 302 names still requiring work include `link`.
+There are 31 families with incomplete inventories. Historical fixture
+results remain separate.
 
 ### Entry and identity commands
 
@@ -341,6 +343,41 @@ EEXIST or ENOENT, then change the entry so the same request would now
 succeed. Verify the peer's state survives both draining and closing the
 pipe. The tests also check 31 ordinary link and unlink observations per
 installation against the compiled request traces.
+
+| Applet | Passed | Partial | Ordinary results |
+| --- | ---: | ---: | --- |
+| `link` | 6 | 1 | Create one hard link to the entry, preserving symlinks. Refusal diagnostics remain open. |
+| `unlink` | 7 | 0 | Remove one entry. Preserve other links, referents and refused entries. |
+| `arch` | 4 | 0 | Write the machine field and newline. |
+| `uname` | 18 | 0 | Print the requested fields in system order. |
+| `whoami` | 5 | 0 | Print the first account matching the effective UID or fail lookup. |
+
+Each name has separate help, version and invalid-argument decisions.
+Success returns zero. A refused operation, invalid arguments, lookup
+failure or failed stdout returns one. Diagnostic failure preserves that
+status. A failed write may leave an accepted prefix on either stream.
+The [compiled checks](../release-mir/README.md#standard-flags-entry-commands-and-identity-queries)
+include the refusal and progress paths.
+
+Assume successful startup and policy setup, the C locale, valid finite
+arguments, adequate memory, independent stable streams, fair scheduling,
+returning calls, finitely many interruptions and readers that drain or
+report failure. Assume valid Linux system fields and a stable, finite
+local passwd database with correctly parsed records. Assume pinned parent
+directories stay in place, directory-entry operations are atomic, and
+the kernel and Rust library meet their contracts. The entry race scope
+is the [two-caller model](../../proofs/EntryRace.tla) and the [directory
+operand model](../../proofs/DirectoryOperand.tla). No progress is claimed
+for stalled external services. Concurrent account rewrites, shared output
+sinks, changing mount topology and durability are outside the review.
+
+On this build `link missing/item new` and `link src missing/new` report
+permission denial when a parent does not exist. A regular file as either
+parent also produces permission denial. The error should identify the
+missing component or non-directory. The same destination errors affect
+`ln -T` and `ln -sT`. The commands returned one and preserved the tree
+on all four installations. Keep correctness and fault handling for the
+`link` refusal contract open.
 
 ### Directory-only removal
 

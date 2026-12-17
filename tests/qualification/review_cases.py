@@ -31,6 +31,8 @@ with TemporaryDirectory() as tmp:
     (root/'effects.csv').write_bytes(table)
     for key,reason in (
             ('STANDARD uname 226 17','incomplete standard option checks'),
+            ('EFFECT link symlink pass','missing guest case'),
+            ('EFFECT unlink arity2 pass','missing guest case'),
             ('EFFECT link entry-resume pass','missing guest case'),
             ('EFFECT whoami missing-uid pass','missing guest case'),
             ('GRAMMAR dirname 255 36 7','incomplete path option checks'),
@@ -83,4 +85,4 @@ with TemporaryDirectory() as tmp:
             writer.writerows(rows)
         check(root,reason)
         target[field] = old
-print('310 rows verified and 26 incomplete or misattributed reports rejected')
+print('310 rows verified and 28 incomplete or misattributed reports rejected')

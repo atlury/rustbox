@@ -42,15 +42,27 @@ passed = covered | {(name,op) for name,ops in (
         ('basename','help version single zero suffix multiple attached repeated literal invalid'),
         ('dirname','help version single zero multiple interspersed invalid'))
         for op in ops.split()}
+for name,ordinary in {
+    'arch':['machine'],
+    'whoami':['effective user','lookup failure'],
+    'link':['ordinary entry','symlink entry','literal operand','refused request'],
+    'unlink':['ordinary entry','symlink entry','literal operand','refused request'],
+    'uname':['default','field subsets','repeated and mixed flags',
+             '--all','--all-labeled','--kernel-name','--sysname','--nodename','--kernel-release',
+             '--release','--kernel-version','--machine','--processor','--hardware-platform','--operating-system'],
+}.items():
+    passed.update((name,op) for op in ['--help','--version','invalid arguments',*ordinary])
 passed = {(n,'invalid arguments' if op=='invalid' else op) for n,op in passed}
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=329 or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=23 or counts(families,'partial')!=0
+        or len(keys)!=len(cases) or len(keys)!=365 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=63 or counts(families,'partial')!=1
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
     for dimension in ('correctness','races','faults','deadlocks'):
-        if (row[dimension]=='pass')!=((row['applet'],row['operation']) in passed):
+        key = row['applet'],row['operation']
+        incomplete = key==('link','refused request') and dimension in ('correctness','faults')
+        if row[dimension]!=('pass' if key in passed and not incomplete else 'open'):
             sys.exit('unexpected scope decision '+row['applet']+' '+dimension)
 reject('unaccounted family names',operations.families,names-{'objdump'})
 with TemporaryDirectory() as tmp:
@@ -62,12 +74,21 @@ with TemporaryDirectory() as tmp:
             shutil.copy(log,root/arch)
     for key in covered:
         reject('missing compiled Boolean operation',operations.write_reports,names,surfaces,covered-{key})
+    controls = [('ports','boolStatus'),('diagnosticstatus','boolRun'),
+                ('output','booleanIsolation'),('output','booleanStreams'),
+                ('file-results','write_all_sys_bound'),('components','ordered'),
+                ('optionsteps','commandLine'),('optionsteps','separateSuffix'),
+                ('output','scheduledReplies'),('output','errorResult'),
+                ('output','portDiagnostic'),('output','portStreams'),('output','hardLink'),
+                ('identity','kernel'),('identity','field'),('accounts','byId'),
+                ('linktrace','link'),('linktrace','unlink'),('removalpath','unlink'),
+                ('removalpath','directoryOnly')]
+    controls.extend(('standardpath',claim) for claim in (
+        'standardScan equalsByte startsWith nameField lookupUid getopt longSelection longFlag shortFlag '
+        'scanProgress diagnose parse send emit linkInfo unlinkInfo archInfo whoamiInfo unameInfo '
+        'archResult accountResult kernelResult fieldKeys fieldResult lineEnd').split())
     for arch in operations.arches:
-        for part,claim in [('ports','boolStatus'),('diagnosticstatus','boolRun'),
-                           ('output','booleanIsolation'),('output','booleanStreams'),
-                           ('file-results','write_all_sys_bound'),('components','ordered'),
-                           ('optionsteps','commandLine'),('optionsteps','separateSuffix'),
-                           ('output','scheduledReplies'),('output','errorResult')]:
+        for part,claim in controls:
             path = root/arch/(arch+'-'+part+'.log')
             data = path.read_text()
             path.write_text(data.replace("'Checked."+claim+"'", "'Checked.other'"))
@@ -79,4 +100,5 @@ with TemporaryDirectory() as tmp:
     for name in ('families.csv','operations.csv','advertisements.json'):
         if (source/name).read_bytes()!=(root/name).read_bytes():
             sys.exit('inconsistent report '+name)
-print('33 families verified and 27 incomplete operation reviews rejected')
+print('33 families verified and',1+len(covered)+len(operations.arches)*len(controls),
+      'incomplete operation reviews rejected')

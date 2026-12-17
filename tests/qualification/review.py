@@ -250,6 +250,13 @@ for name,group in sorted(rows.items()):
         fault += ' + permission denial'
         progress += ' + fair DeniedPeer model'
     if name in ('link','unlink'):
+        entries = {'success','symlink','arity0','arity3','directory/','directory/.'}
+        if name=='link':
+            entries.update(('arity1','same-name','hardlink','absent-source','directory//','directory/./.'))
+        else:
+            entries.update(('arity2','nonempty'))
+        if not entries <= cases:
+            sys.exit('missing entry operations for '+name)
         if not pairs <= cases:
             sys.exit('missing interleavings for '+name)
         for a,m in group:
