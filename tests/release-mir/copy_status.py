@@ -132,9 +132,11 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
                 return PURE[fn](*a)
             if fn in ("copy_one", "copy_reg_stream", "copy_reg_bytes"):
                 if fn == "copy_reg_bytes":
-                    require(a[:3], [SOURCE, stat, STAGE])
+                    require(a[:4], [SOURCE, stat, STAGE, DEST])
+                elif fn == "copy_reg_stream":
+                    require(a[:3], [SOURCE, STAGE, DEST])
                 else:
-                    require(a[:2], [SOURCE, STAGE] if fn == "copy_reg_stream" else operands)
+                    require(a[:2], operands)
                 return run(fn, a)
             if fn == "check_missing_operands":
                 require(a[:3], [operands, NONE, no_target])
@@ -180,6 +182,9 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
                 events.append("close")
                 return (0, None)
             if fn in ("emit_stderr", "emit_pair_err", "emit_path_err"):
+                if name == "copy_reg_stream" and fn == "emit_path_err":
+                    message = 'b"cannot open output " as &[u8] (PointerCoercion(Unsize, Implicit))'
+                    require(a, ["sys", tool, message, DEST, (1, errno), "locale"])
                 events.append("diagnostic")
                 return
             if fn in ("deref", "deref_mut", "as_bytes", "as_slice", "as_deref", "clone",

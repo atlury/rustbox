@@ -227,6 +227,7 @@ impl CpOpts {
         src: &[u8],
         src_st: &FileStat,
         dst: &[u8],
+        display_dst: &[u8],
         new_dst: bool,
         omitted: u32,
         extra: bool,
@@ -241,6 +242,7 @@ impl CpOpts {
             src,
             src_st,
             dst,
+            display_dst,
             new_dst,
             omitted,
             extra,
@@ -501,6 +503,7 @@ fn re_protect_parents(
             if !copy_attr_and_mode(
                 &item.dst_path,
                 &item.src_st,
+                &item.dst_path,
                 &item.dst_path,
                 true,
                 0,
@@ -1041,6 +1044,7 @@ fn copy_one(
             src,
             &src_st,
             dst,
+            dst,
             created,
             omitted_permissions,
             restore_dst_mode,
@@ -1134,7 +1138,7 @@ fn copy_one(
             Ok(()) => {
                 made = true;
                 opts.hard_link || opts.symbolic_link || opts.finish_attrs(
-                    src, &src_st, out, true, omitted_permissions, false, mode, follow,
+                    src, &src_st, out, dst, true, omitted_permissions, false, mode, follow,
                     opts.explicit_no_preserve_mode, program_name, locale, sys,
                 )
             }
@@ -1151,13 +1155,13 @@ fn copy_one(
             expected_src_dev_ino: Some((src_st.st_dev, src_st.st_ino)),
         };
         match copy_reg_stream(
-            src, out, staged || new_dst, temp_w, &params, program_name, locale, sys,
+            src, out, dst, staged || new_dst, temp_w, &params, program_name, locale, sys,
             verbose_out, &mut made,
         ) {
             Err(()) => false,
             Ok(res) => {
                 let mut done = opts.finish_attrs(
-                    src, &res.src_stat_updated, out, res.new_dst, omitted_permissions,
+                    src, &res.src_stat_updated, out, dst, res.new_dst, omitted_permissions,
                     temp_w, res.dst_mode_now, follow, opts.explicit_no_preserve_mode,
                     program_name, locale, sys,
                 );

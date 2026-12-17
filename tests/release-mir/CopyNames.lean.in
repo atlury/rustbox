@@ -1,0 +1,43 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+inductive Event where
+  | existing | create | output | requested | source | closeOutput | closeSource
+  | report | reject | ready | cloned | fallback | other
+  deriving DecidableEq
+
+def opening (fresh data failed : Bool) : List Event := @opening@
+def cloning (failed forced ioError : Bool) : List Event := @cloning@
+def finishing (writeErr outErr inErr : Bool) : List Event := @finishing@
+
+def cpPaths : List Bool := @cp@ ++ @attrs@
+def installPaths : List Bool := @install@
+def bytePaths : List Bool := @bytes@
+def movePaths : List Bool := @move@
+def fallbackPaths : List Bool := @recurse@ ++ @fallback@ ++ @make@ ++ @finish@
+def metadataPaths : List Bool := @metadata@ ++ @change@ ++ @forward@
+def xattrPaths : List Bool := @set@ ++ @attrError@
+
+theorem copyStream : ∀ fresh data failed : Bool,
+    opening fresh data failed = [if fresh || data then .create else .existing, .output] ++
+      (if failed then [.closeSource,.report,.requested,.reject] else [.ready]) := by decide
+
+theorem cloneFailure : ∀ failed forced ioError : Bool,
+    cloning failed forced ioError =
+      if !failed then [.cloned] else if forced || ioError then
+        [.closeOutput,.closeSource,.report,.requested,.source,.reject]
+      else [.fallback] := by decide
+
+theorem writeOrClose : ∀ writeErr outErr inErr : Bool,
+    finishing writeErr outErr inErr = [.closeOutput,.closeSource] ++
+      (if writeErr || outErr then [.report,.requested,.reject]
+       else if inErr then [.report,.source,.reject] else [.ready]) := by decide
+
+theorem copyOne : cpPaths = List.replicate 4 true := by decide
+theorem install : installPaths = [true] := by decide
+theorem stageBytes : bytePaths = [true] := by decide
+theorem move : movePaths = [true] := by decide
+theorem fallback : fallbackPaths = List.replicate 10 true := by decide
+theorem metadata : metadataPaths = List.replicate 13 true := by decide
+theorem xattrs : xattrPaths = [true,true] := by decide

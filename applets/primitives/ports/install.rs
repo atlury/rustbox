@@ -695,7 +695,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
             ok = false;
             continue;
         }
-        if copy_reg_bytes(src, &src_st, tmp, program_name, locale, sys).is_err() {
+        if copy_reg_bytes(src, &src_st, tmp, &dst_path, program_name, locale, sys).is_err() {
             ok = false;
             continue;
         }

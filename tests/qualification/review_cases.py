@@ -35,6 +35,10 @@ with TemporaryDirectory() as tmp:
             ('EFFECT install parent-out-dst pass','missing guest case'),
             ('EFFECT ginstall stage-fd-5 pass','missing guest case'),
             ('EFFECT cp stage-rebind-accept pass','missing guest case'),
+            ('EFFECT cp stage-clone-raw pass','missing guest case'),
+            ('EFFECT mv stage-write-new pass','missing guest case'),
+            ('EFFECT ginstall stage-write-linked pass','missing guest case'),
+            ('EFFECT install stage-open pass','missing guest case'),
             ('EFFECT link parent-resume pass','missing guest case'),
             ('EFFECT ln parent-sT-in-dst pass','missing guest case'),
             ('EFFECT ln parent-T-out-missing pass','missing guest case'),
@@ -92,4 +96,4 @@ with TemporaryDirectory() as tmp:
             writer.writerows(rows)
         check(root,reason)
         target[field] = old
-print('310 rows verified and 35 incomplete or misattributed reports rejected')
+print('310 rows verified and 39 incomplete or misattributed reports rejected')

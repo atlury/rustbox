@@ -82,6 +82,7 @@ fn finish_mv_attrs(
     src: &[u8],
     st: &FileStat,
     dst: &[u8],
+    display_dst: &[u8],
     new_dst: bool,
     omitted: u32,
     extra: bool,
@@ -96,6 +97,7 @@ fn finish_mv_attrs(
         src,
         st,
         dst,
+        display_dst,
         new_dst,
         omitted,
         extra,
@@ -120,6 +122,7 @@ fn finish_mv_attrs(
 fn copy_move_fallback(
     src: &[u8],
     dst: &[u8],
+    display_dst: &[u8],
     st: &FileStat,
     seen_links: &mut FxMap<(u64, u64), Vec<u8>>,
     verbose: bool,
@@ -146,7 +149,7 @@ fn copy_move_fallback(
                             b"copied ",
                             src,
                             b" -> ",
-                            dst,
+                            display_dst,
                             bkp_note,
                             locale,
                         );
@@ -158,7 +161,7 @@ fn copy_move_fallback(
                         sys,
                         program_name,
                         b"cannot create hard link ",
-                        dst,
+                        display_dst,
                         b" to ",
                         prev_dst,
                         b"",
@@ -183,7 +186,7 @@ fn copy_move_fallback(
                     sys,
                     program_name,
                     b"cannot create directory ",
-                    dst,
+                    display_dst,
                     Some(errno),
                     locale,
                 );
@@ -193,7 +196,7 @@ fn copy_move_fallback(
                 push_bytes!(
                     verbose_out,
                     b"created directory ",
-                    &quote_shell_escape_always(dst, locale),
+                    &quote_shell_escape_always(display_dst, locale),
                     b'\n'
                 );
             }
@@ -228,6 +231,7 @@ fn copy_move_fallback(
                         if !copy_move_fallback(
                             &cs,
                             &cd,
+                            &cd,
                             &cst,
                             seen_links,
                             verbose,
@@ -252,6 +256,7 @@ fn copy_move_fallback(
                 src,
                 st,
                 dst,
+                display_dst,
                 true,
                 omitted,
                 restore_u,
@@ -286,7 +291,7 @@ fn copy_move_fallback(
                     sys,
                     program_name,
                     b"cannot create symbolic link ",
-                    dst,
+                    display_dst,
                     Some(errno),
                     locale,
                 );
@@ -296,12 +301,13 @@ fn copy_move_fallback(
                 *flag = true;
             }
             if verbose {
-                emit_verbose_arrow(verbose_out, b"copied ", src, b" -> ", dst, bkp_note, locale);
+                emit_verbose_arrow(verbose_out, b"copied ", src, b" -> ", display_dst, bkp_note, locale);
             }
             finish_mv_attrs(
                 src,
                 st,
                 dst,
+                display_dst,
                 true,
                 0,
                 false,
@@ -326,6 +332,7 @@ fn copy_move_fallback(
             let Ok(res) = copy_reg_stream(
                 src,
                 dst,
+                display_dst,
                 true,
                 true,
                 &params,
@@ -338,12 +345,13 @@ fn copy_move_fallback(
                 return false;
             };
             if verbose {
-                emit_verbose_arrow(verbose_out, b"copied ", src, b" -> ", dst, bkp_note, locale);
+                emit_verbose_arrow(verbose_out, b"copied ", src, b" -> ", display_dst, bkp_note, locale);
             }
             finish_mv_attrs(
                 src,
                 &res.src_stat_updated,
                 dst,
+                display_dst,
                 res.new_dst,
                 omitted,
                 true,
@@ -372,7 +380,7 @@ fn copy_move_fallback(
                     } else {
                         b"cannot create special file "
                     },
-                    dst,
+                    display_dst,
                     Some(errno),
                     locale,
                 );
@@ -382,12 +390,13 @@ fn copy_move_fallback(
                 *flag = true;
             }
             if verbose {
-                emit_verbose_arrow(verbose_out, b"copied ", src, b" -> ", dst, None, locale);
+                emit_verbose_arrow(verbose_out, b"copied ", src, b" -> ", display_dst, None, locale);
             }
             finish_mv_attrs(
                 src,
                 st,
                 dst,
+                display_dst,
                 true,
                 omitted,
                 false,
@@ -885,6 +894,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 let mut ready = copy_move_fallback(
                     src_clean,
                     target,
+                    dst_clean,
                     &src_st,
                     &mut seen_links,
                     verbose && src_is_dir,

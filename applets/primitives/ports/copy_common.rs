@@ -367,6 +367,7 @@ pub fn copy_reg_bytes(
     src: &[u8],
     st: &FileStat,
     tmp: &[u8],
+    display_dst: &[u8],
     program_name: &[u8],
     locale: LocaleKind,
     sys: &mut Files,
@@ -383,6 +384,7 @@ pub fn copy_reg_bytes(
     let result = copy_reg_stream(
         src,
         tmp,
+        display_dst,
         true,
         false,
         &params,
@@ -449,10 +451,13 @@ pub struct CopyRegResult {
     pub src_stat_updated: FileStat,
 }
 
+// The output may be a private sibling. Use display_dst for diagnostics
+// even after opening the output or updating its metadata.
 #[allow(clippy::too_many_arguments)]
 pub fn copy_reg_stream(
     src: &[u8],
     dst: &[u8],
+    display_dst: &[u8],
     new_dst: bool,
     extra_perm: bool,
     params: &CopyRegParams,
@@ -510,7 +515,7 @@ pub fn copy_reg_stream(
         }
         Err(errno) => {
             let _ = sys.close_fd(sfd);
-            emit_path_err(sys, program_name, b"cannot open output ", dst, Some(errno), locale);
+            emit_path_err(sys, program_name, b"cannot open output ", display_dst, Some(errno), locale);
             return Err(());
         }
     };
@@ -555,7 +560,7 @@ pub fn copy_reg_stream(
                         sys,
                         program_name,
                         b"failed to clone ",
-                        dst,
+                        display_dst,
                         b" from ",
                         src,
                         b"",
@@ -852,14 +857,14 @@ pub fn copy_reg_stream(
         if let Err(errno) = copy_res {
             let _ = sys.close_fd(dst_fd);
             let _ = sys.close_fd(sfd);
-            emit_path_err(sys, program_name, b"error writing ", dst, Some(errno), locale);
+            emit_path_err(sys, program_name, b"error writing ", display_dst, Some(errno), locale);
             return Err(());
         }
     }
 
     if let Err(errno) = sys.close_fd(dst_fd) {
         let _ = sys.close_fd(sfd);
-        emit_path_err(sys, program_name, b"failed to close ", dst, Some(errno), locale);
+        emit_path_err(sys, program_name, b"failed to close ", display_dst, Some(errno), locale);
         return Err(());
     }
     if let Err(errno) = sys.close_fd(sfd) {
@@ -1306,6 +1311,7 @@ pub fn copy_attr_and_mode(
     src: &[u8],
     src_st: &FileStat,
     dst: &[u8],
+    display_dst: &[u8],
     new_dst: bool,
     omitted_permissions: u32,
     extra_permissions: bool,
@@ -1342,7 +1348,7 @@ pub fn copy_attr_and_mode(
                 sys,
                 program_name,
                 b"preserving times for ",
-                dst,
+                display_dst,
                 Some(errno),
                 locale,
             );
@@ -1368,7 +1374,7 @@ pub fn copy_attr_and_mode(
                         sys,
                         program_name,
                         b"failed to preserve ownership for ",
-                        dst,
+                        display_dst,
                         Some(errno),
                         locale,
                     );
@@ -1387,6 +1393,7 @@ pub fn copy_attr_and_mode(
         && copy_xattrs(
             src,
             dst,
+            display_dst,
             follow,
             require_preserve_xattr,
             program_name,
@@ -1417,7 +1424,7 @@ pub fn copy_attr_and_mode(
                                 sys,
                                 program_name,
                                 b"preserving permissions for ",
-                                dst,
+                                display_dst,
                                 Some(errno),
                                 locale,
                             );
@@ -1436,7 +1443,7 @@ pub fn copy_attr_and_mode(
                 sys,
                 program_name,
                 b"preserving permissions for ",
-                dst,
+                display_dst,
                 Some(errno),
                 locale,
             );
@@ -1473,9 +1480,11 @@ pub fn copy_attr_and_mode(
     ok
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn copy_xattrs(
     src: &[u8],
     dst: &[u8],
+    display_dst: &[u8],
     follow: bool,
     required: bool,
     program_name: &[u8],
@@ -1532,7 +1541,7 @@ pub fn copy_xattrs(
                     sys,
                     program_name,
                     b"setting attributes for ",
-                    dst,
+                    display_dst,
                     Some(errno),
                     locale,
                 );

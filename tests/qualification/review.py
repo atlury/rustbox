@@ -34,7 +34,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3676),('compact',3664)]:
+    for mode,count in [('full',3700),('compact',3688)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -178,6 +178,11 @@ for name,group in sorted(rows.items()):
             required.update(('stage-rebind-accept','stage-rebind-decline'))
         else:
             required.add('stage-leading')
+        required.add('stage-open')
+        for label in ('new','existing','linked','raw'):
+            required.add('stage-write-'+label)
+            if name=='cp':
+                required.add('stage-clone-'+label)
         if not required <= cases:
             sys.exit('incomplete staging cases for '+name)
     if name in ('cp','mv','install','ginstall','mkdir','mkfifo','mknod','id','ls','dir','vdir'):

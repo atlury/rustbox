@@ -70,6 +70,14 @@ if sys.argv[2:]==['--copy-parents']:
     sys.exit(int(failed!=0))
 
 
+if sys.argv[2:]==['--stage-write']:
+    standard_cli.stage_write(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=16:
+        raise ValueError(('incomplete write review',len(seen)))
+    print('STAGE_WRITE',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--stage-clone']:
     standard_cli.stage_clone(stage,workspace,files,snapshot,record,env)
     if len(seen)!=4:
@@ -614,6 +622,9 @@ standard_cli.entries(stage, workspace, files, snapshot, record, env)
 standard_cli.parent_errors(stage, workspace, files, snapshot, record, env)
 standard_cli.copy_parent_errors(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_pairs(stage, workspace, files, snapshot, record, env)
+standard_cli.stage_open(stage, workspace, files, snapshot, record, env)
+standard_cli.stage_clone(stage, workspace, files, snapshot, record, env)
+standard_cli.stage_write(stage, workspace, files, snapshot, record, env)
 lexical.exercise(stage, workspace, files, snapshot, run, record, env)
 lexical.grammar(stage, workspace, files, snapshot, record, env)
 booleans.exercise(stage, workspace, files, snapshot, record, env)

@@ -23,8 +23,8 @@ def extract(c):
     # overwritten only on rename failure, before deciding on source removal.
     mv = c["move"]
     require(mv[363][0], "_433 = const false;")
-    require("::unlink(move _499, copy _412)" in mv[394][-1],True)
-    require("::unlink(move _460, move _430)" in mv[367][-1],True)
+    require("::unlink(move _500, copy _412)" in mv[394][-1],True)
+    require("::unlink(move _461, move _430)" in mv[367][-1],True)
     # In copy_one, _525 holds the result of finish_attrs until an error
     # clears it. Preserve its value across joins instead of assuming success.
     cp = c["copyOne"]
@@ -45,11 +45,11 @@ def extract(c):
             {543:"[.reject]",551:"[.record]"},writes=writes),
         "cleanup":project(c["stageBytes"],{5:"failed",6:"owned"},{7:"clean"},5),
         "install":project(c["install"],
-            {372:"failed",374:"strip",377:"stripErr",385:"times",388:"timeErr",
-             398:"attrErr",405:"backup",409:"backupErr",419:"renameErr",420:"saved"},
-            {379:"clean",393:"clean",400:"clean",408:"reserve",413:"clean",
-             418:"publish",423:"restore",426:"clean",432:"record"},
-            370,{459:"[]",461:"[]",462:"[]",433:"[]"}),
+            {373:"failed",375:"strip",378:"stripErr",386:"times",389:"timeErr",
+             399:"attrErr",406:"backup",410:"backupErr",420:"renameErr",421:"saved"},
+            {380:"clean",394:"clean",401:"clean",409:"reserve",414:"clean",
+             419:"publish",424:"restore",427:"clean",433:"record"},
+            371,{460:"[]",462:"[]",463:"[]",434:"[]"}),
         "move":project(mv,{353:"ready",354:0,360:"renameErr",365:"ready",
             366:"owned",369:"saved",374:0,387:"statErr",390:"same",391:0},
             {359:"publish",367:"clean",371:"restore",386:"inspect",394:"remove"},
@@ -106,8 +106,8 @@ def validate(arch,files,out):
         ("copyOne",(511,0),"false","true","copyOps false true false true false false false false false true = [.inspect,.clean,.reject]"),
         ("copyOne",531,"bb532","bb535","copyOps false true false false false true false false true true = [.publish,.clean,.reject]"),
         ("stageBytes",6,"bb10","bb7","cleanOnError true false = []"),
-        ("install",398,"bb399","bb405","installOps false false false false false true false false false false = [.clean]"),
-        ("install",419,"bb420","bb431","installOps false false false false false false true false true true = [.reserve,.publish,.restore,.clean]"),
+        ("install",399,"bb400","bb406","installOps false false false false false true false false false false = [.clean]"),
+        ("install",420,"bb421","bb432","installOps false false false false false false true false true true = [.reserve,.publish,.restore,.clean]"),
         ("move",363,"bb366","bb374","moveOps true true true false false true = [.publish,.clean]"),
         ("move",390,"bb392","bb391","moveOps true false true false false false = [.publish,.inspect]"),
         ("cp",229,"bb230","bb231","sameFile true = [.reject]"),

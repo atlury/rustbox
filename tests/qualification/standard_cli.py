@@ -373,23 +373,68 @@ def copy_parent_errors(stage,workspace,files,snapshot,record,env):
                            b"'missing/new'" in msg and b'.rb-' not in msg and msg.count(b'\n')==1,msg)
 
 
+STAGE_CASES = [('new',b'dir/new',b"'dir/new'"),('existing',b'dir/file',b"'dir/file'"),
+               ('linked',b'dst',b"'dst'"),('raw',b'dir/na\xffme',b"'dir/na'$'\\377''me'")]
+
+
+def stage_intact(dst,before,after):
+    # Creating and removing the sibling may advance directory mtime.
+    if dst.startswith(b'dir/') and 'dir' in after:
+        after['dir'] = (*after['dir'][:5],before['dir'][5],after['dir'][6])
+    return before==after
+
+
+def stage_write(stage,workspace,files,snapshot,record,env):
+    """Force a short write and EFBIG while an existing output must survive."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    import resource
+    import signal
+
+    def restrict():
+        signal.signal(signal.SIGXFSZ,signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE,(1,1))
+
+    def source_state(src):
+        st = src.stat()
+        return st.st_ino,st.st_nlink,st.st_mode,st.st_uid,st.st_gid,st.st_mtime_ns,src.read_bytes()
+
+    for name in ('cp','mv','install','ginstall'):
+        prog = 'install' if name=='ginstall' else name
+        for label,dst,quoted in STAGE_CASES:
+            with workspace(),TemporaryDirectory(dir='/dev') as other:
+                files()
+                src = Path('src')
+                if name=='mv':
+                    # Require EXDEV independently of any same-mount rename policy.
+                    src = Path(other)/'input'
+                    src.write_bytes(b'new')
+                    if src.stat().st_dev==os.stat('.').st_dev:
+                        raise ValueError('move test needs a separate filesystem')
+                original = source_state(src)
+                before = snapshot()
+                p = subprocess.run([stage/name,src,dst],env=env,input=b'',capture_output=True,
+                                   timeout=8,preexec_fn=restrict)
+                intact = (stage_intact(dst,before,snapshot()) and src.exists()
+                          and source_state(src)==original)
+                err = prog.encode()+b": error writing "+quoted+b": File too large\n"
+                record(name,'stage-write-'+label,p.returncode==1 and not p.stdout and p.stderr==err
+                       and intact,(p.returncode,p.stdout,p.stderr,intact))
+
+
 def stage_clone(stage,workspace,files,snapshot,record,env):
     """The guest initramfs lacks reflinks. Check cleanup and the public operand."""
-    cases = [('new',b'dir/new',b"'dir/new'"),('existing',b'dir/file',b"'dir/file'"),
-             ('linked',b'dst',b"'dst'"),('raw',b'dir/na\xffme',b"'dir/na'$'\\377''me'")]
-    for label,dst,quoted in cases:
+    for label,dst,quoted in STAGE_CASES:
         with workspace():
             files()
             before = snapshot()
             p = subprocess.run([stage/'cp','--reflink=always','src',dst],env=env,input=b'',
                                capture_output=True,timeout=8)
             after = snapshot()
-            # Creating and removing the sibling may advance directory mtime.
-            if dst.startswith(b'dir/') and 'dir' in after:
-                after['dir'] = (*after['dir'][:5],before['dir'][5],after['dir'][6])
+            intact = stage_intact(dst,before,after)
             err = b"cp: failed to clone "+quoted+b" from 'src': Operation not supported\n"
             record('cp','stage-clone-'+label,p.returncode==1 and not p.stdout and p.stderr==err
-                   and before==after,(p.returncode,p.stdout,p.stderr,before==after))
+                   and intact,(p.returncode,p.stdout,p.stderr,intact))
 
 
 def stage_open(stage,workspace,files,snapshot,record,env):
