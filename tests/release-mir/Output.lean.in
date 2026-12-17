@@ -389,6 +389,48 @@ theorem returnedWrite (n : Int) (args : Args) (policy : Args → String)
   simp only [returningWrite, write_all_sys, crtOutput n false args valid]
   cases (writeSpec (.os 5) b out 0).2 <;> simp [h,Except.bind]
 
+-- The ordinary link command passes false. Resolve both names with their
+-- respective rights and never request AT_SYMLINK_FOLLOW.
+open InitRelease FileEffects in
+theorem hardLink (w : World) (src dst : FileEffects.Bytes)
+    (s : bounded w src false) (d : bounded w dst true) :
+    rb_linkat_follow w src dst false =
+      pair w (resolveKey w src false) (resolveKey w dst true)
+        (fun a b => .link a.1 a.2 b.1 b.2 0) := by
+  rw [linkCorrect, entryCorrect w src false s, entryCorrect w dst true d]
+  rfl
+
+-- These commands return a port status. A stdout error attempts one
+-- diagnostic. A diagnostic error cannot turn the command into a success.
+def portOutput (n : Int) (args : Args) (policy : Args → String)
+    (b : Bytes) (format : Failure → Bytes) (out err : List Reply) : Status :=
+  let finish := fun rc => finishPort n args policy [] rc (port rc)
+  match (writeLoop 4 (.os 5) out b).2 with
+  | .done => .exit (finish 0)
+  | .failed e => completed (finish 1) (writeLoop 4 (.os 5) err (format e)).2
+  | .pending _ => .waiting
+  | .outOfRange => .invalid
+
+theorem portStreams (n : Int) (args : Args) (policy : Args → String)
+    (b : Bytes) (format : Failure → Bytes) (out err : List Reply)
+    (present : 0 < n) (valid : ∀ x ∈ args, 0 ∉ x) :
+    portOutput n args policy b format out err =
+      booleanOutput true b format out err (finishPort n args policy [] 0) := by
+  rw [booleanResult true b format out err n args policy [] present valid]
+  simp only [portOutput, portExit n args policy [] present valid, write_all_sys]
+  cases (writeSpec (.os 5) b out 0).2 <;> rfl
+
+theorem portDiagnostic (n : Int) (args : Args) (policy : Args → String)
+    (b : Bytes) (rs : List Reply) (present : 0 < n) (valid : ∀ x ∈ args, 0 ∉ x)
+    (service : serves b rs) :
+    let sent := writeLoop 4 (.os 5) rs b
+    completed (finishPort n args policy [] 1 (port 1)) sent.2 = .exit 1 ∧
+      ∃ rest, accepted sent.1 rs ++ rest = b := by
+  simp only [portExit n args policy [] present valid, write_all_sys]
+  rcases servicedWrite b rs service with ⟨ok,full⟩ | ⟨e,rest,bad,part,_⟩
+  · exact ⟨by simp [ok,completed],[],by simp [full]⟩
+  · exact ⟨by simp [bad,completed],rest,part⟩
+
 -- PID 1 enters the supervisor without issuing a CLI request. Otherwise,
 -- test the actual argv before permitting the version write.
 def versionCLI (e : CLI.Checked.Entry) (rs : List Reply) : Option (Bytes × Status) :=

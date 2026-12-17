@@ -1,0 +1,122 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+inductive Step where
+  | permute | operand | operands | advance | again | tail | long | short | choose | remember
+  | ambiguous | invalid | selected | help | version | done | flag | search | stderr | stdout
+  | error | ok | name | kernel | uid | read | lookup | line | defaultKey | render | value | label
+  | colon | text | lf | space | all | select
+  deriving DecidableEq
+
+abbrev Trace := List Step
+def arg (marker dash single posix longName : Bool) : Trace := @arg@
+def prefixStep (more exact ambiguous found : Bool) : Trace := @prefix@
+def optionStep (attached help version : Bool) : Trace := @option@
+def bundle (more candidate matchKey : Bool) : Trace := @bundle@
+def increments : List Nat := @increments@
+def parsed (failed : Bool) : Trace := @parse@
+def sent (failed : Bool) : Trace := @send@
+def emitted (failed : Bool) : Trace := @emit@
+def diagnostic : Trace := @diagnose@
+def separator : Nat := @separator@
+def prefixMatch (empty isMatch : Bool) : Bool := @prefixMatch@
+def nameSlot : Nat := @nameSlot@
+def lookup : Trace := @lookup@
+def scanner : Trace := @standard@
+
+def linkEntry (failed present help : Bool) : Trace := @link@
+def unlinkEntry (failed present help : Bool) : Trace := @unlink@
+def archEntry (failed present help : Bool) : Trace := @arch@
+def whoamiEntry (failed present help : Bool) : Trace := @whoami@
+def unameEntry (failed present help : Bool) : Trace := @uname@
+def architecture (extra failed : Bool) : Trace := @archRead@
+def machine : Nat := @machine@
+def account (extra failed found : Bool) : Trace := @whoRead@
+def flags (lower found : Bool) : Trace := @flags@
+def upper : Trace := @upper@
+def labelKey : Nat := @label@
+def kernelRead (extra anyFlag needed failed : Bool) : Trace := @unameRead@
+def field (wanted allFields missing labelled printed : Bool) : Trace := @fields@
+def finish (labelled : Bool) : Trace := @finish@
+def separators : List Nat := @separators@
+
+def reject : Trace := [.stderr,.error]
+def display : Trace := [.line,.stdout]
+def entry (failed present help : Bool) : Trace :=
+  if failed then reject else if !present then [.operands]
+  else [if help then .help else .version,.stdout]
+
+theorem standardScan : scanner = [.permute] := by decide
+
+theorem equalsByte : separator = 61 := by decide
+theorem startsWith : ∀ empty isMatch : Bool,
+    prefixMatch empty isMatch = (!empty && isMatch) := by decide
+theorem nameField : nameSlot = 0 := by decide
+theorem lookupUid : lookup = [.lookup,.name] := by decide
+
+theorem getopt : ∀ endMarker startsDash lone posix longName : Bool,
+    arg endMarker startsDash lone posix longName =
+      if endMarker then [.advance,.tail]
+      else if !startsDash || lone then (if posix then [.tail] else [.operand,.advance,.again])
+      else if longName then [.long] else [.short] := by decide
+
+-- Each matching specification makes the candidate present. An exact
+-- match terminates that scan even after two shorter prefix matches.
+theorem longSelection : ∀ exact amb found : Bool,
+    prefixStep true exact amb true = (if exact then [.choose,.selected] else [.remember,.again]) ∧
+    prefixStep false exact amb found =
+      (if amb then [.ambiguous] else if found then [.selected] else [.invalid]) := by decide
+
+theorem longFlag : ∀ attached help version : Bool,
+    optionStep attached help version =
+      if attached then [.invalid] else if help then [.help,.done]
+      else if version then [.version,.done] else [.flag,.advance,.again] := by decide
+
+theorem shortFlag : ∀ more candidate matched : Bool,
+    bundle more candidate matched =
+      if !more then [.advance,.again] else if !candidate then [.invalid]
+      else if matched then [.flag,.advance,.short] else [.search] := by decide
+
+-- All repeated index-based steps consume input or a spec entry. Slice
+-- iterators for matching long names and rendering fields are finite.
+theorem scanProgress (i n step : Nat) (h : i < n) (inc : step ∈ increments) :
+    i + step ≤ n ∧ n - (i + step) < n - i := by
+  have : step = 1 := by simpa [increments] using inc
+  omega
+
+theorem diagnose : diagnostic = [.stderr] := by decide
+theorem parse : ∀ f : Bool, parsed f = (if f then reject else [.ok]) := by decide
+theorem send : ∀ f : Bool, sent f = .stdout :: (if f then reject else [.ok]) := by decide
+theorem emit : ∀ f : Bool, emitted f = (if f then [.error] else [.ok]) := by decide
+
+theorem linkInfo : ∀ f p h : Bool, linkEntry f p h = entry f p h := by decide
+theorem unlinkInfo : ∀ f p h : Bool, unlinkEntry f p h = entry f p h := by decide
+theorem archInfo : ∀ f p h : Bool, archEntry f p h = entry f p h := by decide
+theorem whoamiInfo : ∀ f p h : Bool, whoamiEntry f p h = entry f p h := by decide
+theorem unameInfo : ∀ f p h : Bool,
+    (if f then diagnostic else []) ++ unameEntry f p h = entry f p h := by decide
+
+theorem archResult : machine = 4 ∧ ∀ extra failed : Bool, architecture extra failed =
+    if extra then reject else .kernel :: (if failed then reject else display) := by decide
+
+theorem accountResult : ∀ extra failed found : Bool, account extra failed found =
+    if extra then reject else [.uid,.read] ++
+    (if failed then reject else .lookup :: (if found then display else reject)) := by decide
+
+theorem kernelResult : ∀ extra anyFlag needed failed : Bool,
+    kernelRead extra anyFlag needed failed =
+      if extra then reject else (if anyFlag then [] else [.defaultKey]) ++
+      (if needed then .kernel :: (if failed then reject else [.render]) else [.render]) := by decide
+
+theorem fieldKeys : upper = [.all,.again] ∧ labelKey = 65 ∧ ∀ lower found : Bool,
+    flags lower found = (if lower then [.all,.again] else if found then [.select,.again] else [.again]) := by decide
+
+theorem fieldResult : ∀ wanted allFields missing labelled printed : Bool,
+    field wanted allFields missing labelled printed =
+      if !wanted || (allFields && missing) then [.again]
+      else if labelled then [.value,.label,.colon,.text,.lf,.again]
+      else if printed then [.value,.space,.text,.again] else [.value,.text,.again] := by decide
+
+theorem lineEnd : separators = [10,32,10] ∧ ∀ labelled : Bool,
+    finish labelled = (if labelled then [.stdout] else [.lf,.stdout]) := by decide

@@ -2402,6 +2402,37 @@ There is no guarantee of detecting truncation followed by regrowth
 between samples, or of delivering bytes concurrently rewritten during
 a read. A short positional read is an error.
 
+### Standard flags, entry commands and identity queries
+
+The [operation review](../qualification/operations.py) runs the
+[reader](standard_path.py) on `link`, `unlink`, `whoami`, `arch` and
+`uname`. It checks the flag tables and matches the applet graphs,
+the shared getopt implementation, the [helper graphs](StandardPath.mir.in)
+and the terminal write paths. [Lean](StandardPath.lean.in) checks 25
+claims. Each architecture must reject 20 changed decisions including
+an invalid index increment, incorrect field choice and ignored errors.
+
+The parser proof covers flag-only transitions. It assumes a valid
+argument cursor, the release enum layouts, correct slice operations,
+a finite iterator of matching options, and the candidate state after
+each match. Each repeated index step advances within its input, option
+table or short bundle. An information flag ends parsing. The first four
+applets have no other options. For `uname`, test each option event
+separately, including the transition back to the iterator, and check
+one field at a time in the output loop. The [guest tests](../qualification/standard_cli.py)
+cover the complete flag table, subsets, order and displayed messages.
+
+[Identity](Identity.lean.in) verifies the system structure layout, field
+indices and byte decoding. [Accounts](Accounts.lean.in) checks selection
+of the first matching account given parsed records. The projection follows
+the effective UID into that lookup and checks the returned name slot.
+[Output](Output.lean.in) connects the port return to the two-stream
+prefix and isolation proofs, preserves status 1 after diagnostic failure
+and proves that the ordinary hard link uses the two resolved entries
+with flag zero. The review regenerates the file operations before using
+them. See the [operating assumptions](../qualification/README.md#entry-and-identity-commands)
+for the limits of these results.
+
 ### Directory requirements during removal
 
 The [reader](removal_path.py) matches the release graphs for `rm_stat` and
@@ -2442,7 +2473,7 @@ returning operation. Using stale initial state must violate preservation.
 Preventing a failed caller from completing must produce a deadlock.
 
 The [installed sweep](../qualification/README.md#installed-command-sweep)
-replays 27 operand counts, statuses and diagnostic flags per installation
+replays 31 operand counts, statuses and diagnostic flags per installation
 against the projection. Observations alone cannot distinguish preparation
 failure from a failed request. Guest checks also compare symlink identity,
 link counts and contents, and run eight pairs of creators and eight pairs
