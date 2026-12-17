@@ -60,6 +60,14 @@ def tlc(name):
     if "Model checking completed. No error has been found." not in text or not match:
         raise RuntimeError(f"incomplete model check in {log}")
     print(name, "TLC passed", match[1], "states", flush=True)
+    if name == "ArchiveDurability":
+        config = (work / (name+".cfg")).read_text()
+        for flag in ("SyncFile","SyncDir"):
+            (work / (flag+".cfg")).write_text(config.replace(flag+" = TRUE",flag+" = FALSE"))
+            log = out / (name+"."+flag+".log")
+            trace = run(work, [*command,"-config",flag+".cfg",name], log, expected=12)
+            if "Invariant Recoverable is violated" not in trace or "source = FALSE" not in trace:
+                raise RuntimeError(f"missing lost copy without {flag} in {log}")
     if name == "ArchiveVisibility":
         config = (work / (name+".cfg")).read_text()
         # Isolate both risks. Each trace must reach actual deletion of

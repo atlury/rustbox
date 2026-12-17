@@ -80,6 +80,18 @@ test ! -e a.gz
 test ! -e a.gz.~256~
 test "$($B cat a.gz.~255~)" = 255
 echo RETIRE_OK
+# A writable, searchable, unreadable directory permits rename, but the
+# directory descriptor needed to sync it cannot be opened for reading.
+$B mkdir -m 0300 locked
+$B cp .tgz durable.gz
+if /rb/gzip -df -o locked/result durable.gz; then exit 1; fi
+$B cmp .tgz durable.gz
+$B cmp a.ref locked/result
+$B chmod 0700 locked
+/rb/gzip -df -o locked/result durable.gz
+test ! -e durable.gz
+$B cmp a.ref locked/result
+echo SYNC_OK
 $B cmp a.ref a
 if /rb/gzip -f -o a a; then exit 1; fi
 $B cmp a.ref a
@@ -136,7 +148,7 @@ exec $B sleep 100
 
 def verify(log):
     lines = log.read_text().splitlines()
-    for key in ("RETIRE_OK","OPERANDS_OK","TAR_OK","SEGMENTS_OK","INDEX_OK","WAVE_PASS"):
+    for key in ("SYNC_OK","RETIRE_OK","OPERANDS_OK","TAR_OK","SEGMENTS_OK","INDEX_OK","WAVE_PASS"):
         if lines.count(key)!=1 or "WAVE_FAIL" in lines:
             raise ValueError((log,key))
 

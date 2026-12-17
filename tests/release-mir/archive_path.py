@@ -44,7 +44,7 @@ def read(arch, out):
     for parent, child, var, ref, dst in (
         ("compress::run", JOB, 425, None, None), (JOB, BODY, 41, None, None),
         ("input", "input::{closure#0}", 21, None, None),
-        (BODY, BODY+"::{closure#1}", 17, 16, 15),
+        (BODY, BODY+"::{closure#1}", 19, 18, 17),
         ("decode_limited", "decode_limited::{closure#1}", 21, 20, 19),
         ("decode", "decode::{closure#0}", 7, 6, 5),
         ("decode_with", VISIT, 72, 71, 70), ("decode_with", READ, 114, 127, 126)):
@@ -153,14 +153,15 @@ def paths(code, arch, limited, broken, flush, dictionary):
         events.append("direct")
         return run("decode", {"decode_with(move _1, move _2, move _3, move _5)": decode_with})[0]
 
-    result, _ = run(BODY, {"_2": 3, "copy (*_72)": True,
-        "<&[u8] as PartialEq<&[u8; 7]>>::ne(copy _73, const "+BODY+"::promoted[1])": True,
-        "core::bool::<impl bool>::then_some::<rustbox_compression::Format>(move _8, move _9)": 1,
-        "core::slice::<impl [u8]>::ends_with(move _75, move _11)": False,
-        "copy (*_76)": False, "copy (*_77)": 2**64-1, "copy (*_78)": 2**64-1-int(limited),
-        "decode(move _7, move _79, move _80, move _15)": direct,
-        "decode_limited(move _7, move _81, move _82, move _23, move _25, move _28, move _10)": bounded,
-        "copy (*_85)": False, "core::result::Result::<(), alloc::string::String>::Ok(const ())": 0})
+    result, _ = run(BODY, {"_2": 3, "copy (*_83)": True,
+        "<&[u8] as PartialEq<&[u8; 7]>>::ne(copy _84, const "+BODY+"::promoted[1])": True,
+        "core::bool::<impl bool>::then_some::<rustbox_compression::Format>(move _10, move _11)": 1,
+        "core::slice::<impl [u8]>::ends_with(move _86, move _13)": False,
+        "copy (*_87)": False, "copy (*_88)": 2**64-1, "copy (*_89)": 2**64-1-int(limited),
+        "decode(move _9, move _90, move _91, move _17)": direct,
+        "decode_limited(move _9, move _92, move _93, move _25, move _27, move _30, move _12)": bounded,
+        "copy (*_96)": False, "copy (*_108)": True, "...::fsync_fd(move _79, copy _2, const false)": 0,
+         "core::result::Result::<(), alloc::string::String>::Ok(const ())": 0})
     require(events[:3], ["bounded" if limited else "direct", "read", "finish"])
     require(events[3:], [op for op in ("drain", "flush") if op in events])
 
@@ -192,7 +193,7 @@ def paths(code, arch, limited, broken, flush, dictionary):
         "<&[u8] as PartialEq<&[u8; 1]>>::eq(move _8, const output::<impl FnOnce(i32, &[u8]) -> Result>::promoted[0])": False,
         "publish::<impl FnOnce(i32, &[u8]) -> Result>(move _1, copy _2, move _3, move _4, move _5, move _6)": replacement})
     failed, trace = run(JOB, {"_11": True,
-        "...(copy _75, move _36, move _37, move _29, move _38, move _41)": published,
+        "...(copy _87, move _36, move _37, move _29, move _38, move _41)": published,
         "core::result::Result::<(), alloc::string::String>::Ok(const ())": 0}, 50)
     require(any("retire(" in s or "unlink(" in s for s in trace), False)
 
@@ -239,7 +240,7 @@ def validate(arch, out):
     # independently to prevent one counterexample masking the others.
     terms = []
     for key, block, old, new in ((READ, 39, "1: bb41", "1: bb40"), (COPY, 8, "1: bb11", "1: bb15"),
-                                 ("decode_limited", 11, "1: bb13", "1: bb12"), (JOB, 52, "1: bb54", "1: bb74")):
+                                 ("decode_limited", 11, "1: bb13", "1: bb12"), (JOB, 52, "1: bb54", "1: bb86")):
         ops = code[key][block]
         term = ops[-1]
         require(term.count(old), 1)

@@ -713,6 +713,11 @@ impl<'a> Files<'a> {
         let f = self.writable_meta(p)?;
         raw(unsafe { libc::fremovexattr(f.0, c(n)?.as_ptr()) }).map(drop)
     }
+    pub fn sync_parent(&self, p: &[u8]) -> Result<(), i32> {
+        let (base, rel) = self.slot(p, true)?;
+        let dir = at2(base.0, parts(&rel).0, libc::O_RDONLY | libc::O_DIRECTORY)?;
+        self.fsync_fd(dir.0, false)
+    }
 }
 fn take(fd: Fd) -> i32 {
     let raw = fd.0;

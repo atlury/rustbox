@@ -92,7 +92,6 @@ def extract(c):
     prefix, = re.findall(r'const b"(.*?)"',r[120][0])
     width, = re.findall(r'start: (\d+)_usize',r[414][-1])
     require(len(prefix),int(width))
-    job = compression_job.extract(c)
     require(r[562][:2],["_183 = copy _13;","_18 = BitOr(copy _18, move _183);"])
     require(r[563][:2],["_7 = const true;","_11 = const true;"])
     return dict(aliases="["+",".join(aliases)+"]",options="["+",".join(options)+"]",
@@ -109,13 +108,12 @@ def extract(c):
         renameIn=branch(608,{608:"stdin"},609,611),renameOut=branch(613,{613:"stdout"},614,615),
         implicit=branch(618,{618:"empty"},619,621),
         workers=branch(643,{643:"legacy",644:"parallel"},649,645),
-        **{k:job[k] for k in ("auto","pop","accept")})
+        **compression_job.operands(r))
 
 
 def validate(arch,files,out):
-    keys = compression_job.NAMES
+    keys = {"compressRun"}
     c,hits = group(files,arch,"ArchiveTools",len(keys),__name__,keys.__contains__)
-    hits = {k:v for k,v in hits.items() if v[1]=="compressRun"}
     text = files[0].read_text()
     compression_job.promoted(text,c["compressRun"])
     constants = {int(i):graph(b) for i,b in re.findall(

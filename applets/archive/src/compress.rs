@@ -349,26 +349,31 @@ pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
                         let expect = (cmd != b"zstdcat").then_some(fmt);
                         let display = cmd.ends_with(b"cat");
                         if !display && !list && ratio == u64::MAX && item == u64::MAX {
-                            return codec::decode(expect, &opts, read, &mut |src| copy(src, &mut write, None));
+                            codec::decode(expect, &opts, read, &mut |src| copy(src, &mut write, None))
+                        } else {
+                            let (packed, total) = decode_limited(expect, &opts, read, &mut write,
+                                (item, ratio), fd == 1 && !test, display)?;
+                            if list {
+                                let name = if path == b"-" { b"stdout" } else { path.strip_suffix(suffix).unwrap_or(path) };
+                                write_fd(1, format!("compressed uncompressed uncompressed_name\n{packed} {total} ").as_bytes())?;
+                                write_fd(1, name)?;
+                                write_fd(1, b"\n")?;
+                            }
+                            Ok(())
                         }
-                        let (packed, total) = decode_limited(expect, &opts, read, &mut write,
-                            (item, ratio), fd == 1 && !test, display)?;
-                        if list {
-                            let name = if path == b"-" { b"stdout" } else { path.strip_suffix(suffix).unwrap_or(path) };
-                            write_fd(1, format!("compressed uncompressed uncompressed_name\n{packed} {total} ").as_bytes())?;
-                            write_fd(1, name)?;
-                            write_fd(1, b"\n")?;
-                        }
-                        Ok(())
                     } else if count > 1 {
                         parallel(fmt, &opts, count, read, &mut write)
                     } else {
                         codec::encode(fmt, &opts, &mut write, &mut |sink| copy(read, sink, None))
-                    }
+                    }?;
+                    if remove { fs.fsync_fd(fd, false).map_err(err)?; }
+                    Ok(())
                 },
             )?;
             if remove {
-                if ident(&fs.stat(path, false).map_err(err)?) != ident(st) {
+                fs.sync_parent(&dst).map_err(err)?;
+                let now = fs.stat(path, false).map_err(err)?;
+                if ident(&now) != ident(st) || now.st_ctime != st.st_ctime || now.st_ctime_nsec != st.st_ctime_nsec {
                     return Err("input changed".into());
                 }
                 retire(&fs, path, st)?;
@@ -431,7 +436,9 @@ fn retire(fs: &Files, path: &[u8], st: &FileStat) -> Result {
             Ok(()) => {}
         }
         let failure = match fs.stat(&held, false) {
-            Ok(s) if ident(&s) == ident(st) && s.st_nlink == 1 => match fs.unlink(&held) {
+            // Rename changes ctime. Size and mtime still describe the captured data.
+            Ok(s) if ident(&s) == ident(st) && s.st_nlink == 1 && s.st_size == st.st_size
+                && s.st_mtime == st.st_mtime && s.st_mtime_nsec == st.st_mtime_nsec => match fs.unlink(&held) {
                 Ok(()) => return Ok(()),
                 Err(e) => err(e),
             },

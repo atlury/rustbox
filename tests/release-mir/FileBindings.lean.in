@@ -339,3 +339,7 @@ theorem installSignal (enabled : Bool) : (if enabled then 1 else 0) = 1 ↔ enab
 theorem ignoreSignal (sig : Nat) (old : List Nat) : sig ∈ sig::old := by simp
 
 theorem poll (n i : Nat) (h : n ≤ 8 ∧ i < n) : i < 8 := by omega
+
+theorem syncParent (lookup opened synced : Bool) :
+    (if lookup then if opened then synced else false else false) = true ↔
+      lookup ∧ opened ∧ synced := by simp

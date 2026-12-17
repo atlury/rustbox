@@ -989,6 +989,8 @@ fn filter(
                     }
                     if !matches!(job, Job::Install | Job::Compress) {
                         allow_nrs.extend([libc::SYS_linkat as u32, libc::SYS_symlinkat as u32]);
+                    } else {
+                        emit_fd_min(&mut code, libc::SYS_fsync, 3);
                     }
                     if job != Job::Link {
                         allow_nrs.extend([

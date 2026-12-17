@@ -25,8 +25,8 @@ type Io<T> = std::result::Result<T, i32>;
 mod libc { pub const EEXIST: i32 = 17; }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FileStat { st_dev: u64, st_ino: u64, st_nlink: u64 }
-const SOURCE: FileStat = FileStat { st_dev: 1, st_ino: 2, st_nlink: 1 };
+struct FileStat { st_dev: u64, st_ino: u64, st_nlink: u64, st_size: i64, st_mtime: i64, st_mtime_nsec: i64 }
+const SOURCE: FileStat = FileStat { st_dev: 1, st_ino: 2, st_nlink: 1, st_size: 4, st_mtime: 9, st_mtime_nsec: 7 };
 const LINKED: FileStat = FileStat { st_nlink: 2, ..SOURCE };
 const OTHER: FileStat = FileStat { st_ino: 3, ..SOURCE };
 const NEW: FileStat = FileStat { st_ino: 4, ..SOURCE };
@@ -64,12 +64,12 @@ impl Files {
             if s.names.contains_key(to) { return Err(libc::EEXIST); }
             if self.fault == Claim { return Err(13); }
             // The original binding can change immediately before the atomic claim.
-            if self.capture != Some(SOURCE) {
+            if self.capture.map(|st| ident(&st)) != Some(ident(&SOURCE)) || self.capture == Some(LINKED) {
                 let mut moved = s.names.remove(PATH).unwrap();
                 if self.capture == Some(LINKED) { moved.st_nlink += 1; }
                 s.names.insert(b"elsewhere".to_vec(), moved);
-                if let Some(st) = self.capture { s.names.insert(PATH.to_vec(), st); }
             }
+            if let Some(st) = self.capture { s.names.insert(PATH.to_vec(), st); }
         } else {
             assert_eq!(from, slot(s.attempts));
             assert_eq!(to, PATH);
@@ -107,7 +107,7 @@ fn check(used: usize, capture: Option<FileStat>, fault: Fault, rebind: char, ste
         names.insert(slot(n), FileStat { st_ino: n as u64 + 100, ..OTHER });
     }
     let mut expected = names.clone();
-    if capture != Some(SOURCE) {
+    if capture.map(|st| ident(&st)) != Some(ident(&SOURCE)) || capture == Some(LINKED) {
         expected.insert(b"elsewhere".to_vec(), if capture == Some(LINKED) { LINKED } else { SOURCE });
     }
     names.insert(PATH.to_vec(), SOURCE);
@@ -141,6 +141,9 @@ fn main() {
             (Some(SOURCE), Clean, "CSU", ""),
             (Some(OTHER), Clean, "CSR", "input changed"),
             (Some(FileStat { st_dev: 7, ..SOURCE }), Clean, "CSR", "input changed"),
+            (Some(FileStat { st_size: 5, ..SOURCE }), Clean, "CSR", "input changed"),
+            (Some(FileStat { st_mtime: 10, ..SOURCE }), Clean, "CSR", "input changed"),
+            (Some(FileStat { st_mtime_nsec: 8, ..SOURCE }), Clean, "CSR", "input changed"),
             (Some(LINKED), Clean, "CSR", "input changed"),
             (Some(SOURCE), Stat, "CSR", "Linux errno 5"),
             (Some(SOURCE), Unlink, "CSUR", "Linux errno 1"),
@@ -184,15 +187,29 @@ fn main() {
     let mut inner = Inner::new(&mut sys,Job::Install).unwrap();
     let outputs = ["src","kept","new","other"].map(|s| s.as_bytes().to_vec());
     inner.prepare(&[b"src"], &outputs, b"", false, None).unwrap();
-    let fs = Files(inner, mode!="restore");
+    inner.sync_parent(b"src").unwrap();
+    assert!(inner.sync_parent(b"unlisted").is_err());
+    let fs = Files(inner, matches!(mode.as_str(), "delete" | "conflict"));
     let reference = fs.0.stat(b"src",true).unwrap();
-    if mode!="delete" {
+    if matches!(mode.as_str(), "edit" | "overwrite") {
+        let fd = fs.0.open_truncate_target(b"src",false).unwrap();
+        fs.0.write_fd(fd,if mode=="edit" { b"changed" } else { b"new\n" }).unwrap();
+        fs.0.fsync_fd(fd,false).unwrap();
+        fs.0.close_fd(fd).unwrap();
+        if mode == "overwrite" {
+            let time = (reference.st_mtime, reference.st_mtime_nsec ^ 1);
+            fs.0.utimensat_path(None,Some(b"src"),Some([time;2]),true).unwrap();
+            let updated = fs.0.stat(b"src",false).unwrap();
+            assert_eq!(updated.st_size,reference.st_size);
+            assert_eq!((updated.st_mtime,updated.st_mtime_nsec),time);
+        }
+    } else if mode!="delete" {
         fs.0.rename_noreplace(b"src",b"kept",true).unwrap();
         fs.0.rename_noreplace(b"other",b"src",true).unwrap();
     }
     let outcome = retire(&fs,b"src",&reference);
     match mode.as_str() {
-        "restore" => assert_eq!(outcome.unwrap_err(),"input changed"),
+        "restore" | "edit" | "overwrite" => assert_eq!(outcome.unwrap_err(),"input changed"),
         "delete" => outcome.unwrap(),
         _ => assert!(outcome.unwrap_err().starts_with("src.~1~: input changed, restore failed")),
     }
@@ -215,21 +232,25 @@ def linux(build, packages, logs):
         env = os.environ.copy()
         if "RUSTBOX_LLVM_LIB" in env:
             env["DYLD_LIBRARY_PATH"] = env["RUSTBOX_LLVM_LIB"]
-        subprocess.run([*args, "-", "-o", root / "live"], input=harness(LIVE),
-                       text=True, check=True, env=env)
+        for name, backend in (("mock", MOCK), ("live", LIVE)):
+            subprocess.run([*args, "-", "-o", root / name], input=harness(backend),
+                           text=True, check=True, env=env)
         (root / "init").write_text('''#!/bin/sh
 set -eu
 B=/bin/busybox
 trap 'echo WAVE_FAIL; exec /bin/busybox sleep 100' EXIT
 $B mount -t proc proc /proc
 $B mount -t devtmpfs dev /dev
-for m in restore delete conflict; do
+/mock
+for m in restore delete conflict edit overwrite; do
  $B mkdir /$m
  cd /$m
  for name in src new other;do echo "$name" >"$name";done
  /live "$m"
  case "$m" in
   restore) test "$($B cat src)" = other;test "$($B cat kept)" = src;test ! -e src.~1~;;
+  overwrite) test "$($B cat src)" = new;test ! -e src.~1~;;
+  edit) test "$($B cat src)" = changed;test ! -e src.~1~;;
   delete) test "$($B cat src)" = new;test ! -e src.~1~;;
   conflict) test "$($B cat src)" = new;test "$($B cat kept)" = src;test "$($B cat src.~1~)" = other;;
  esac
@@ -245,7 +266,8 @@ exec $B sleep 100
             log = logs / f"{arch}-retire.log"
             boot(Path(tmp), arch, Path(), packages / ("virt-" + arch), log, prepare, lan=False)
             serial = log.read_text()
-            for marker in ("RETIRE restore", "RETIRE delete", "RETIRE conflict", "WAVE_PASS"):
+            for marker in ("130 deterministic schedules passed", "RETIRE restore", "RETIRE delete",
+                           "RETIRE conflict", "RETIRE edit", "RETIRE overwrite", "WAVE_PASS"):
                 if serial.count(marker) != 1 or "WAVE_FAIL" in serial:
                     raise ValueError((log, marker))
 

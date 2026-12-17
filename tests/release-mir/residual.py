@@ -150,9 +150,9 @@ def validate(arch, files, out):
                     stats[kind] += 1
                     print(path.name,line,pc,kind,count,index[i],",".join(callers[pc]),sep="\t",file=log)
                 count += 1
-    payloads = {'aarch64':6586, 'x86_64':6584}[arch]
-    require((count,stats),(1808,Counter(payload=payloads,constant=200,none=606)))
-    require((total, values),{"aarch64":(7406,5310),"x86_64":(7404,5309)}[arch])
+    payloads = {'aarch64':6591, 'x86_64':6589}[arch]
+    require((count,stats),(1809,Counter(payload=payloads,constant=200,none=606)))
+    require((total, values),{"aarch64":(7411,5312),"x86_64":(7409,5311)}[arch])
     command = ["lean","--run",str(here/"Residual.lean")]
     result = subprocess.run([*command,str(data)],
                             text=True,capture_output=True,timeout=120)

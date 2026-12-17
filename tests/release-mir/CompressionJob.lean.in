@@ -3,7 +3,7 @@ namespace Checked
 inductive Op where
   | tar | again | strip | reject | append | collect | stat | fail | next | read | setDict
   | fstat | ok | output | claim | moveAside | inspect | unlinkHeld | restore | report | done | direct | limited | parallel | encode
-  | visit | flush | exceptLegacy | copy
+  | lookup | openDir | syncDir | syncFile | visit | flush | exceptLegacy | copy
   deriving DecidableEq
 abbrev Trace := List Op
 
@@ -20,14 +20,22 @@ def dictionary (regular sized alias io : Bool) : Trace := @dictionary@
 def terminal (pipe test decode force tty : Bool) : Bool := @terminal@
 def canRemove (remove single bad regular : Bool) : Bool := @guard@
 def target (pipe regular same : Bool) : Trace := @target@
-def publish (failed remove bad changed retireErr : Bool) : Trace := @publish@
+def jobTrace (failed remove dirErr bad changed ctime nanos retireErr : Bool) : Trace := @publish@
+def publish (f r b c e : Bool) := jobTrace f r false b c false false e
+def finish (failed remove syncErr : Bool) : Trace := @finish@
+def directory (lookupErr openErr : Bool) : Trace := @directory@
+def dataOnly : Bool := @dataOnly@
+def dirDataOnly : Bool := @dirDataOnly@
 inductive NameRef where | source | sibling deriving DecidableEq
 def retirePaths : List NameRef := @paths@
 def follow : Bool := @follow@
 def slots : Nat := @slots@
 def claimExclusive : Bool := @claimFlag@
 def restoreExclusive : Bool := @restoreFlag@
-def attempt (more failed occupied bad same single unlinkErr restoreErr : Bool) : Trace := @attempt@
+def inspectHeld (more failed occupied bad same single size mtime nanos unlinkErr restoreErr : Bool) : Trace := @attempt@
+abbrev attempt (m f o b s l : Bool) := inspectHeld m f o b s l true true true
+def safeHeld (size sec ns : Bool) :=
+  (inspectHeld true false false false true true size sec ns false false).contains .unlinkHeld
 def recover := attempt true false false
 def route (decode display listing ratioMax itemMax parallel : Bool) : Op := @sink@
 def bodyFailed (error : Bool) : Bool := @body@
@@ -64,9 +72,18 @@ theorem links : ∀ rm one bad reg, canRemove rm one bad reg =
     (!rm || (one && !bad && reg)) := by decide +kernel
 theorem identical : ∀ p r s, target p r s =
     [if p then .fstat else .stat, if r && s then .fail else .ok] := by decide +kernel
+theorem outputSync : dataOnly = false ∧ dirDataOnly = false ∧
+    ∀ f r e, finish f r e = if f then [.fail] else if !r then [.done]
+      else [.syncFile, if e then .fail else .done] := by decide +kernel
+theorem parentSync : ∀ l o, directory l o =
+    if l then [.lookup,.fail] else [.lookup,.openDir,if o then .fail else .syncDir] := by decide +kernel
+theorem claimGate : ∀ f r d b c sec ns e, .claim ∈ jobTrace f r d b c sec ns e ↔
+    (!f && r && !d && !b && !c && !sec && !ns) = true := by decide +kernel
+theorem heldGate : ∀ s t n, safeHeld s t n = (s && t && n) := by decide +kernel
+
 theorem launch : ∀ f r b c u, publish f r b c u =
     if f then [.output,.fail] else if !r then [.output,.done] else
-    if b || c then [.output,.stat,.fail] else [.output,.stat,.claim,if u then .fail else .done] := by decide +kernel
+    if b || c then [.output,.syncDir,.stat,.fail] else [.output,.syncDir,.stat,.claim,if u then .fail else .done] := by decide +kernel
 theorem removal : ∀ f r b c u, .claim ∈ publish f r b c u ↔
     (!f && r && !b && !c) = true := by decide +kernel
 theorem sink : ∀ d cat ls ratio item p, route d cat ls ratio item p =
@@ -127,9 +144,9 @@ theorem bounded (busy : Nat → Bool) (i n : Nat) :
   | succ n ih =>
     rw [search]
     cases h : busy i
-    · simp [attempt]
+    · simp [inspectHeld,attempt]
       exact ⟨0,by omega,h⟩
-    · simp [attempt,ih]
+    · simp [inspectHeld,attempt,ih]
       constructor
       · intro rest j hj
         cases j with
@@ -163,7 +180,7 @@ theorem retained (expected captured : Nat) (current : Option Nat)
       (after.1 = some captured ∨ after.2 = some captured) ∧ .fail ∈ ops) ∧
     (.report ∈ ops → after = (current,some captured)) := by
   by_cases eq : expected = captured <;> cases current <;> cases bad <;> cases single <;> cases unlinkErr <;> cases restoreErr <;>
-    simp_all [recover,attempt,applyEffects]
+    simp_all [recover,attempt,inspectHeld,applyEffects]
 
 theorem committedBeforeRemoval (bad io rm stale changed err : Bool) (later : Fin 5)
     (failed occupied statErr same single unlinkErr restoreErr : Bool) :
@@ -177,3 +194,33 @@ theorem committedBeforeRemoval (bad io rm stale changed err : Bool) (later : Fin
       .unlinkHeld ∈ attempt true f o s e n u r ↔ f = false ∧ s = false ∧ e ∧ n := by decide +kernel
   simp only [List.contains_iff_mem,preserve]
   split <;> simp [check] <;> grind
+
+-- Compose a complete named decode with both barriers and a successful
+-- claim. Later indexes close, metadata and rename faults, or success.
+theorem durableBeforeUnlink (bad io fileErr rm lookupErr openErr dirErr statErr idErr ct ns
+    capturedErr same single size mtime nanos u r : Bool) (later : Fin 5) :
+    let sink := finish (bodyFailed ((limited bad io).contains .fail)) rm fileErr
+    let flags := effects[if sink.contains .fail then 0 else later.val+1]?.getD (false,false,false)
+    let parentErr := (directory lookupErr openErr).contains .fail || dirErr
+    let job := jobTrace (!flags.2.1) rm parentErr statErr idErr ct ns false
+    let ops := if job.contains .claim then
+      inspectHeld true false false capturedErr same single size mtime nanos u r else []
+    .unlinkHeld ∈ ops ↔
+      bad = false ∧ io = false ∧ fileErr = false ∧ later.val = 4 ∧ rm ∧
+      lookupErr = false ∧ openErr = false ∧ dirErr = false ∧ statErr = false ∧
+      idErr = false ∧ ct = false ∧ ns = false ∧ capturedErr = false ∧
+      same ∧ single ∧ size ∧ mtime ∧ nanos := by
+  have stage : ∀ b i e m (k : Fin 5),
+      let done := finish (bodyFailed ((limited b i).contains .fail)) m e
+      (effects[if done.contains .fail then 0 else k.val+1]?.getD (false,false,false)).2.1 = true ↔
+        b = false ∧ i = false ∧ (m = false ∨ e = false) ∧ k.val = 4 := by decide +kernel
+  have dir : ∀ l o e : Bool, ((directory l o).contains .fail || e) = false ↔
+      l = false ∧ o = false ∧ e = false := by decide +kernel
+  have held : ∀ b s l z t n x y, .unlinkHeld ∈ inspectHeld true false false b s l z t n x y ↔
+      b = false ∧ s ∧ l ∧ z ∧ t ∧ n := by
+    intro b s
+    cases b <;> cases s <;> decide +kernel
+  dsimp only
+  simp only [List.contains_iff_mem,claimGate]
+  simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.not_not, dir]
+  split <;> simp [held] <;> grind

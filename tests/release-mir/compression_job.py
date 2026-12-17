@@ -34,19 +34,14 @@ def promoted(text,run):
 
 def extract(c):
     r,l = c["compressRun"],c["launch"]
-    require(r[589][0],"_14 = BitOr(copy _14, move _193);")
-    def auto(fmt):
-        return project(r,{575:fmt,577:"test",579:"decode",581:"many"},{},575,
-                       {617:"false",578:"true",584:"false",586:"allLz4"})
-    require((auto(7),auto(0)),(auto(6),"false"))
     h = c["retire"]
     first,last = re.findall(r"const (\d+)_i32",h[0][-1])
-    require(h[53],["goto -> bb3;"])
+    require(h[59],["goto -> bb3;"])
     # Resolve each filesystem operand back to the source parameter or
     # the vector borrowed before the call, including both rename directions.
     origins = {"_2": ".source"}
     paths = []
-    for start,call in ((14,15),(18,21),(29,33),(40,41)):
+    for start,call in ((14,15),(18,21),(32,39),(46,47)):
         ref, = re.findall(r"^(_\d+) = &_11;",h[start][-2])
         dst, = re.findall(rf"^(_\d+) = .*::deref\(move {ref}\)",h[start][-1])
         origins[dst] = ".sibling"
@@ -55,21 +50,30 @@ def extract(c):
     def replaceFlag(pc):
         flag, = re.findall(r"rename_noreplace\(.*const (true|false)\)",h[pc][-1])
         return flag
+    sink,parent = c["sink"],c["syncParent"]
+    require("sync_parent(copy _87, move _47)" in l[57][-1],True)
+    require("::slot(copy _1, move _2, const true)" in parent[0][-1],True)
+    require("parts(move _13)" in parent[7][-1] and "at2(move _11, move _20" in parent[8][-1],True)
+    require("fsync_fd(move _79, copy _2," in sink[65][-1],True)
+    require("fsync_fd(move _18, move _19," in parent[14][-1],True)
+    def dataOnly(op):
+        flag, = re.findall(r"fsync_fd\(.*const (true|false)\)",op[-1])
+        return flag
     max64 = 2**64-1
     return dict(
         suffix=project(c["destination"],{0:"decode",6:"more",10:"matched",12:"empty",14:"slash",
                        18:"same",31:"already"},{},0,{19:".tar",23:".again",24:".strip",32:".reject",34:".append"}),
-        auto=auto(6),
+        **operands(r),
         paths="["+",".join(paths)+"]",follow=follow,
-        slots=f"{last} + 1 - {first}",claimFlag=replaceFlag(15),restoreFlag=replaceFlag(41),
+        slots=f"{last} + 1 - {first}",claimFlag=replaceFlag(15),restoreFlag=replaceFlag(47),
+        dataOnly=dataOnly(sink[65]),dirDataOnly=dataOnly(parent[14]),
+        directory=project(parent,{2:"lookupErr",10:"openErr"},{0:"lookup",4:"openDir",5:"fail",12:"fail",14:"syncDir"}),
+        finish=project(sink,{60:"failed",61:"remove",68:"syncErr"},
+                       {62:"fail",65:"syncFile",70:"fail",72:"done"},59),
         attempt=project(h,{4:"more",16:"failed",17:("occupied",17,0),22:"bad",27:"same",
-                        28:("single",1,2),34:"unlinkErr",42:"restoreErr"},
-                        {7:"fail",15:"moveAside",19:"fail",21:"inspect",33:"unlinkHeld",
-                         36:"done",41:"restore",49:"report",50:"fail",51:"fail"},0,{52:"[.again]"}),
-        pop=project(r,{590:("two",2,0),592:"noOut",593:"multi",594:"stdout",597:"sentinel"},
-                    {},590,{599:"true",604:"false"}),
-        accept=project(r,{623:"explicit",624:"stdout",626:"named",630:("single",1,0)},
-                       {},623,{632:"false",636:"true"}),
+                        28:("single",1,2),29:"size",30:"mtime",31:"nanos",40:"unlinkErr",48:"restoreErr"},
+                        {7:"fail",15:"moveAside",19:"fail",21:"inspect",39:"unlinkHeld",
+                         42:"done",47:"restore",55:"report",56:"fail",57:"fail"},0,{58:"[.again]"}),
         collision=project(r,{762:"many",763:"stdout",769:"statErr",775:"more",778:"named",782:"alias"},
                           {767:"collect",780:"stat"},762,{791:"[.next]",788:"[.again]",783:"[.reject]",771:"[.fail]"}),
         dictionary=project(c["job"],{0:("regular",32768,0),3:"sized",10:"alias",17:"io"},
@@ -79,11 +83,11 @@ def extract(c):
                       {},11,{23:"false",20:"false",26:"true"}),
         target=project(l,{27:"pipe",34:("regular",32768,0),36:"same"},{29:"fstat",32:"stat"},
                        26,{37:"[.fail]",41:"[.ok]"}),
-        publish=project(l,{52:"failed",53:"remove",59:"bad",65:"changed",70:"retireErr"},
-                        {50:"output",54:"fail",56:"stat",61:"fail",66:"fail",68:"claim",72:"fail",74:"done"},50),
+        publish=project(l,{52:"failed",53:"remove",60:"dirErr",66:"bad",72:"changed",74:"ctime",76:"nanos",82:"retireErr"},
+                        {50:"output",54:"fail",57:"syncDir",61:"stat",62:"fail",68:"fail",78:"fail",80:"claim",84:"fail",86:"done"},50),
         sink=project(c["sink"],{0:"decode",4:"display",5:"listing",6:("ratioMax",max64,0),
-                     7:("itemMax",max64,0),52:"parallel"},{},
-                     0,{8:".direct",12:".limited",53:".parallel",55:".encode"}),
+                     7:("itemMax",max64,0),53:"parallel"},{},
+                     0,{8:".direct",12:".limited",54:".parallel",56:".encode"}),
         body=project(c["sink"],{17:"error",19:0},{},15,{20:"true",51:"false"}),
         limited=project(c["decodeLimited"],{4:"bad",11:"io"},{2:"visit",7:"fail",9:"flush",13:"fail",15:"done"}),
         chunk=project(c["decodeChunk"],{0:"display"},{1:"exceptLegacy",4:"copy"}))
@@ -91,6 +95,9 @@ def extract(c):
 
 def validate(arch,files,out):
     c,hits = group(files,arch,"ArchiveTools",len(NAMES),__name__,NAMES.__contains__)
+    sysfiles = list(files[0].parent.glob("rustbox_sys-*.mir"))
+    parent,_ = group(sysfiles,arch,"FileBindings",1,__name__,{"syncParent"}.__contains__)
+    c.update(parent)
     constants = promoted(files[0].read_text(),c["compressRun"])
     constants["effects"], = re.findall(r"^def staged : List Flags := (.*)$",
                                        (out/(arch+"-compose.lean")).read_text(),re.M)
@@ -108,25 +115,51 @@ def validate(arch,files,out):
         ("launch",12,"bb13","bb14","canRemove true false false true = false"),
         ("launch",36,"bb37","bb39","target true true true = [.fstat,.fail]"),
         ("launch",52,"bb54","bb53","publish true true false false false = [.output,.fail]"),
-        ("launch",65,"bb66","bb68","publish false true false true false = [.output,.stat,.fail]"),
-        ("launch",70,"bb72","bb71","publish false true false false true = [.output,.stat,.claim,.fail]"),
+        ("launch",72,"bb73","bb74","publish false true false true false = [.output,.syncDir,.stat,.fail]"),
+        ("launch",82,"bb84","bb83","publish false true false false true = [.output,.syncDir,.stat,.claim,.fail]"),
+        ("launch",60,"bb62","bb61","jobTrace false true true false false false false false = [.output,.syncDir,.fail]"),
+        ("launch",74,"bb75","bb76","jobTrace false true false false false true false false = [.output,.syncDir,.stat,.fail]"),
+        ("launch",76,"bb77","bb80","jobTrace false true false false false false true false = [.output,.syncDir,.stat,.fail]"),
+        ("sink",60,"bb62","bb61","finish true true false = [.fail]"),
+        ("sink",61,"bb64","bb72","finish false true false = [.syncFile,.done]"),
+        ("sink",65,"const false","const true","dataOnly = false"),
+        ("sink",68,"bb70","bb69","finish false true true = [.syncFile,.fail]"),
+        ("syncParent",2,"bb5","bb4","directory true false = [.lookup,.fail]"),
+        ("syncParent",10,"bb12","bb11","directory false true = [.lookup,.openDir,.fail]"),
+        ("syncParent",14,"const false","const true","dirDataOnly = false"),
         ("retire",0,"256_i32","255_i32","slots = 256"),
         ("retire",15,"const true","const false","claimExclusive = true"),
         ("retire",15,"move _25","copy _2","retirePaths[1]? = some .sibling"),
         ("retire",21,"const false","const true","follow = false"),
         ("retire",21,"move _32","copy _2","retirePaths[2]? = some .sibling"),
-        ("retire",33,"move _43","copy _2","retirePaths[3]? = some .sibling"),
-        ("retire",41,"move _49, move _2","move _2, move _49","retirePaths[5]? = some .source"),
-        ("retire",17,"17: bb52","16: bb52","attempt true true true false true true false false = [.moveAside,.again]"),
+        ("retire",39,"move _52","copy _2","retirePaths[3]? = some .sibling"),
+        ("retire",47,"move _58, move _2","move _2, move _58","retirePaths[5]? = some .source"),
+        ("retire",17,"17: bb58","16: bb58","attempt true true true false true true false false = [.moveAside,.again]"),
         ("retire",22,"bb23","bb24","recover true true true false false = [.moveAside,.inspect,.restore,.fail]"),
-        ("retire",27,"bb31","bb28","recover false false true false false = [.moveAside,.inspect,.restore,.fail]"),
-        ("retire",28,"bb30","bb29","recover false true false false false = [.moveAside,.inspect,.restore,.fail]"),
-        ("retire",34,"bb35","bb36","recover false true true true false = [.moveAside,.inspect,.unlinkHeld,.restore,.fail]"),
-        ("retire",41,"const true","const false","restoreExclusive = true"),
-        ("retire",42,"bb43","bb51","recover false false true false true = [.moveAside,.inspect,.restore,.report,.fail]"),
+        ("retire",27,"bb37","bb28","recover false false true false false = [.moveAside,.inspect,.restore,.fail]"),
+        ("retire",28,"bb36","bb29","recover false true false false false = [.moveAside,.inspect,.restore,.fail]"),
+        ("retire",29,"bb35","bb30","safeHeld false true true = false"),
+        ("retire",30,"bb34","bb31","safeHeld true false true = false"),
+        ("retire",31,"bb33","bb32","safeHeld true true false = false"),
+        ("retire",40,"bb41","bb42","recover false true true true false = [.moveAside,.inspect,.unlinkHeld,.restore,.fail]"),
+        ("retire",47,"const true","const false","restoreExclusive = true"),
+        ("retire",48,"bb49","bb57","recover false false true false true = [.moveAside,.inspect,.restore,.report,.fail]"),
         ("sink",7,"bb10","bb8","route true false false true false false = .limited"),
         ("sink",17,"bb20","bb19","bodyFailed true = true"),
         ("decodeLimited",4,"bb7","bb6","limited true false = [.visit,.fail]"),
         ("decodeLimited",11,"bb13","bb12","limited false true = [.visit,.flush,.fail]"),
         ("decodeChunk",0,"bb2","bb1","chunk false = [.copy]")))
     return hits
+
+
+def operands(r):
+    require(r[589][0],"_14 = BitOr(copy _14, move _193);")
+    def auto(fmt):
+        return project(r,{575:fmt,577:"test",579:"decode",581:"many"},{},575,
+                       {617:"false",578:"true",584:"false",586:"allLz4"})
+    require((auto(7),auto(0)),(auto(6),"false"))
+    return dict(auto=auto(6),
+        pop=project(r,{590:("two",2,0),592:"noOut",593:"multi",594:"stdout",597:"sentinel"},
+                    {},590,{599:"true",604:"false"}),
+        accept=project(r,{623:"explicit",624:"stdout",626:"named",630:("single",1,0)},
+                       {},623,{632:"false",636:"true"}))
