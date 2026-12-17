@@ -134,8 +134,8 @@ if sys.argv[2:]==['--move-exchange']:
     sys.exit(int(failed!=0))
 
 
-if sys.argv[2:]==['--move-rebind']:
-    standard_cli.move_rebind(stage,workspace,files,snapshot,record,env)
+if sys.argv[2:] in (['--move-rebind'],['--move-mixed-rebind']):
+    standard_cli.move_rebind(stage,workspace,files,snapshot,record,env,mixed=sys.argv[2]=='--move-mixed-rebind')
     if len(seen)!=6:
         raise ValueError(('incomplete parent replacement review',len(seen)))
     print('MOVE_REBIND',len(seen),failed)

@@ -712,19 +712,26 @@ def stage_pairs(stage,workspace,files,snapshot,record,env,*,cross_parent=False):
                        (intact,task.returncode,out,err,sorted(after)))
 
 
-def move_rebind(stage,workspace,files,snapshot,record,env):
+def move_rebind(stage,workspace,files,snapshot,record,env,*,mixed=False):
     """Replace a parent at the overwrite prompt, keeping links to both entries."""
     import boundary
     from pathlib import Path
+    from tempfile import TemporaryDirectory
     for which,parents in [('source',['empty']),('destination',['dir']),('both',['empty','dir'])]:
         for accept in (True,False):
             with workspace(),boundary.deadline(('mv',which,accept)) as stack:
                 files()
-                os.rename('src','empty/src')
-                os.link('empty/src','source-link')
+                leaf = 'file' if mixed else 'src'
+                src = 'empty/'+leaf
+                os.rename('src',src)
+                os.link(src,'source-link')
                 os.link('dir/file','destination-link')
+                operands = [src,'dir/file']
+                if mixed:
+                    remote = stage_source('mv',stack.enter_context(TemporaryDirectory(dir='/dev')))
+                    operands = [src,remote,'dir']
                 task = stack.enter_context(subprocess.Popen(
-                    [stage/'mv','-i','empty/src','dir/file'],env=env,
+                    [stage/'mv','-i',*operands],env=env,
                     stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
                 stack.callback(task.kill)
                 prompt = b"mv: overwrite 'dir/file'? "
@@ -733,24 +740,30 @@ def move_rebind(stage,workspace,files,snapshot,record,env):
                 for parent in parents:
                     os.rename(parent,'saved-'+parent)
                     os.mkdir(parent)
-                    Path(parent,'src' if parent=='empty' else 'file').write_bytes(b'peer')
+                    Path(parent,leaf if parent=='empty' else 'file').write_bytes(b'peer')
+                    if mixed and parent=='dir':
+                        Path(parent,'input').write_bytes(b'peer copy')
                 old = 'saved-empty' if 'empty' in parents else 'empty'
                 new = 'saved-dir' if 'dir' in parents else 'dir'
                 expected = snapshot()
                 out,err = task.communicate(b'y\n' if accept else b'n\n')
                 after = snapshot()
+                copied = True
+                if mixed:
+                    target = new+'/input'
+                    copied = (not remote.exists() and target in after and after.pop(target)[-1]==b'new')
                 if accept:
-                    expected[new+'/file'] = expected.pop(old+'/src')
+                    expected[new+'/file'] = expected.pop(old+'/'+leaf)
                     link = expected['destination-link']
                     expected['destination-link'] = (link[0],link[1]-1,*link[2:])
-                    for parent in (old,new):
-                        if parent in after:
-                            st = expected[parent]
-                            expected[parent] = (*st[:5],after[parent][5],st[6])
+                for parent in (old,new):
+                    if parent in after and (accept or (mixed and parent==new)):
+                        st = expected[parent]
+                        expected[parent] = (*st[:5],after[parent][5],st[6])
                 changed = sorted(k for k in expected.keys()|after.keys() if expected.get(k)!=after.get(k))
-                record('mv','rebind-'+which+('-accept' if accept else '-decline'),
-                       task.returncode==int(not accept) and not out and not err and not changed,
-                       (task.returncode,out,err,changed))
+                label = ('mixed-rebind-' if mixed else 'rebind-')+which+('-accept' if accept else '-decline')
+                record('mv',label,copied and task.returncode==int(not accept) and not out and not err
+                       and not changed,(task.returncode,out,err,changed,copied))
 
 
 def move_exchange(stage,workspace,files,snapshot,record,env):

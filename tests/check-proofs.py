@@ -61,7 +61,7 @@ def tlc(name):
         raise RuntimeError(f"incomplete model check in {log}")
     print(name, "TLC passed", match[1], "states", flush=True)
     flags = {"BackupRace":"NoReplace", "DeniedPeer":"NoRollback", "DirectoryOperand":"Recheck",
-             "EntryRace":"Atomic", "MoveExchange":"Atomic", "FollowAppend":"Pinned",
+             "EntryRace":"Atomic", "MoveExchange":"Atomic", "MoveBatch":"RenameLocal", "FollowAppend":"Pinned",
              "StagedReplace":"Staged", "StageFailure":"CleanupSibling"}
     if name in flags:
         flag = flags[name]
@@ -71,13 +71,14 @@ def tlc(name):
                     out / (name+".Replace.log"), expected=12)
         if "Invariant Preserved is violated" not in trace:
             raise RuntimeError("missing invariant failure in "+name)
-    if name == "MoveExchange":
-        for tag,flag in [("Undo","NoRollback"),("Redirect","Pinned")]:
+    if name in ("MoveExchange","MoveBatch"):
+        extra = ("Undo","NoRollback") if name=="MoveExchange" else ("Lost","KeepFailed")
+        for tag,flag in [extra,("Redirect","Pinned")]:
             (work / (tag+".cfg")).write_text(cfg.replace(flag+" = TRUE",flag+" = FALSE"))
             trace = run(work, [*command,"-config",tag+".cfg",name],
-                        out / f"MoveExchange.{tag}.log", expected=12)
+                        out / f"{name}.{tag}.log", expected=12)
             if "Invariant Preserved is violated" not in trace:
-                raise RuntimeError("missing exchange invariant failure "+flag)
+                raise RuntimeError("missing "+name+" invariant failure "+flag)
     if name == "StageFailure":
         (work / "Private.cfg").write_text(cfg.replace("ReportOperand = TRUE","ReportOperand = FALSE"))
         trace = run(work, [*command,"-config","Private.cfg",name],
@@ -94,6 +95,7 @@ def tlc(name):
                               ("WouldBlock","ReturnOnWouldBlock")],
              "DirectoryOperand":[("Stuck","FinishError")],
              "StageFailure":[("Stuck","ReturnOnClose")],
+             "MoveBatch":[("Stuck","ReturnOnError")],
              "MoveExchange":[("Stuck","FinishClosed")],
              "DeniedPeer":[("Stuck","DropBeforeWrite")]}
     if name in waits:
