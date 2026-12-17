@@ -1,0 +1,135 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | fixed | automatic | fail | read | last | check | advance | again | truncate | push | dispatch
+  | map | next | write | done | encode | sequential | pop | init | stack | destroy | transfer
+  | create | reclaim | error | handle | localIfOk | join | local | result | apply
+  deriving DecidableEq
+
+abbrev Trace := List Op
+def choice (parsed zero pos fits : Bool) : Op := @choice@
+def count (n : Nat) := choice true (n == 0) (decide (1 ≤ n)) (decide (n ≤ @limit@))
+def width := @width@
+def readStep (room bad eof : Bool) : Trace := @source@
+def queue (empty first last : Bool) : Trace := @queue@
+def dispatch (bad : Bool) : Trace := @dispatch@
+def output (present bad io last : Bool) : Trace := @output@
+def frame (bad : Bool) : Trace := @encoder@
+def boot (large small init stack : Bool) : Trace := @startup@
+def start (n : Nat) := boot (decide (n > @maximum@)) (decide (n ≤ @single@))
+def spawn (present ok : Bool) : Trace := @spawn@
+def collect (present ok null cancelled localDone : Bool) : Trace := @join@
+def child : Trace := @run@
+def parent : Trace := @local@
+
+theorem threads (n cpus : Nat) (available : 0 < cpus) :
+    count n = (if n = 0 then .automatic else if n ≤ 8 then .fixed else .fail) ∧
+    1 ≤ min cpus @auto@ ∧ min cpus 4 ≤ 8 ∧ choice false false false false = .fail := by
+  simp [count,choice]
+  grind
+
+theorem parallel : (∀ room bad eof, readStep room bad eof =
+    if !room then [.check] else if bad then [.read,.fail] else
+    if eof then [.read,.last,.check] else [.read,.advance,.again]) ∧
+    (∀ empty first last, queue empty first last =
+      if empty && !first then [.dispatch] else [.truncate,.push,if last then .dispatch else .again]) ∧
+    (∀ bad, dispatch bad = [.map,if bad then .fail else .next]) ∧
+    (∀ present bad io last, output present bad io last =
+      if !present then [if last then .done else .again] else
+      if bad then [.fail] else [.write,if io then .fail else .next]) := by decide +kernel
+
+theorem readProgress (pos got : Nat) (fits : pos + got ≤ width) (posGot : got > 0) :
+    width = 2^20 ∧ pos + got < 2^64 ∧ width - (pos + got) < width - pos := by
+  unfold width at *
+  omega
+
+theorem encodeFrame : ∀ bad, frame bad = [.encode,if bad then .fail else .done] := by decide
+
+theorem map (n : Nat) (init stack : Bool) :
+    start n init stack = if 8 < n then [.fail] else if n ≤ 1 then [.sequential,.done] else
+    [.pop,.init] ++ (if !init then [.fail] else if !stack then [.stack,.destroy,.fail] else [.stack,.next]) := by
+  cases init <;> cases stack <;> simp [start,boot] <;> grind
+
+theorem run : child = [.reclaim,.apply,.transfer] := by decide
+theorem mapArg : parent = [.apply] := by decide
+
+theorem create : ∀ present ok, spawn present ok =
+    (if !present then [] else if ok then [.transfer,.create,.handle,.next]
+     else [.transfer,.create,.reclaim,.error]) ++
+    (if present && ok then [] else [.destroy,.localIfOk,.join]) := by decide +kernel
+
+theorem joined : ∀ p ok null cancel localDone, collect p ok null cancel localDone =
+    if !p then (if localDone then [.local,.result] else [.result])
+    else if !ok || null || cancel then [.join,.error,.next]
+    else [.join,.reclaim,.push,.next] := by decide +kernel
+
+-- Each handle has its own completion reply, independent of finish order.
+-- The final local result is appended only after the handle iterator ends.
+structure Reply where
+  ok : Bool
+  null : Bool
+  cancel : Bool
+  index : Nat
+
+def allowed (r : Reply) := r.ok && !r.null && !r.cancel
+
+def gather (localId : Nat) (made : Bool) : List Reply → Bool → List Nat × Bool
+  | [], error =>
+    (if collect false false false false made == [.local,.result] then [localId] else [], error)
+  | r :: rs, error =>
+    let path := collect true r.ok r.null r.cancel made
+    let tail := gather localId made rs (error || path.contains .error)
+    (if path.contains .push then r.index :: tail.1 else tail.1, tail.2)
+
+theorem order (localId : Nat) (made error : Bool) (rs : List Reply) :
+    gather localId made rs error =
+      ((rs.filter allowed).map Reply.index ++ (if made then [localId] else []),
+       error || !(rs.all allowed)) := by
+  induction rs generalizing error with
+  | nil => cases made <;> simp [gather,joined]
+  | cons r rs ih =>
+    cases r with
+    | mk ok null cancel i =>
+      cases ok <;> cases null <;> cases cancel <;> simp [gather,joined,ih,allowed]
+
+theorem failedBatch (localId : Nat) (made : Bool) (rs : List Reply)
+    (failed : made = false ∨ ∃ r ∈ rs, allowed r = false) :
+    dispatch (gather localId made rs (!made)).2 = [.map,.fail] := by
+  rw [order]
+  rcases failed with h|⟨r,mem,h⟩
+  · simp [dispatch,h]
+  · have someBad : rs.all allowed = false := by simp; exact ⟨r,mem,h⟩
+    simp [dispatch,someBad]
+
+theorem success (localId : Nat) (rs : List Reply) (ok : ∀ r ∈ rs, allowed r = true) :
+    gather localId true rs false = (rs.map Reply.index ++ [localId], false) := by
+  rw [order, List.filter_eq_self.mpr ok, List.all_eq_true.mpr ok]
+  rfl
+
+-- Stop at the first failed worker result or rejected write. The trace
+-- counts acknowledged whole frames, excluding any partial external write.
+structure Result where
+  index : Nat
+  failed : Bool
+  rejected : Bool
+
+def good (r : Result) := !(r.failed || r.rejected)
+
+def publish : List Result → List Nat × Bool
+  | [] => ([],output false false false true == [.done])
+  | r :: rs =>
+    let bad := frame r.failed == [.encode,.fail]
+    if output true bad r.rejected false == [.write,.next] then
+      let rest := publish rs
+      (r.index :: rest.1,rest.2)
+    else ([],false)
+
+theorem writePrefix (rs : List Result) :
+    publish rs = ((rs.takeWhile good).map Result.index,rs.all good) := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    cases r with
+    | mk i failed rejected =>
+      cases failed <;> cases rejected <;> simp [publish,frame,output,ih,good]

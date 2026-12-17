@@ -1,0 +1,296 @@
+import Std
+
+namespace Checked
+inductive Event where
+  | fresh | reset | feed | consume | drain | error | finish | encode | decode | ok
+  | send | ack | drop | stall | again | done | status | emit | trailing | incomplete
+  deriving DecidableEq, BEq
+inductive Status where
+  | need | full | last
+  deriving DecidableEq, BEq
+
+def encode (reuse failed : Bool) : List Event := @encode@
+def decode (empty reuse failed : Bool) : List Event := @decode@
+def dispatch (done ended needs empty : Bool) : List Event := @dispatch@
+def flush (bad wrote last : Bool) : List Event := @finish@
+def chunk (bad wrote full used : Bool) : List Event := @chunk@
+def pump (s : Status) (finish bad wrote sinkErr used empty : Bool) : List Event :=
+  match s with
+  | .need => @need@
+  | .full => @full@
+  | .last => @last@
+
+theorem poolEncode : ∀ reuse fail, encode reuse fail =
+    [if reuse then .reset else .fresh, .feed, if fail then .error else .finish] := by decide +kernel
+theorem poolDecode : ∀ empty reuse fail, decode empty reuse fail =
+    if empty then [.error] else [if reuse then .reset else .fresh, .consume,
+      if fail then .error else .drain] := by decide +kernel
+
+theorem poolPump (s : Status) : ∀ f bad w err u e, pump s f bad w err u e =
+    (if f then Event.finish else .encode) ::
+    (if bad then [.error] else if w && err then [.send,.error] else
+    (if w then [.send,.ack] else []) ++ [.drop] ++
+    (if (s == .need && !f && e) || (s == .last && f) then [.ok]
+     else if s == .full && (w || u) then [.again] else [.stall,.error])) := by
+  cases s <;> decide +kernel
+
+theorem poolRead :
+    (∀ d e n z, dispatch d e n z = if d then [.ok] else if e then
+      (if z then [.done,.ok] else [.trailing,.error]) else if n && z then [.finish] else [.decode]) ∧
+    (∀ b w l, flush b w l = .finish :: (if b then [.error] else
+      .status :: (if w then [.emit] else if l then [.done,.ok] else [.incomplete,.error]))) ∧
+    (∀ b w f u, chunk b w f u = .decode :: (if b then [.error] else
+      [.drop,.status] ++ (if w then [.emit] else if f && !u then [.stall,.error] else [.again]))) :=
+  by decide +kernel
+
+-- One encoder call per supplied slice (or final empty slice). For reading,
+-- include subsequent reads by the consumer/drain until EOF or first error.
+inductive Mode where
+  | pump (finish : Bool)
+  | read (previous : Status)
+
+def Mode.next : Mode → Status → Mode
+  | .pump f, _ => .pump f
+  | .read _, s => .read s
+
+def Mode.ready (m : Mode) (empty : Bool) : Bool :=
+  match m with
+  | .pump _ => false
+  | .read prev => dispatch false (prev == .last) (prev == .need) empty == [.decode]
+
+def events (m : Mode) (s : Status) (bad wrote err used before after : Bool) : List Event :=
+  match m with
+  | .pump f => pump s f bad wrote err used after
+  | .read prev =>
+    match dispatch false (prev == .last) (prev == .need) before with
+    | [.finish] => flush bad wrote (s == .last)
+    | [.decode] => chunk bad wrote (s == .full) used
+    | p => p
+
+def more (p : List Event) := p.contains .again || p.contains .emit
+def sent (p : List Event) := p.contains .ack || p.contains .emit
+
+def records (m : Mode) (p : List Event) : Bool :=
+  match m with
+  | .pump _ => true
+  | .read _ => p.contains .status
+
+-- Decoder InputEmpty consumes the slice. A pending StreamEnd makes no
+-- codec call and uses a zero-progress reply. Errors may use zero progress.
+def legal (m : Mode) (s : Status) (w u b a : Bool) : Bool :=
+  match m with
+  | .pump f => !f || a
+  | .read .last => !u && !w && (b == a)
+  | .read _ => (!b || (!u && a)) && (s != .need || a)
+
+-- On a non-error edge, the only silent retry moves the decoder to
+-- finishing or end-of-stream. A decoder already at end makes no call.
+def shape (m : Mode) (s : Status) (bad w err u b a : Bool) : Bool :=
+  let p := events m s bad w err u b a
+  !legal m s w u b a || (if p.contains .error then !more p && !p.contains .ok else
+    ((!u || p.contains .drop) && (!w || sent p) &&
+      (if more p then records m p && (u || w || (m.ready b && !(m.next s).ready a))
+       else p.contains .ok && a)))
+
+theorem edges (m : Mode) (s : Status) : ∀ b w e u i j, shape m s b w e u i j = true := by
+  cases m with
+  | pump f => cases f <;> cases s <;> decide +kernel
+  | read t => cases t <;> cases s <;> decide +kernel
+
+abbrev Bytes := List UInt8
+structure State where
+  m : Mode
+  input : Bytes
+  credit : Nat
+  index : Nat
+
+structure Reply where
+  s : Status
+  used : Nat
+  bytes : Bytes
+  room : Nat
+  bad : Bool
+  sinkErr : Bool
+
+def State.next (q : State) (r : Reply) : State :=
+  ⟨q.m.next r.s, q.input.drop r.used, q.credit - r.bytes.length, q.index + 1⟩
+def State.rank (q : State) := 2 * (q.input.length + q.credit) + (q.m.ready q.input.isEmpty).toNat
+
+-- bytes is the initialized output prefix. Slice lengths fit Rust's isize;
+-- the encoder uses a 16384-byte buffer. credit bounds total codec output,
+-- not input, so progress does not require every step to consume input.
+def State.valid (q : State) : Prop :=
+  q.input.length < 2^63 ∧ (q.m = .pump true → q.input = [])
+
+theorem validNext (q : State) (r : Reply) (v : q.valid) : (q.next r).valid := by
+  obtain ⟨size,fin⟩ := v
+  refine ⟨?_,?_⟩
+  · simp only [State.next,List.length_drop]
+    omega
+  · cases h : q.m <;> simp [State.next,h,Mode.next] at fin ⊢
+    intro f
+    simp [fin f]
+
+def Contract (q : State) (r : Reply) : Prop :=
+  r.used ≤ q.input.length ∧ r.bytes.length ≤ r.room ∧
+  (match q.m with | .pump _ => r.room = @size@ | .read _ => r.room < 2^63) ∧
+  r.bytes.length ≤ q.credit ∧
+  legal q.m r.s (!r.bytes.isEmpty) (r.used != 0) q.input.isEmpty (q.next r).input.isEmpty = true
+
+-- Release MIR tests written + consumed > 0 with usize arithmetic.
+theorem progressWord (q : State) (r : Reply) (v : q.valid) (h : Contract q r) :
+    r.bytes.length + r.used < 2^64 ∧
+    (0 < (r.bytes.length + r.used) % 2^64 ↔ r.used ≠ 0 ∨ r.bytes ≠ []) := by
+  have := v.1
+  obtain ⟨hu,hw,hr,_⟩ := h
+  have hb : r.room < 2^63 := by split at hr <;> omega
+  have limit : r.bytes.length + r.used < 2^64 := by omega
+  rw [Nat.mod_eq_of_lt limit, ← List.length_pos_iff]
+  omega
+
+def path (q : State) (r : Reply) :=
+  events q.m r.s r.bad (!r.bytes.isEmpty) r.sinkErr (r.used != 0)
+    q.input.isEmpty (q.next r).input.isEmpty
+def left (q : State) (r : Reply) :=
+  if (path q r).contains .drop then q.input.drop r.used else q.input
+def update (q : State) (r : Reply) : State :=
+  { q.next r with input := left q r, m := if (path q r).contains .status then q.m.next r.s else q.m }
+def deliver (q : State) (r : Reply) := if sent (path q r) then r.bytes else []
+
+theorem advance (q : State) (r : Reply) (h : Contract q r) :
+    if (path q r).contains .error then more (path q r) = false
+    else left q r = (q.next r).input ∧ deliver q r = r.bytes ∧
+      (if more (path q r) then update q r = q.next r ∧ (q.next r).rank < q.rank
+       else (path q r).contains .ok = true ∧ (q.next r).input = []) := by
+  obtain ⟨hu,_,_,hw,h⟩ := h
+  have e := edges q.m r.s r.bad (!r.bytes.isEmpty) r.sinkErr (r.used != 0)
+    q.input.isEmpty (q.next r).input.isEmpty
+  unfold shape at e
+  simp only [h, Bool.not_true, Bool.false_or, ← path.eq_def, Bool.not_not] at e
+  split
+  · rename_i he
+    simp [he] at e
+    exact e.1
+  · rename_i he
+    simp [he] at e
+    obtain ⟨⟨hd,hwrites⟩,hg⟩ := e
+    have hl : left q r = (q.next r).input := by
+      rcases hd with hu|hd
+      · simp [left,State.next,hu]
+      · simp [left,State.next,hd]
+    refine ⟨hl,?_,?_⟩
+    · rcases hwrites with hw|hw
+      · simp [deliver,hw]
+      · simp [deliver,hw]
+    · split
+      · rename_i hg'
+        simp [hg'] at hg
+        constructor
+        · have hs := hg.1
+          unfold update
+          rw [hl]
+          cases hm : q.m <;> simp [hm, records, Mode.next, State.next] at hs ⊢
+          simp [hs]
+        have ha := Bool.toNat_le (q.m.ready q.input.isEmpty)
+        have hb := Bool.toNat_le ((q.next r).m.ready (q.next r).input.isEmpty)
+        have hl : (q.next r).input.length = q.input.length - r.used := List.length_drop
+        unfold State.rank
+        have hc : (q.next r).credit = q.credit - r.bytes.length := rfl
+        rcases hg.2 with (hn|hn)|⟨h1,h2⟩
+        · omega
+        · have := List.length_pos_iff.mpr hn
+          omega
+        · change (q.next r).m.ready (q.next r).input.isEmpty = false at h2
+          rw [h1,h2]
+          simp only [Bool.toNat_true,Bool.toNat_false]
+          omega
+      · rename_i hg'
+        simp [hg'] at hg
+        exact hg
+
+inductive Exit where
+  | ok | failed (atIndex : Nat) | timeout
+
+-- For decoding, deliver means bytes returned by read, including the reads
+-- consumed by the final drain. For encoding it counts acknowledged bytes.
+def run (codec : State → Reply) : Nat → State → Bytes × Exit
+  | 0, _ => ([], .timeout)
+  | n+1, q =>
+    let r := codec q
+    let out := deliver q r
+    if more (path q r) then
+      let rest := run codec n (update q r)
+      (out ++ rest.1, rest.2)
+    else if (path q r).contains .error then (out, .failed q.index) else (out, .ok)
+
+-- Independent decision table. The three bits are retry, failure and
+-- whether an otherwise failed operation had already committed output.
+def policy (m : Mode) (s : Status) (bad w err u b a : Bool) : Bool × Bool × Bool :=
+  match m with
+  | .pump f =>
+    if bad || (w && err) then (false,true,false) else
+    let again := s == .full && (w || u)
+    let success := if f then s == .last else s == .need && a
+    (again, !(success || again), w && !(success || again))
+  | .read prev =>
+    let eof := prev == .last
+    let flushing := prev == .need && b
+    let stall := if flushing then s != .last else s == .full && !u
+    let failed := if eof then !b else bad || (!w && stall)
+    (!failed && !eof && (!flushing || w),failed,false)
+
+theorem classify (m : Mode) (s : Status) : ∀ bad w err u b a,
+    let p := events m s bad w err u b a
+    policy m s bad w err u b a = (more p, p.contains .error, sent p && p.contains .error) := by
+  cases m with
+  | pump f => cases f <;> cases s <;> decide +kernel
+  | read t => cases t <;> cases s <;> decide +kernel
+
+def spec (q : State) (r : Reply) :=
+  policy q.m r.s r.bad (!r.bytes.isEmpty) r.sinkErr (r.used != 0)
+    q.input.isEmpty (q.next r).input.isEmpty
+
+-- Reference trace. Only a rejected terminal call can fail, and a sink
+-- acknowledged before a stall keeps those bytes. Success must exhaust
+-- the original slice, with each codec prefix delivered once and in order.
+inductive Correct (codec : State → Reply) : State → Bytes × Exit → Prop
+  | endOk {q : State} (ok : spec q (codec q) = (false,false,false))
+      (all : (codec q).used = q.input.length) : Correct codec q ((codec q).bytes, .ok)
+  | rejected {q : State} {ack : Bool} (err : spec q (codec q) = (false,true,ack)) :
+      Correct codec q (if ack then (codec q).bytes else [], .failed q.index)
+  | advance {q : State} {out why} (clean : spec q (codec q) = (true,false,false))
+      (rest : Correct codec (q.next (codec q)) (out,why)) :
+      Correct codec q ((codec q).bytes ++ out,why)
+
+theorem complete (codec : State → Reply) (contract : ∀ q : State, q.valid → Contract q (codec q))
+    (fuel : Nat) (q : State) (v : q.valid) (enough : q.rank < fuel) : Correct codec q (run codec fuel q) := by
+  induction fuel generalizing q with
+  | zero => omega
+  | succ n ih =>
+    have h := advance q (codec q) (contract q v)
+    have c : spec q (codec q) = (more (path q (codec q)), (path q (codec q)).contains .error,
+        sent (path q (codec q)) && (path q (codec q)).contains .error) :=
+      classify _ _ _ _ _ _ _ _
+    rw [run]
+    dsimp only
+    split at h
+    · rename_i err
+      simp only [h, Bool.false_eq_true, ↓reduceIte, err]
+      simp [h,err] at c
+      exact .rejected c
+    · rename_i clean
+      obtain ⟨hl,ho,step⟩ := h
+      rw [ho]
+      split at step
+      · rename_i go
+        simp only [go, step.1, ↓reduceIte]
+        simp [go,clean] at c
+        exact .advance c (ih _ (validNext _ _ v) (by omega))
+      · rename_i stop
+        simp only [stop,clean]
+        simp [stop,clean] at c
+        apply Correct.endOk c
+        have h := congrArg List.length step.2
+        simp [State.next] at h
+        have := (contract q v).1
+        omega

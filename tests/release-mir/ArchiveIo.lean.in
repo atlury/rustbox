@@ -1,0 +1,97 @@
+import Std
+@drivers@
+
+namespace Checked
+inductive Action where
+  | done | read | fail | absent | advance | again | fill | test | convert | write | debit
+  deriving DecidableEq
+
+def load (empty bad eof first large : Bool) : List Action := @fill@
+def adapt (bad : Bool) : List Action := @exact@
+def send (empty bad eof unlimited large sinkErr : Bool) : List Action := @copy@
+def room := @size@
+
+-- Positive chunks precede a source error or EOF. The sink discards bytes.
+def drain : List Nat → Bool → Bool
+  | [], err => send false err true true false false == [.read,.done]
+  | n :: rest, err =>
+    send false false (n == 0) true (decide (room < n)) false == [.read,.write,.again] &&
+    drain rest err
+
+theorem fill : ∀ empty bad eof first large, load empty bad eof first large =
+    if empty then [.done] else .read ::
+    if bad then [.fail] else if eof then [if first then .absent else .fail]
+    else if large then [.fail] else [.advance,.again] := by decide +kernel
+
+theorem copy : ∀ empty bad eof unlimited large sinkErr, send empty bad eof unlimited large sinkErr =
+    if empty then [.done] else .read :: if bad then [.fail] else
+    if eof then [if unlimited then .done else .fail] else if large then [.fail] else
+    .write :: if sinkErr then [.fail] else if unlimited then [.again] else [.debit,.again] :=
+  by decide +kernel
+
+-- A terminal short read in fill is absent only before any bytes. Neither
+-- absence nor a partial header may become success through then_some / ok_or_else.
+def accepts (r : List Action) :=
+  adapt (r.getLast? == some .fail) == [.fill,.test,.convert] && r.getLast? == some .done
+
+def complete : Nat → Bool → List Nat → Bool
+  | n, first, [] => accepts (load (n == 0) false true first false)
+  | n, first, k :: ks =>
+    let step := load (n == 0) false (k == 0) first (decide (k > n))
+    if step == [.read,.advance,.again] then complete (n-k) false ks else accepts step
+
+theorem exactRead (n : Nat) (first : Bool) (parts : List Nat)
+    (valid : ∀ k ∈ parts, 0 < k) (fits : parts.sum ≤ n) :
+    complete n first parts = true ↔ parts.sum = n := by
+  induction parts generalizing first n with
+  | nil =>
+    by_cases e : n = 0 <;> cases first <;> simp [complete,fill,accepts,adapt,e] <;> omega
+  | cons k rest ih =>
+    simp at valid fits
+    have hn : n ≠ 0 := by omega
+    have hk : k ≠ 0 := by omega
+    have bound : ¬ k > n := by omega
+    simp [complete,fill,hn,hk,bound,ih (n-k) false valid.2 (by omega)]
+    omega
+
+theorem skipShort (n : Nat) (positive : 0 < n) (xs : List Nat)
+    (valid : ∀ k ∈ xs, 0 < k) (short : xs.sum < Stream.window n) :
+    Stream.skip true (!(complete (Stream.window n) true xs)) = [.size,.read,.fail] ∧
+    0 < Stream.window n := by
+  have fail : complete (Stream.window n) true xs ≠ true := by
+    rw [Ne,exactRead _ true xs valid (Nat.le_of_lt short)]
+    exact Nat.ne_of_lt short
+  rw [Bool.eq_false_iff.mpr fail]
+  exact ⟨by decide, Nat.lt_min.mpr ⟨positive,by decide⟩⟩
+
+theorem tailResult (ns : List Nat) (err : Bool) :
+    drain ns err = true ↔ err = false ∧ ∀ n ∈ ns, 0 < n ∧ n ≤ 16384 := by
+  induction ns with
+  | nil => cases err <;> decide
+  | cons n ns ih =>
+    by_cases zero : n = 0 <;> by_cases big : 16384 < n <;>
+      simp [drain,copy,zero,big,room,ih] <;> grind
+
+inductive Driver where
+  | generic (f : Stream.Format) (dict : Bool) | legacy | pool (reuse : Bool)
+
+def drains : Driver → Bool → Bool
+  | .generic f d, bad => (Stream.dec f true d bad).getLast? == some Stream.Event.drain
+  | .legacy, bad => (Legacy.driver true false (!bad)).getLast? == some Legacy.Event.drain
+  | .pool reuse, bad => (Deflate.decode false reuse bad).getLast? == some Deflate.Event.drain
+
+def applicable : Driver → Bool
+  | .generic .plain _ | .generic .legacy _ => false
+  | _ => true
+
+theorem tailCall (d : Driver) : ∀ bad, drains d bad = (applicable d && !bad) := by
+  cases d with
+  | generic f dict => cases f <;> cases dict <;> decide +kernel
+  | legacy => decide
+  | pool reuse => cases reuse <;> decide
+
+theorem visitorAndTail (d : Driver) (h : applicable d = true) (visitorError err : Bool)
+    (ns : List Nat) (valid : ∀ n ∈ ns, 0 < n ∧ n ≤ 16384) :
+    (drains d visitorError && drain ns err) = true ↔ visitorError = false ∧ err = false := by
+  simp [tailCall,h,tailResult]
+  exact fun _ _ => valid

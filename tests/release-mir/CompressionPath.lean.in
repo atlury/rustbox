@@ -1,0 +1,212 @@
+import Std
+namespace Checked
+
+abbrev Bytes := List UInt8
+
+inductive Op where
+  | done | takeWidth | direct | dropWidth | advance | count | takeCount | append | dropCount
+  | pending | buffer | clear | again | error | init | feed | flush
+
+def events (empty vacant large filled bad : Bool) : List Op := @step@
+def finalEvents (feedErr empty : Bool) : List Op := @finish@
+
+inductive Turn where
+  | endInput
+  | more (held rest : Bytes) (output : Option Bytes)
+  | reject (attempt : Bytes)
+  | malformed
+  deriving DecidableEq
+
+-- Interpret the actual ordered event path, including the two distinct
+-- updates of data and the clear that follows a successful buffered write.
+-- Use the standard slice and Vec contracts, assuming successful allocation.
+-- The invariant below bounds the subtraction and slice ranges.
+def turn (n : Nat) (p d : Bytes) (bad : Bool) : Turn :=
+  let k := min d.length (n - p.length)
+  let q := p ++ d.take k
+  match events d.isEmpty p.isEmpty (decide (n ≤ d.length)) (decide (q.length = n)) bad with
+  | [.done] => .endInput
+  | [.takeWidth,.direct,.error] => .reject (d.take n)
+  | [.takeWidth,.direct,.dropWidth,.advance,.again] => .more [] (d.drop n) (some (d.take n))
+  | [.count,.takeCount,.append,.dropCount,.advance,.pending,.buffer,.error] => .reject q
+  | [.count,.takeCount,.append,.dropCount,.advance,.pending,.buffer,.clear,.again] => .more [] (d.drop k) (some q)
+  | [.count,.takeCount,.append,.dropCount,.advance,.again] => .more q (d.drop k) none
+  | _ => .malformed
+
+inductive Stop where
+  | ok | source | sink (attempt : Bytes) | stuck
+  deriving DecidableEq
+
+structure Result where
+  writes : List Bytes
+  reason : Stop
+  deriving DecidableEq
+
+def finish (p : Bytes) (feedErr bad : Bool) : Result :=
+  match finalEvents feedErr p.isEmpty with
+  | [.init,.feed,.error] => ⟨[],.source⟩
+  | [.init,.feed,.done] => ⟨[],.ok⟩
+  | [.init,.feed,.flush] => if bad then ⟨[],.sink p⟩ else ⟨[p],.ok⟩
+  | _ => ⟨[],.stuck⟩
+
+def record (b : Bytes) (r : Result) := Result.mk (b :: r.writes) r.reason
+
+-- Inputs are finite callbacks. Feed propagates the first sink rejection,
+-- otherwise src is its final error flag. bad i describes sink call i.
+def run (n : Nat) (bad : Nat → Bool) (src : Bool) : Nat → Nat → Bytes → List Bytes → Result
+  | _, i, p, [] => finish p src (bad i)
+  | 0, _, _, _::_ => ⟨[],.stuck⟩
+  | f+1, i, p, d::ds =>
+    match turn n p d (bad i) with
+    | .endInput => run n bad src f i p ds
+    | .more h r none => run n bad src f i h (r::ds)
+    | .more h r (some b) => record b (run n bad src f (i+1) h (r::ds))
+    | .reject b => ⟨[],.sink b⟩
+    | .malformed => ⟨[],.stuck⟩
+
+-- Independent partition spec on the flat byte string. Only a successful
+-- feed may offer a short final write. Failure ends the trace immediately.
+inductive Correct (n : Nat) (bad : Nat → Bool) (src : Bool) : Nat → Bytes → Result → Prop where
+  | empty {i} (s : src = false) : Correct n bad src i [] ⟨[],.ok⟩
+  | short {i} {b : Bytes} (size : 0 < b.length ∧ b.length < n)
+      (s : src = false) (h : bad i = false) : Correct n bad src i b ⟨[b],.ok⟩
+  | feedFail {i} {b : Bytes} (small : b.length < n) (s : src = true) :
+      Correct n bad src i b ⟨[],.source⟩
+  | denied {i} {b tail : Bytes}
+      (size : b.length = n ∨ (0 < b.length ∧ b.length < n ∧ tail = [] ∧ src = false))
+      (h : bad i = true) : Correct n bad src i (b ++ tail) ⟨[],.sink b⟩
+  | accepted {i} {b tail : Bytes} {r} (full : b.length = n) (h : bad i = false)
+      (next : Correct n bad src (i+1) tail r) : Correct n bad src i (b ++ tail) (record b r)
+
+theorem chunkFeed (n : Nat) (p d : Bytes) (bad : Bool) (hd : d ≠ []) :
+    let k := min d.length (n - p.length)
+    let q := p ++ d.take k
+    turn n p d bad = if q.length = n then
+        if bad then .reject q else .more [] (d.drop k) (some q)
+      else .more q (d.drop k) none := by
+  dsimp only
+  by_cases hp : p = []
+  · subst p
+    by_cases hl : n ≤ d.length
+    · cases bad <;> simp [turn,events,hd,hl,Nat.min_eq_right hl]
+    · have h := Nat.lt_of_not_ge hl
+      cases bad <;> simp [turn,events,hd,hl,Nat.min_eq_left (Nat.le_of_lt h),Nat.ne_of_lt h]
+  · have h : p.isEmpty = false := by simp [hp]
+    simp only [turn,events,h, List.isEmpty_eq_false_iff.mpr hd, Bool.false_eq_true,
+      ite_false, decide_eq_true_eq]
+    by_cases hf : (p ++ d.take (min d.length (n - p.length))).length = n <;>
+      cases bad <;> simp only [hf, ite_true, ite_false, Bool.false_eq_true]
+
+variable {n : Nat} {bad : Nat → Bool} {src : Bool} {i : Nat} {p : Bytes}
+
+theorem flush (bound : p.length < n) :
+    Correct n bad src i p (finish p src (bad i)) := by
+  cases src
+  · by_cases hp : p = []
+    · subst p
+      exact .empty rfl
+    · have pos := List.length_pos_iff.mpr hp
+      cases hb : bad i
+      · simpa [finish,finalEvents,hp] using
+          (Correct.short ⟨pos,bound⟩ (src := false) rfl hb)
+      · simpa [finish,finalEvents,hp] using
+          (Correct.denied (tail := []) (src := false) (.inr ⟨pos,bound,rfl,rfl⟩) hb)
+  · exact .feedFail bound rfl
+
+-- Every successful nonempty turn consumes a positive prefix.
+-- Each empty callback consumes one element of the finite feed.
+theorem partition (fuel : Nat) (inputs : List Bytes) (bound : p.length < n)
+    (enough : inputs.flatten.length + inputs.length ≤ fuel) :
+    Correct n bad src i (p ++ inputs.flatten) (run n bad src fuel i p inputs) := by
+  induction fuel generalizing i p inputs with
+  | zero =>
+    cases inputs with
+    | nil => simpa [run] using (flush (bad := bad) (src := src) (i := i) bound)
+    | cons => simp at enough
+  | succ f ih =>
+    cases inputs with
+    | nil => simpa [run] using (flush (bad := bad) (src := src) (i := i) bound)
+    | cons d ds =>
+      simp only [List.flatten_cons,List.length_append,List.length_cons] at enough
+      by_cases hd : d = []
+      · subst d
+        simp only [List.length_nil] at enough
+        simpa [run,turn,events] using ih (i := i) ds bound (by omega)
+      let k := min d.length (n - p.length)
+      let q := p ++ d.take k
+      have pos := List.length_pos_iff.mpr hd
+      have progress : 0 < k ∧ k ≤ d.length := by unfold k; omega
+      have size : q.length ≤ n := by simp [q,k]; omega
+      have next : (d.drop k :: ds).flatten.length + (d.drop k :: ds).length ≤ f := by
+        simp only [List.flatten_cons,List.length_append,List.length_drop,List.length_cons]
+        omega
+      have cut : p ++ (d::ds).flatten = q ++ (d.drop k :: ds).flatten := by
+        simp only [q,List.flatten_cons]
+        rw [List.append_assoc,← List.append_assoc (d.take k),List.take_append_drop]
+      rw [cut,run,chunkFeed n p d _ hd]
+      by_cases full : q.length = n
+      · cases hb : bad i
+        · have h := ih (i := i+1) (p := []) _ (by simp; omega) next
+          simp only [List.nil_append] at h
+          simp only [q,k] at full
+          simp only [full,ite_true,Bool.false_eq_true,ite_false]
+          exact .accepted full hb h
+        · simp only [q,k] at full
+          simp only [full,ite_true]
+          exact .denied (.inl full) hb
+      · have small : q.length < n := by omega
+        simp only [q,k] at full
+        simp only [full,ite_false]
+        exact ih _ small next
+
+theorem chunks (inputs : List Bytes) (hn : 0 < n) :
+    Correct n bad src 0 inputs.flatten
+      (run n bad src (inputs.flatten.length + inputs.length) 0 [] inputs) := by
+  simpa using partition (p := []) (bad := bad) (src := src) (i := 0)
+    _ inputs hn (Nat.le_refl _)
+
+-- Conservation includes failures. Only fully accepted sink calls count
+-- as writes, and a rejected call is exactly the next prefix of the input.
+theorem conservation {x : Bytes} {r : Result} (h : Correct n bad src i x r) :
+    match r.reason with
+    | .ok => r.writes.flatten = x
+    | .source => ∃ rem : Bytes, rem.length < n ∧ r.writes.flatten ++ rem = x
+    | .sink b => ∃ tail : Bytes, r.writes.flatten ++ b ++ tail = x
+    | .stuck => False := by
+  induction h with
+  | empty => rfl
+  | short => simp
+  | feedFail small _ => exact ⟨_,small,rfl⟩
+  | denied => exact ⟨_,rfl⟩
+  | @accepted i b tail r _ _ _ ih =>
+    cases r with
+    | mk ws reason =>
+      cases reason <;> simp [record,List.append_assoc] at ih ⊢ <;> assumption
+
+theorem lossless (inputs : List Bytes) (hn : 0 < n) :
+    let r := run n (fun _ => false) false (inputs.flatten.length + inputs.length) 0 [] inputs
+    r.reason = .ok ∧ r.writes.flatten = inputs.flatten := by
+  suffices ∀ {i x r}, Correct n (fun _ => false) false i x r →
+      r.reason = .ok ∧ r.writes.flatten = x from this (chunks inputs hn)
+  intro i x r h
+  induction h with
+  | empty => exact ⟨rfl,rfl⟩
+  | short => simp
+  | feedFail _ fail | denied _ fail => contradiction
+  | accepted _ _ _ ih => simp [record,ih]
+
+theorem unique {x : Bytes} {r : Result} (hn : 0 < n) (h : Correct n bad src i x r) :
+    ∀ {y s}, Correct n bad src i y s → x = y → r = s := by
+  induction h <;> intro y s other eq <;> cases other <;>
+    have len := congrArg List.length eq <;> (try simp only [List.length_append,List.length_nil] at len) <;>
+    first | rfl | omega | grind | skip
+  all_goals
+    have pair := List.append_inj eq (by grind)
+    grind
+
+-- Every feed fragmentation has the same write trace and stop reason,
+-- including the same attempted bytes on a rejected sink call.
+theorem segmentation (a b : List Bytes) (hn : 0 < n) (eq : a.flatten = b.flatten) :
+    run n bad src (a.flatten.length + a.length) 0 [] a =
+      run n bad src (b.flatten.length + b.length) 0 [] b :=
+  unique hn (chunks a hn) (chunks b hn) eq

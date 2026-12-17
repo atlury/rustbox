@@ -197,23 +197,30 @@ def verify(arch,out,title,c,hits,extract,first,changes):
         return source+"".join("#print axioms "+n+"\n" for n in names)+"end Checked\n"
 
     path = out/(arch+"-"+title.lower()+".lean")
-    path.write_text(emit())
+    # Every observation used to kill a mutant must first hold on the release.
+    def example(witness):
+        return "example : "+witness+" := by decide +kernel\n"
+    release = emit()
+    path.write_text(release.replace("end Checked\n",
+        "".join(example(w) for *_,w in changes)+"end Checked\n"))
     check_lean(path,names)
     # In-memory edge mutations must fail on concrete observations, without
     # relying on the exact graph comparison to reject the modified release.
-    witnesses = []
-    for name,pc,old,new,witness in changes:
+    # Isolate each mutation. A different broken branch must never cause a
+    # witness to fail on behalf of a change that it did not exercise.
+    changed, lines = release.split("namespace Checked")[0], []
+    for i,(name,pc,old,new,witness) in enumerate(changes):
         block = c[name][pc]
-        require(block[-1].count(old),1)
-        block[-1] = block[-1].replace(old,new)
-        witnesses.append(witness)
-    changed = emit().split("theorem "+first)[0]
-    lines = []
-    for witness in witnesses:
+        term = block[-1]
+        require(term.count(old),1)
+        block[-1] = term.replace(old,new)
+        body = emit().split("theorem "+first)[0].split("namespace Checked")[1]
+        block[-1] = term
+        changed += f"namespace Change{i}\n"+body
         lines.append(str(changed.count("\n")+1))
-        changed += "example : "+witness+" := by decide +kernel\n"
+        changed += example(witness)+f"end Change{i}\n"
     bad = out/(arch+"-"+title.lower()+"-negative.lean")
-    bad.write_text(changed+"end Checked\n")
+    bad.write_text(changed)
     p = subprocess.run(["lean","-j2",str(bad)],text=True,capture_output=True,timeout=120)
     bad.with_suffix(".log").write_text(p.stdout+p.stderr)
     errors = re.findall(r"\.lean:(\d+):\d+: error: Tactic .decide.",p.stdout)

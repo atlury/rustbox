@@ -1,0 +1,204 @@
+import Std
+namespace Checked
+
+inductive Format where
+  | plain | raw | gzip | xz | bzip | zstd | lz4 | legacy
+  deriving DecidableEq
+
+inductive Status where
+  | input | output | endStream
+  deriving DecidableEq
+
+inductive Event where
+  | plain | raw | gzip | xz | bzip | zstd | lz4 | legacy | zdict | checksum
+  | size | filter | feed | chunks | finish | visit | drain | advance | write
+  | read | detect | given | refill | call | done | fail | again
+  deriving DecidableEq
+
+abbrev Trace := List Event
+
+def enc (f : Format) (dict failed feedErr bcj : Bool) : Trace := match f with
+@encode@
+def dec (f : Format) (bytes dict failed : Bool) : Trace := match f with
+@decode@
+def send (z finish bad written io : Bool) : Trace := if z then @push@ else @pump@
+def pushNext (s : Status) (finish empty progress : Bool) : Event := match s with
+@zNext@
+def pumpNext (s : Status) (finish empty progress : Bool) : Event := match s with
+@pNext@
+def fill (room bad got : Bool) : Trace := @fill@
+def probe (explicit four lo hi second third last eight : Bool) : Event := @probe@
+def classify (n a b c d : Nat) : Event :=
+  probe false (decide (n ≥ @four@)) (decide (@lo@ ≤ a)) (decide (a ≤ @hi@))
+    (b == @second@) (c == @third@) (d == @last@) (n == @eight@)
+def window (n : Nat) := @clip@ n @buf@
+def serveSize (bytes cap : Nat) := @take@ bytes cap
+def skip (pending bad : Bool) : Trace := @skip@
+def after (f : Format) (skipped bytes : Bool) : Bool := match f with
+@after@
+def select (explicit legacy lz4 : Bool) : Event := @select@
+def replayed (empty : Bool) : Trace := @replay@
+def request (s : Status) (pending eof bad got : Bool) : Trace := match s with
+@request@
+def invoke (z eof bad : Bool) : Trace := @call@
+def zStatus (needsOutput left : Bool) : Status := @zStatus@
+def resume (z written full used : Bool) : Event := if z then @zReturn@ else @pReturn@
+
+def engine (dict : Bool) : Format → Event
+  | .plain => .plain | .raw => .raw | .gzip => .gzip | .xz => .xz | .bzip => .bzip
+  | .zstd => if dict then .zdict else .zstd
+  | .lz4 => .lz4 | .legacy => .legacy
+
+theorem encode (f : Format) : ∀ d bad io bcj : Bool, enc f d bad io bcj =
+    engine d f :: (if f == .plain || f == .legacy then [] else
+    if f == .zstd && bad then [.fail] else
+    (if f == .zstd then [.checksum] else if f == .xz then
+      (if bcj then [.size,.filter] else [.size]) else []) ++
+    [if f == .gzip then .chunks else .feed, if io then .fail else .finish]) := by
+  cases f <;> decide +kernel
+
+theorem limits (n : Nat) : min n @limit@ = min 22 n ∧ @size@ = 16 * 1024 := by omega
+
+theorem decodeWith (f : Format) : ∀ bytes d bad : Bool, dec f bytes d bad =
+    if f == .plain then [.plain] else if !bytes then [.fail] else
+    if f == .legacy then [.legacy] else [engine d f, .visit, if bad then .fail else .drain] := by
+  cases f <;> decide +kernel
+
+theorem delivery : ∀ z f bad w io : Bool, send z f bad w io =
+    [if f then .finish else .feed,.call] ++
+    (if bad then [.fail] else if w then [.write,if io then .fail else .advance] else [.advance]) := by
+  decide +kernel
+
+theorem zstdPush (s : Status) : ∀ f empty progress : Bool, pushNext s f empty progress =
+    if s == .output && progress then .again else
+    if empty && s == (if f then .endStream else .input) then .done else .fail := by
+  cases s <;> decide +kernel
+
+-- Generic finish is called only with the empty slice.
+theorem pump (s : Status) : ∀ f empty progress : Bool, (!f || empty) = true →
+    pumpNext s f empty progress = pushNext s f empty progress := by
+  cases s <;> decide +kernel
+
+def transition (z f : Bool) (s : Status) (n used wrote : Nat) : Event :=
+  (if z then pushNext else pumpNext) s f (used == n) (0 < used + wrote)
+
+-- Successful calls count bytes accepted by the encoder and delivered to
+-- the sink. A retry can consume no input only when it delivered output.
+inductive Sent (z finish : Bool) : Nat → Nat → Nat → Nat → Prop where
+  | last {s n u w} : u ≤ n → (finish = true → n = 0) →
+      transition z finish s n u w = .done → Sent z finish n u w 1
+  | more {s n u w a b k} : u ≤ n → transition z finish s n u w = .again →
+      Sent z finish (n-u) a b k → Sent z finish n (u+a) (w+b) (k+1)
+
+theorem encoded {z f : Bool} {n u w k : Nat} (reply : Sent z f n u w k) :
+    u = n ∧ k ≤ n+w+1 := by
+  induction reply with
+  | @last s n u w fits final step =>
+    cases z <;> cases f <;> cases s <;> simp [transition,pushNext,pumpNext] at * <;> grind
+  | @more s n u w a b k fits step _ ih =>
+    have pos : 0 < u+w := by
+      by_cases h : 0 < u+w
+      · exact h
+      · cases z <;> cases s <;> cases f <;> simp [transition,pushNext,pumpNext,h] at step <;> grind
+    omega
+
+theorem header : ∀ room bad got : Bool, fill room bad got =
+    if !room then [.detect] else if bad then [.read,.fail] else
+    if got then [.read,.advance,.again] else [.read,.detect] := by decide +kernel
+
+theorem metadata : ∀ e four lo hi b c d full : Bool, probe e four lo hi b c d full =
+    if !e && four && lo && hi && b && c && d then (if full then .size else .fail)
+    else .detect := by decide +kernel
+
+theorem frame (n a b c d : Nat) (fits : n ≤ 8) : classify n a b c d =
+    if n ≥ 4 ∧ 0x50 ≤ a ∧ a < 0x60 ∧ b = 0x2a ∧ c = 0x4d ∧ d = 0x18 then
+      if n < 8 then .fail else .size
+    else .detect := by
+  unfold classify
+  rw [metadata]
+  simp
+  split <;> split <;> grind
+
+theorem skipRead : ∀ left bad : Bool, skip left bad =
+    if left then [.size,.read,if bad then .fail else .advance] else [.again] := by decide
+
+theorem discard (data : List UInt8) (n : Nat) (pending : 0 < n) (fits : n ≤ data.length) :
+    let k := window n
+    0 < k ∧ k ≤ 16384 ∧ k ≤ data.length ∧ n-k < n ∧ (data.drop k).drop (n-k) = data.drop n := by
+  dsimp [window]
+  have h : 0 < min n 16384 := Nat.lt_min.mpr ⟨pending,by decide⟩
+  refine ⟨h, Nat.min_le_right _ _, Nat.le_trans (Nat.min_le_left _ _) fits, Nat.sub_lt pending h, ?_⟩
+  rw [List.drop_drop, Nat.add_sub_of_le (Nat.min_le_left _ _)]
+
+theorem accepted (f : Format) : ∀ skipped bytes : Bool,
+    after f skipped bytes = (!skipped || !bytes || f == .zstd || f == .lz4) := by
+  cases f <;> decide
+
+theorem choice : ∀ given legacy lz4 : Bool, select given legacy lz4 =
+    if !given then .detect else if lz4 && legacy then .legacy else .given := by decide
+
+theorem replay : ∀ empty : Bool, replayed empty =
+    if empty then [.read] else [.size,.write,.advance] := by decide
+
+-- A caller may split the replayed bytes at any number of buffer boundaries.
+def serve : List Nat → List UInt8 → List UInt8 × List UInt8
+  | [], head => ([],head)
+  | cap :: rest, head =>
+    let k := serveSize head.length cap
+    let later := serve rest (head.drop k)
+    (head.take k ++ later.1, later.2)
+
+theorem capacity (bytes cap : Nat) :
+    serveSize bytes cap ≤ cap ∧ serveSize bytes cap ≤ bytes ∧
+    (serveSize bytes cap = 0 ↔ bytes = 0 ∨ cap = 0) := by
+  unfold serveSize
+  omega
+
+theorem replayBytes (caps : List Nat) (head : List UInt8) :
+    (serve caps head).1 ++ (serve caps head).2 = head := by
+  induction caps generalizing head with
+  | nil => simp [serve]
+  | cons cap caps ih => simp [serve,List.append_assoc,ih]
+
+theorem source (s : Status) : ∀ pending eof bad got : Bool, request s pending eof bad got =
+    match s with
+    | .output => [.call]
+    | .input => if pending || eof then [.fail] else if bad then [.read,.fail] else [.read,.refill,.call]
+    | .endStream => if pending then [.fail] else if eof then [.done] else
+        [.read, if bad || got then .fail else .done] := by
+  cases s <;> decide +kernel
+
+theorem decoder : ∀ z eof bad : Bool, invoke z eof bad =
+    [if eof then .finish else .feed, if bad then .fail else if z && eof then .done else .advance] := by decide
+
+theorem unread : ∀ output left : Bool, zStatus output left =
+    if left || output then .output else .input := by decide
+
+theorem decodeStep : ∀ z w full u : Bool, resume z w full u =
+    if w then .write else if !u && full then .fail else .again := by decide
+
+-- A pending output retry has two units of slack. A legal refill has one.
+-- Refilling without consuming must either put bytes in the window or set
+-- EOF, so a second refill cannot occur until the decoder makes progress.
+def work (s : Status) (remaining buffered : Nat) (eof : Bool) :=
+  3 * (remaining + buffered) +
+    (if s = .output then 2 else if s = .input ∧ buffered = 0 ∧ eof = false then 1 else 0)
+
+theorem retryDecreases (s next : Status) (remaining buffered got used : Nat) (eof z : Bool)
+    (issued : (request s (buffered != 0) eof false (got != 0)).getLast? = some .call)
+    (refill : s ≠ .input → got = 0) (bounded : got ≤ remaining) (fits : used ≤ buffered + got)
+    (retry : resume z false (next == .output) (used != 0) = .again) :
+    work next (remaining-got) (buffered+got-used) (if s == .input then got == 0 else eof) <
+      work s remaining buffered eof := by
+  have legal : s = .output ∨ (s = .input ∧ buffered = 0 ∧ eof = false) := by
+    rw [source] at issued
+    cases s <;> simp at * <;> grind
+  rw [decodeStep] at retry
+  have progress : next ≠ .output ∨ used > 0 := by
+    by_cases h : next = .output
+    · subst next
+      simp at retry
+      omega
+    · exact .inl h
+  unfold work
+  rcases legal with rfl | ⟨rfl,rfl,rfl⟩ <;> cases next <;> simp at * <;> grind

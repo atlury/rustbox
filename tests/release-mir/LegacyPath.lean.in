@@ -1,0 +1,151 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | read | short | bad | consume | drain | failed | fill | eof | size | resize
+  | decode | empty | reset | copy | advance | again
+  deriving DecidableEq
+
+def driver (header mismatch consumed : Bool) : List Event := @driver@
+def source (exhausted valid more magic zero large whole decoded empty : Bool) : List Event :=
+  @source@
+def magic : Nat := @magic@
+def limit : Nat := let n := @size@; n + n / 255 + 16
+def count (len pos room : Nat) := @op@ room (len - pos)
+
+theorem legacyDecode : ∀ header mismatch consumed : Bool,
+    driver header mismatch consumed =
+    if !header then [.read,.short] else if mismatch then [.read,.bad]
+    else if consumed then [.read,.consume,.drain] else [.read,.consume,.failed] := by decide +kernel
+
+theorem legacyRead : ∀ exhausted valid more marker zero large whole decoded empty : Bool,
+    source exhausted valid more marker zero large whole decoded empty =
+    if !exhausted then [.copy,.advance] else if !valid then [.fill,.failed]
+    else if !more then [.fill,.eof] else if marker then [.fill,.again]
+    else if zero || large then [.fill,.size,.bad]
+    else if !whole then [.fill,.size,.resize,.read,.short]
+    else if !decoded then [.fill,.size,.resize,.read,.decode,.bad]
+    else if empty then [.fill,.size,.resize,.read,.decode,.empty]
+    else [.fill,.size,.resize,.read,.decode,.reset,.again] := by decide +kernel
+
+abbrev Bytes := List UInt8
+
+-- Under decode_block's output bound, both slices fit and the cursor addition
+-- cannot exceed a 64-bit usize. An empty request need not make progress.
+theorem bounds (len pos room : Nat) (hp : pos < len) (hl : len ≤ 8388608) (hr : 0 < room) :
+    let n := count len pos room
+    0 < n ∧ n ≤ room ∧ pos + n ≤ len ∧ pos + n < 2^64 := by
+  simp only [count]
+  omega
+
+-- A positive request size may vary at each position within the decoded block.
+def emit (room : Nat → Nat) (xs : Bytes) (p : Nat) : Bytes :=
+  if _h : p < xs.length then
+    let n := count xs.length p (room p + 1)
+    match source false false false false false false false false false with
+    | [.copy,.advance] => (xs.drop p).take n ++ emit room xs (p+n)
+    | _ => []
+  else []
+termination_by xs.length - p
+decreasing_by simp only [count]; omega
+
+theorem drainBlock (room : Nat → Nat) (xs : Bytes) (p : Nat) :
+    emit room xs p = xs.drop p := by
+  rw [emit]
+  split
+  · simp only [legacyRead, Bool.not_false, ↓reduceIte, drainBlock room xs (p + count xs.length p (room p + 1)),
+      ← List.drop_drop, List.take_append_drop]
+  · exact (List.drop_eq_nil_of_le (by omega)).symm
+termination_by xs.length - p
+decreasing_by simp only [count]; omega
+
+-- One sample per fill. The word is the little-endian u32. Fields after the
+-- first failure are arbitrary. A clean EOF is the end of the sample list.
+structure Sample where
+  valid : Bool
+  word : Nat
+  whole : Bool
+  decoded : Bool
+  data : Bytes
+
+def step (room : Nat → Nat) (r : Sample) : Option Bytes :=
+  match source true r.valid true (r.word == magic) (r.word == 0) (decide (limit < r.word))
+      r.whole r.decoded r.data.isEmpty with
+  | [.fill,.again] => some []
+  | [.fill,.size,.resize,.read,.decode,.reset,.again] => some (emit room r.data 0)
+  | _ => none
+
+-- No allocation or decode is needed for a repeated header, even though its
+-- numerical value is larger than the permitted size of a packed block.
+def spec (r : Sample) : Option Bytes :=
+  if !r.valid then none else if r.word = 0x184C2102 then some []
+  else if 1 ≤ r.word ∧ r.word ≤ 8421520 ∧ r.whole ∧ r.decoded ∧ r.data ≠ []
+       then some r.data else none
+
+theorem stepSpec (room : Nat → Nat) (r : Sample) : step room r = spec r := by
+  unfold step spec
+  rw [legacyRead, drainBlock, show limit = 8421520 from rfl]
+  by_cases v : r.valid
+  · by_cases m : r.word = 0x184C2102
+    · simp [v,m,magic]
+    by_cases z : r.word = 0 ∨ 8421520 < r.word
+    · have h : ¬(1 ≤ r.word ∧ r.word ≤ 8421520) := by omega
+      simp [v,m,magic,z,← and_assoc,h]
+    have pos : 1 ≤ r.word := by omega
+    have ok : r.word ≤ 8421520 := by omega
+    cases d : r.data <;> cases w : r.whole <;> cases k : r.decoded <;>
+      simp [v,m,magic,z,pos,ok]
+  · simp [v]
+
+-- Retain the exact byte prefix emitted before an error.
+def run (room : Nat → Nat) : List Sample → Bytes × Bool
+  | [] => ([], decide (source true true false false false false false false false = [.fill,.eof]))
+  | r :: rs => match step room r with
+    | none => ([], false)
+    | some bs => (bs ++ (run room rs).1, (run room rs).2)
+
+-- Independent specification: concatenate the successful prefix and report
+-- success exactly when every record is valid.
+theorem stream (room : Nat → Nat) (xs : List Sample) :
+    (run room xs).1 = ((xs.takeWhile fun x => (spec x).isSome).filterMap spec).flatten ∧
+    ((run room xs).2 = true ↔ ∀ x ∈ xs, (spec x).isSome) := by
+  induction xs with
+  | nil => simp [run,legacyRead]
+  | cons r rs ih => cases e : spec r <;> simp [run, stepSpec, e, ih.1, ih.2]
+
+-- A failure stops traversal, including when it occurs after a frame boundary.
+theorem splitStream (room : Nat → Nat) (a b : List Sample) :
+    run room (a ++ b) =
+      if (run room a).2 then ((run room a).1 ++ (run room b).1, (run room b).2)
+      else ((run room a).1,false) := by
+  induction a with
+  | nil => simp [run,legacyRead]
+  | cons x xs ih =>
+    cases e : step room x <;> simp [run,ih,e]
+    split <;> simp_all
+
+theorem concatenate (room : Nat → Nat) (a b : List Sample) (h : Sample)
+    (valid : h.valid) (marker : h.word = 0x184C2102) (ok : (run room a).2) :
+    run room (a ++ h :: b) = ((run room a).1 ++ (run room b).1, (run room b).2) := by
+  rw [splitStream, ite_eq_left ok, run, stepSpec]
+  simp [spec,valid,marker]
+
+-- front includes every record requested by the consumer. Pending decoded
+-- bytes in its last record drain by drainBlock. Assume consumer propagation
+-- of source errors and archive::copy continuing until EOF or an error.
+def success (room : Nat → Nat) (header : Option Nat) (consumer : Bool)
+    (front tail : List Sample) : Bool :=
+  match driver header.isSome (header != some magic) (consumer && (run room front).2) with
+  | [.read,.consume,.drain] => (run room tail).2
+  | _ => false
+
+theorem complete (room : Nat → Nat) (header : Option Nat) (consumer : Bool)
+    (front tail : List Sample) :
+    success room header consumer front tail = true ↔
+    header = some 0x184C2102 ∧ consumer ∧ ∀ x ∈ front ++ tail, (spec x).isSome := by
+  rw [← (stream room (front ++ tail)).2, splitStream]
+  cases header with
+  | none => simp [success,legacyDecode]
+  | some n =>
+    by_cases h : n = 0x184C2102 <;> cases consumer <;> cases e : (run room front).2 <;>
+      simp [success,legacyDecode,magic,h,e]

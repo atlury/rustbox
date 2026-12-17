@@ -2753,6 +2753,59 @@ magic number, bounds on chunk sizes, and skipping successive metadata
 payloads. These claims rely on manual mapping and the stated codec
 progress assumptions. Codec equivalence remains open.
 
+### Driver, drain and worker paths
+
+The full checker joins four readers to the same 14 release bodies by
+artifact, MIR position, signature and claim. A missing or duplicate
+match fails the run. See `ARCH-compression-paths.tsv`. The last two
+readers below also follow calls into the shared archive and worker code.
+All counts below apply separately to ARM64 and x86_64. These checks add
+properties to the existing body inventory.
+
+| Reader | Lean theorems | Rejected mutations | Observable behavior |
+| --- | ---: | ---: | --- |
+| [Chunking](compression_path.py) | 8 | 7 | Finite fragmentations of the same input yield the same writes, failed attempt and stop reason. |
+| [Raw DEFLATE pool](deflate_path.py) | 10 | 12 | Reset, delivery order, progress and first failure across replies. |
+| [Legacy LZ4](legacy_path.py) | 9 | 11 | Repeated magic words, block bounds, short reads and delivery across output slices. |
+| [Stream driver](stream_path.py) | 22 | 15 | Dispatch, metadata recognition, prefix replay, encoder progress, decoder retries and end checks. |
+| [Archive I/O](archive_io.py) | 7 | 8 | Exact reads reject insufficient input. The compressed visitor must succeed and the remaining chunks must end at clean EOF. |
+| [Workers](worker_path.py) | 13 | 14 | Thread limits, task handoff, join order, failure propagation and acknowledged frame prefix. |
+| Total | 69 | 67 | |
+
+For each changed edge or operand, the [shared checker](launch_path.py)
+first proves the concrete observation on the original graph. It then
+changes one instruction in memory, regenerates the definitions in an
+isolated Lean namespace and requires the corresponding observation to
+fail at its own line. This also applies to the six PID 1 graph readers,
+launch and notify. Mutants never run in the installed binaries.
+
+The proof maps instruction and field positions to events manually.
+It assumes Rust slice, iterator, allocation and result contracts. Codecs
+must report valid consumption and initialized output within the supplied
+buffers. The DEFLATE termination argument requires a finite output bound.
+The worker proof assumes normal pthread ownership and join behavior.
+It preserves handle order given ordered replies. A rejected write can
+have external effects before reporting failure. The proofs leave the
+bitstream algorithms, allocation failures, kernel effects and general
+thread interleavings open. The existing ArchiveWorkers and ArchivePublish
+models cover 53 and 226 distinct states respectively.
+
+Run the [guest check](stream_cases.py) from the repository root with
+`python3 tests/release-mir/stream_cases.py STAGE PACKAGES LOGS`. Supply
+the installation tree with `ARCH/{full,compact}/usr/bin`, the nine.py
+Alpine fixtures with `virt-ARCH` directories and a writable log directory.
+It needs QEMU, zstd and lz4. Each guest checks five reference tar streams,
+truncation, unchanged source and destination on failure, valid replacement,
+skippable metadata, legacy concatenation and a two-entry ZIP. The host
+independently decodes eight guest outputs, including a two-worker Zstandard
+stream with two full frames and a partial frame. All four profiles passed.
+The [Rust tests](../../engines/compression/tests/streams.rs) inject sink
+and source failures and exercise DEFLATE reuse after errors. Run them with
+`cargo test --frozen --release -p rustbox-compression` on a native host.
+The three unit and two integration tests passed in each Linux guest architecture.
+
+### Skippable frame detection
+
 With a skippable frame before a Zstandard frame, zstdcat previously
 returned the compressed input unchanged with status zero. Both
 architectures and both profiles reproduced this. Detection now reads

@@ -87,7 +87,7 @@ import system_io
 import vectors
 import flow
 import compose
-import copy_status, port_paths, output_path, restart_path, archive_path
+import copy_status, port_paths, output_path, restart_path, archive_path, archive_io, worker_path
 import fs_ops
 import help_text
 import numeric
@@ -835,6 +835,8 @@ if __name__ == "__main__":
             output_path.validate(arch, out)
             restart_path.validate(arch, out)
             archive_path.validate(arch, out)
+            archive_io.validate(arch, files, out)
+            worker_path.validate(arch, files, out)
             init_paths.validate(arch, files, out)
             availability.validate(arch, files, out)
             assertions.validate(arch, files, out)
