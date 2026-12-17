@@ -156,9 +156,10 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 859 | 856 |
-| Of these, rejected stdout writes including `yes` | 157 | 156 |
-| Names checked with rejected stdout writes | 155 | 154 |
+| Direct checks in [effects.py](effects.py) | 1,223 | 1,219 |
+| Original rejected stdout checks including `yes` | 157 | 156 |
+| Pairs with an observed blocked write | 314 | 313 |
+| Names with rejected stdout including paired checks | 159 | 158 |
 | Distinct names with [boundary checks](boundary.py) | 310 | 309 |
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
@@ -200,9 +201,11 @@ Run `python3 tests/qualification/review.py "$out" "$models" >review.csv`
 with the installed sweep directory and the fresh output directory of
 [check-proofs.py](../check-proofs.py) for the same revision. The report
 tracks each installed spelling separately across both architectures.
-It indexes only these runs. An open cell still needs review, even if other
-suites cover part of it. A partial result supports only the indicated
-behavior. Neither state qualifies an applet.
+The final column gives the actual command and two exit codes, first with
+a delayed reader and then with a failed sink. Input bytes and the workspace
+come from [the cases](boundary.py). The reader checks the observations
+against the corresponding passed cases on every applicable installation.
+A partial result supports only the indicated behavior.
 
 For each applet, review one advertised operation at a time. Record what
 must change, what must survive failure, and when the command may block.
@@ -219,8 +222,47 @@ two initial states and all four combinations of directory write access.
 It checks both statuses, diagnostics, entry identity, link counts and the
 remaining workspace against either serial order. Each pair contributes
 two applet results. The [model](../../proofs/EntryRace.tla) assumes an
-atomic operation. Real runs have a timeout. Concurrent parent replacement,
-nonreturning kernel calls and blocked diagnostic sinks remain open.
+atomic operation. Concurrent parent replacement and nonreturning kernel
+calls remain open.
+
+### Blocked and failed writes
+
+In a two-CPU guest, two copies start behind a pipe gate in the same
+workspace. The first has a full output or diagnostic pipe. The test observes
+the Linux write syscall and descriptor in `/proc` before removing the
+padding. A launcher can delegate that write to its child. The second copy
+gets `/dev/full` on that stream. Require both statuses, the expected stdout,
+the diagnostic rule and unchanged workspace within eight seconds. The
+`flock` pair waits for the same lock instead of using the single caller's
+`-n`. The gate permits serial schedules. It cannot force both callers to
+enter the same critical section.
+
+The full profile covers 297 stderr and 17 stdout pairs. Compact omits
+`objdump` on stderr. Nineteen silent boundaries get separate emitting
+cases. For `true` and `false` test both information options, ignored
+extra operands and their ordinary silent exits separately. Their information
+output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
+cover the decision to print and the status, excluding exact banner text.
+
+[WriterProgress](../../proofs/WriterProgress.tla) checks a finite abstraction
+of the two sinks with partial delivery and at most one interruption per
+writer. TLC visited 432 states. Waiting for completion before draining
+must deadlock. The model assumes weak fairness, independent sinks, a
+responsive reader and finite requests. It does not cover all application
+locks, helper lifetimes, shared output or permanent loss of the reader.
+
+At `fecbdfac` the focused cases reproduced 14 failures across 13 commands
+on each installation. The following are the required results when stderr
+rejects the diagnostic.
+
+| Command | Required result |
+| --- | --- |
+| `chrt`, `ionice`, `prlimit`, `setpriv`, `setsid`, `taskset`, `unshare` | Preserve 127 for a missing executable. |
+| `time` | Preserve missing-command status 127 and child exit 23. Fail with 1 if a successful child loses the timing report. |
+| `mount`, `umount` | Preserve operational failure 32. |
+| `sort` | Preserve input error 2, distinct from disorder. |
+| `blkid` | Preserve 8 on an image with ext and SquashFS signatures. |
+| `od` | Preserve status 1 and the final address line after an input error. |
 
 ### uutils comparison
 

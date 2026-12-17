@@ -445,7 +445,7 @@ pub(super) fn rows(
             Ok(r) => r,
             Err(e) => {
                 for b in [command, b": ", name, b": ", e.as_bytes(), b"\n"] {
-                    write_fd(2, b)?;
+                    let _ = write_fd(2, b);
                 }
                 failed = true;
                 continue;

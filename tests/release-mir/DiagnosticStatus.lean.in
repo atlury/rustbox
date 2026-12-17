@@ -1,0 +1,39 @@
+import Std
+namespace Checked
+
+inductive Action where
+  | diag | stdout | next | failed | help | version | status (code : Nat)
+  deriving DecidableEq
+
+-- On these paths write errors are dropped unconditionally. Only the
+-- timing report of a successful child must turn a write failure into failure.
+def sorting : List Action := @runSort@
+def probing : List Action := @identify@
+def report : List Action := @rows@
+def mounting : List Action := @mount@
+def unmounting : List Action := @unmount@
+def launch (missing : Bool) : List Action := @execute@
+def timer (missing : Bool) : List Action := @process@
+def timing (failed zero : Bool) : List Action := @timing@
+def boolean (truth one help version failed : Bool) : List Action := @boolean@
+
+theorem runSort : sorting = [.diag,.diag,.status 2] := by decide
+theorem identify : probing = [.diag,.status 8] := by decide
+theorem rows : report = [.diag,.next] := by decide
+theorem mount : mounting = [.diag,.next] := by decide
+theorem unmount : unmounting = [.diag,.next] := by decide
+theorem execute (missing : Bool) :
+    launch missing = [.diag,.status (if missing then 127 else 126)] := by cases missing <;> rfl
+theorem process (missing failed zero : Bool) :
+    timer missing = launch missing ∧
+    timing failed zero = [.diag,if failed && zero then .failed else .next] := by
+  cases missing <;> cases failed <;> cases zero <;> decide
+
+theorem boolRun (truth : Bool) (n : Nat) (help version failed : Bool) :
+    boolean truth (decide (n = 1)) help version failed =
+      [.status (if truth then 0 else 1)] ++
+        (if n = 1 ∧ (help ∨ version) then
+          [if help then .help else .version] ++ (if failed then [.status 1] else [])
+         else []) := by
+  by_cases h : n = 1 <;> cases truth <;> cases help <;> cases version <;> cases failed <;>
+    simp [boolean,h]

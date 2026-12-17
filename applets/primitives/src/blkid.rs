@@ -29,7 +29,7 @@ pub(super) fn signatures(input: &stream::Disk, safe: bool) -> Result<Vec<ProbedS
 fn identify(input: &stream::Disk) -> Result<Option<Tags>, String> {
     let found = signatures(input, true)?;
     if found.len() > 1 && !found[0].tolerant {
-        write_fd(2, b"blkid: ambiguous signatures\n")?;
+        let _ = write_fd(2, b"blkid: ambiguous signatures\n");
         stream::exit(8);
     }
     if let Some(sb) = found.into_iter().next() {

@@ -1,28 +1,156 @@
 """Extra failure or boundary case for every installed name in the Linux guest."""
-import os, shlex, subprocess
+from contextlib import ExitStack
+import fcntl, os, shlex, signal, subprocess, tempfile, time
 
 
-def exercise(stage, workspace, files, snapshot, run, record):
+def blocked(pid,number,fd):
+    try:
+        with open(f'/proc/{pid}/syscall') as state:
+            return state.read().split()[:2]==[number,hex(fd)]
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+
+
+def paired(cmd, data, env, fault, emits):
+    """Release two copies in one workspace. Fail a selected sink on the second."""
+    gate, release = os.pipe()
+    pending, outputs = [], []
+    def timeout(*_):
+        raise TimeoutError(cmd)
+    old = signal.signal(signal.SIGALRM,timeout)
+    try:
+        with open('/dev/full','wb') as full, ExitStack() as stack:
+            if emits:
+                reader,writer = (stack.enter_context(os.fdopen(fd,mode,0))
+                                 for fd,mode in zip(os.pipe(),('rb','wb')))
+                pad = bytes(fcntl.fcntl(writer,fcntl.F_SETPIPE_SZ,4096))
+                writer.write(pad)
+            for copy in range(2):
+                out,err = (stack.enter_context(tempfile.TemporaryFile()) for _ in range(2))
+                outputs.append((out,err))
+                inp, feed = os.pipe()
+                if len(data)>4096 or os.write(feed,data)!=len(data):
+                    raise ValueError("boundary input exceeds one pipe write")
+                os.close(feed)
+                pid = os.fork()
+                if not pid:
+                    try:
+                        os.close(release)
+                        os.dup2(inp,0)
+                        os.dup2(full.fileno() if cmd[0].name=='yes' or copy and fault==1 else out.fileno(),1)
+                        os.dup2(full.fileno() if copy and fault==2 else err.fileno(),2)
+                        if emits and not copy:
+                            os.dup2(writer.fileno(),fault)
+                        os.read(gate,1)
+                        os.execve(cmd[0],cmd,env)
+                    finally:
+                        os._exit(250)
+                pending.append(pid)
+                os.close(inp)
+            os.close(release)
+            release = None
+            signal.alarm(8)
+            if emits:
+                # Observe a blocked write before letting the consumer drain the pipe.
+                writer.close()
+                number = '64' if os.uname().machine=='aarch64' else '1'
+                while True:
+                    pid = pending[0]
+                    if blocked(pid,number,fault):
+                        break
+                    if os.waitid(os.P_PID,pid,os.WEXITED|os.WNOHANG|os.WNOWAIT):
+                        raise RuntimeError(('missing blocked write',cmd))
+                    if cmd[0].name in ('timeout','xargs'):
+                        # Launchers may delegate the diagnostic to a direct child.
+                        with open(f'/proc/{pid}/task/{pid}/children') as children:
+                            tasks = children.read().split()
+                        if any(blocked(child,number,fault) for child in tasks):
+                            break
+                    time.sleep(.001)
+                if reader.read(len(pad))!=pad:
+                    raise RuntimeError('lost pipe prefix')
+            rc = []
+            while pending:
+                _,status = os.waitpid(pending[0],0)
+                pending.pop(0)
+                rc.append(os.waitstatus_to_exitcode(status))
+            def read(f):
+                f.seek(0)
+                return f.read()
+            result = [[code,read(out),read(err)] for code,(out,err) in zip(rc,outputs)]
+            if emits:
+                result[0][fault] = reader.read()
+            return result
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM,old)
+        if release is not None:
+            os.close(release)
+        os.close(gate)
+        for pid in pending:
+            os.kill(pid,signal.SIGKILL)
+            os.waitpid(pid,0)
+
+
+def exercise(stage, workspace, files, snapshot, run, record, env):
     def check(names, args='', rc=1, data=b'', out=b'', diag=True, label='boundary'):
         for name in names.split():
             if name=='objdump' and not (stage/name).exists():
                 continue
             with workspace() as tmp:
                 files()
+                if label=='ambiguous':
+                    # Two distinct filesystem signatures in a single regular image.
+                    with open('disk','wb') as image:
+                        image.write(b'hsqs')
+                        image.seek(1080)
+                        image.write(b'\x53\xef')
+                        image.truncate(2<<20)
                 before = snapshot()
-                p = run([name,*shlex.split(args)],data)
+                argv = shlex.split(args)
+                if name=='yes':
+                    with open('/dev/full','wb') as sink:
+                        p = subprocess.run([stage/name,*argv],env=env,stdout=sink,stderr=subprocess.PIPE,timeout=6)
+                else:
+                    p = run([name,*argv],data)
                 after = snapshot()
                 delta = [f for f in before.keys()|after.keys() if before.get(f)!=after.get(f)]
                 want = os.fsencode(tmp)+b'\n' if out is None else out
+                if label.startswith('info'):
+                    prefix = b'Usage: ' if args=='--help' else name.encode()+b' (Rustbox) '
+                    if not p.stdout.startswith(prefix):
+                        raise ValueError((name,args,p.stdout[:80]))
+                    want = p.stdout
                 message = diag in p.stderr if isinstance(diag,bytes) else bool(p.stderr)==diag
-                record(name,label,p.returncode==rc and p.stdout==want and message and not delta,
-                       (p.returncode,p.stdout[:60],p.stderr[:90],delta))
+                record(name,label,p.returncode==rc and (p.stdout or b'')==want and message and not delta,
+                       (p.returncode,(p.stdout or b'')[:60],p.stderr[:90],delta))
 
-    # Stop the unbounded writer at its first failed write.
-    with open('/dev/full','wb') as sink:
-        p = subprocess.run([stage/'yes','value'],stdout=sink,stderr=subprocess.PIPE,timeout=6)
-        record('yes','boundary',p.returncode==1 and p.stderr,(p.returncode,p.stderr))
+                if label in ('truncated','missing'):
+                    continue
+                if name=='flock':
+                    argv.remove('-n')  # Both waiters must acquire the lock and release it on failed exec.
+                fault = 2 if diag else 1
+                normal,broken = paired([stage/name,*argv],data,env,fault,diag or want)
+                code,stdout,stderr = normal
+                valid = diag in stderr if isinstance(diag,bytes) else bool(stderr)==diag
+                ok = code==rc and stdout==want and valid
+                code,stdout,stderr = broken
+                # Keep an existing error on diagnostic loss. For printenv and tty,
+                # distinguish write failure from an unset variable or non-terminal.
+                expected = rc
+                if diag:
+                    expected = rc or 1
+                elif want:
+                    expected = {'printenv':2,'tty':3}.get(name,1)
+                kind = 'stderr' if diag else 'stdout' if want else 'silent'
+                if label!='boundary':
+                    kind = label+'-'+kind
+                ok &= code==expected and stdout==(want if diag else b'') and bool(stderr)==bool(not diag and want)
+                record(name,'pair-'+kind,ok and before==snapshot(),(normal,broken))
+                if diag or want:
+                    print('PRESSURE',name,'pair-'+kind,normal[0],broken[0],shlex.join([name,*argv]))
 
+    check('yes','value')
     check('cat tac rev head tail wc nl hexdump xxd shuf uniq fmt fold pr paste expand unexpand less more column tsort cksum sum md5sum b2sum sha1sum sha224sum sha256sum sha384sum sha512sum base32 base64', 'missing')
     check('basenc','--base64 missing')
     check('od','missing',out=b'0000000\n')
@@ -95,6 +223,7 @@ def exercise(stage, workspace, files, snapshot, run, record):
     check('fdisk','-l src')
     check('partx','-r src')
     check('blkid','-p src',2,diag=False)
+    check('blkid','-p disk',8,diag=b'ambiguous signatures',label='ambiguous')
     check('mkswap','src')
     check('wipefs','-a missing')
     check('findfs','LABEL=rb-missing')
@@ -112,6 +241,8 @@ def exercise(stage, workspace, files, snapshot, run, record):
     check('nice nohup setsid time env','./missing',127)
     check('rustbox-env','env ./missing',127)
     check('rustbox-primitives','env ./missing',127)
+    check('time',"/bin/sh -c 'exit 23'",23,diag=b'real ',label='child-failure')
+    check('time','/bin/true',0,diag=b'real ',label='child-success')
     check('timeout','1 ./missing',127)
     check('flock','-n src ./missing',69)
     check('prlimit','-n=64 ./missing',127)
@@ -226,3 +357,23 @@ def exercise(stage, workspace, files, snapshot, run, record):
     check('arch','',0,out=os.uname().machine.encode()+b'\n',diag=False)
     check('pwd','-P',0,out=None,diag=False)
     check('clear reset hostid mcookie uuidgen whoami','unexpected')
+
+    # Exercise a real sink for commands whose primary boundary is silent.
+    check('readlink','sym',0,out=b'dst\n',diag=False,label='sink')
+    check('pkgconf pkg-config','--modversion rb-absent',label='sink')
+    check('mountpoint','/proc',0,out=b'/proc is a mountpoint\n',diag=False,label='sink')
+    check('which','cat',0,out=os.fsencode(stage/'cat')+b'\n',diag=False,label='sink')
+    check('printenv','LC_ALL',0,out=b'C\n',diag=False,label='sink')
+    check('pgrep pkill','-P invalid absent',label='sink')
+    check('pidof',label='sink')
+    check('lsof','-p invalid',label='sink')
+    check('findmnt','-o INVALID',label='sink')
+    check('efivar','--efivarfs missing -l',label='sink')
+    check('tty','',1,out=b'not a tty\n',diag=False,label='sink')
+    check('test','oops -gt 1',2,label='sink')
+    check('[','oops -gt 1 ]',2,label='sink')
+    check('echo','word',0,out=b'word\n',diag=False,label='sink')
+    for name,code in [('true',0),('false',1)]:
+        for option in ('--help','--version'):
+            check(name,option+' ignored',code,diag=False,label='ignored'+option)
+            check(name,option,code,diag=False,label='info'+option)

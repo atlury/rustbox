@@ -53,7 +53,7 @@ def fixture(pkgs, root, arch, extra=()):
     (root.parent / "kernel").write_bytes(data)
 
 
-def boot(work, arch, stage, packages, log, prepare=None, cmdline="", *, console_login=False, lan=True, until_exit=False, record_disk=False):
+def boot(work, arch, stage, packages, log, prepare=None, cmdline="", *, console_login=False, lan=True, until_exit=False, record_disk=False, cpus=1):
     root = work / "guest"
     if prepare:
         prepare(root, arch, stage, packages)
@@ -78,6 +78,8 @@ def boot(work, arch, stage, packages, log, prepare=None, cmdline="", *, console_
            "-accel", "tcg", "-nic", "none", "-display", "none", "-monitor", "none",
            "-serial", "stdio", "-no-reboot", "-kernel", "kernel", "-initrd", "image",
            "-append", f"console={console} rdinit=/init panic=1 quiet lsm=landlock {cmdline}"]
+    if cpus!=1:
+        cmd.extend(["-smp",str(cpus)])
     if record_disk:
         device = "virtio-blk-device" if arch == "aarch64" else "virtio-blk-pci"
         cmd.extend(["-blockdev", "driver=blklogwrites,node-name=disk,file.driver=file,file.filename=disk.raw,"

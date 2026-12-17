@@ -57,7 +57,7 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
             let code = match sys.run_command(&p.operands) {
                 Ok(c) => c,
                 Err(e) => {
-                    write_fd(2, format!("time: exec: Linux errno {e}\n").as_bytes())?;
+                    let _ = write_fd(2, format!("time: exec: Linux errno {e}\n").as_bytes());
                     if e == 2 { 127 } else { 126 }
                 }
             };
@@ -67,10 +67,13 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
                 .zip(["real", "user", "sys"])
             {
                 let ms = (t.saturating_sub(s) + 500) / 1000;
-                write_fd(
+                if let Err(e) = write_fd(
                     2,
                     format!("{label} {}.{:03}\n", ms / 1000, ms % 1000).as_bytes(),
-                )?;
+                ) && code == 0
+                {
+                    return Err(e);
+                }
             }
             stream::exit(code)
         }

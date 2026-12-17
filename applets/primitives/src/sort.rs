@@ -212,8 +212,8 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
     match sort(args) {
         Ok(()) => Ok(()),
         Err(e) => {
-            write_fd(2, e.as_bytes())?;
-            write_fd(2, b"\n")?;
+            let _ = write_fd(2, e.as_bytes());
+            let _ = write_fd(2, b"\n");
             stream::exit(2);
         }
     }

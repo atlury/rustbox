@@ -100,7 +100,7 @@ def direct(arch):
     link_trace.validate(arch,sorted(deps.glob('*.mir')),out/arch)
     log = out/f'{arch}-effects.log'
     with tempfile.TemporaryDirectory(dir=out) as tmp:
-        boot(Path(tmp),arch,bins[0],packages/('virt-'+arch),log,prepare,lan=False)
+        boot(Path(tmp),arch,bins[0],packages/('virt-'+arch),log,prepare,lan=False,cpus=2)
     lines = log.read_text().splitlines()
     rows = {}
     for mode in profiles:
@@ -110,9 +110,12 @@ def direct(arch):
         section = lines[lines.index(begin)+1:lines.index(end)]
         cases = [s.split()[1:] for s in section if s.startswith('EFFECT ')]
         checks = {(n,k) for n,k,status in cases if status=='pass'}
-        count, writes = (859,156) if mode=='full' else (856,155)
+        count, writes = (1223,156) if mode=='full' else (1219,155)
         if {n for n,k in checks if k=='boundary'}!={p.name for p in (stage/arch/mode/'usr/bin').iterdir()}:
             raise ValueError((log,mode,'missing command boundary'))
+        stalled = {n for n,k in checks if k.startswith('pair-') and k.endswith(('-stdout','-stderr'))}
+        if stalled!={n for n,k in checks if k=='boundary'}:
+            raise ValueError((log,mode,'missing blocked writer'))
         if (sum(k.startswith('write-') for _,k in checks)!=writes
                 or len(cases)!=count or len(checks)!=count or section[-1]!=f'EFFECTS {count} failed 0'
                 or section.count('14 BIND comparisons and 12 independent DNS checks passed')!=1):

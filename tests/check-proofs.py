@@ -70,6 +70,13 @@ def tlc(name):
                     out / (name+".Replace.log"), expected=12)
         if "Invariant Preserved is violated" not in trace:
             raise RuntimeError("missing invariant failure in "+name)
+    if name == "WriterProgress":
+        config = (work / (name+".cfg")).read_text()
+        (work / "Stuck.cfg").write_text(config.replace("DrainBeforeJoin = TRUE","DrainBeforeJoin = FALSE"))
+        trace = run(work, [*command,"-config","Stuck.cfg",name],
+                    out / "WriterProgress.Stuck.log", expected=11)
+        if "Deadlock reached" not in trace:
+            raise RuntimeError("missing blocked writer deadlock")
     if name == "EntryRace":
         # Withhold completion after an I/O fault. Progress must fail independently.
         spec = (work / "EntryRace.tla").read_text()

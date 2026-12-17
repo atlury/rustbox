@@ -21,14 +21,14 @@ fn number(s: &[u8]) -> Result<i32, String> {
 pub(super) fn execute(sys: &Sys, cmd: &[&[u8]]) -> Result<(), String> {
     let file = cmd.first().ok_or("missing command")?;
     let err = sys.execvp(file, cmd);
-    write_fd(
+    let _ = write_fd(
         2,
         format!(
             "cannot execute {}: Linux errno {err}\n",
             String::from_utf8_lossy(file)
         )
         .as_bytes(),
-    )?;
+    );
     stream::exit(if err == 2 { 127 } else { 126 })
 }
 

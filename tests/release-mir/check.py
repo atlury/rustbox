@@ -88,6 +88,7 @@ import vectors
 import flow
 import compose
 import session_errors
+import diagnostic_status
 import copy_status, port_paths, output_path, restart_path, archive_path, archive_io, worker_path
 import fs_ops
 import help_text
@@ -839,6 +840,7 @@ if __name__ == "__main__":
             port_paths.validate(arch, out)
             output_path.validate(arch, out)
             session_errors.validate(arch, files, out)
+            diagnostic_status.validate(arch, files, out)
             restart_path.validate(arch, out)
             xargs_path.validate(arch, files, out)
             backup_path.validate(arch, files, out)

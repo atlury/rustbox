@@ -42,7 +42,7 @@ checks](#pid-1-graph-contracts). The remaining 3,001 belong to 38 other
 groups, including [100 archive command bodies](#archive-command-paths)
 with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
-43 groups and reports the 1,762 outside the PID 1 and Try subsets
+43 groups and reports the 1,763 outside the PID 1 and Try subsets
 separately.
 
 Other readers check properties such as expression equivalence under
@@ -527,8 +527,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,319 | 14,319 |
-| Blocks | 275,989 | 275,971 |
-| Blocks in bodies with local checks | 275,989 | 275,971 |
+| Blocks | 275,951 | 275,933 |
+| Blocks in bodies with local checks | 275,951 | 275,933 |
 | Acyclic bodies | 12,451 | 12,452 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
@@ -585,15 +585,15 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,319 | 14,319 |
-| Block and flag combinations | 291,540 | 291,522 |
-| Explicit non-consuming uses including value returns | 234,216 | 234,028 |
-| Consuming uses including whole drops | 225,800 | 225,790 |
+| Block and flag combinations | 291,496 | 291,478 |
+| Explicit non-consuming uses including value returns | 234,203 | 234,015 |
+| Consuming uses including whole drops | 225,773 | 225,763 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,762-body subset | 69,716 | 69,703 |
-| Independently rejected mutations in that subset | 1,762 | 1,762 |
+| Blocks in the 1,763-body subset | 69,726 | 69,713 |
+| Independently rejected mutations in that subset | 1,763 | 1,763 |
 
-The original graph groups partition into 325 PID 1 bodies, 1,239 other
-bodies with Try paths and 1,762 with neither. Of the latter, 1,758 have a
+The original graph groups partition into 325 PID 1 bodies, 1,238 other
+bodies with Try paths and 1,763 with neither. Of the latter, 1,759 have a
 reachable operand use. The negative run invalidates that slot immediately
 before the use and recomputes the incoming facts. The other four
 (`byteError`, `paths`, `cold` and `debugFits`) must be bare unit-like
@@ -633,7 +633,7 @@ fail on a concrete boundary case.
 | Comparison defined in a different block | 401 | 396 |
 | Distinct bodies | 1,069 | 1,068 |
 
-The 1,762-body subset contributes 2,049 sites in 431 bodies on each
+The 1,763-body subset contributes 2,049 sites in 431 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
 block and its theorem. These are properties of emitted checks, assuming
 Rust comparison, layout and control-transfer semantics and stable operands
@@ -663,7 +663,7 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,423 ARM64 and 7,421 x86_64
+[The error reader](residual.py) checks all 7,414 ARM64 and 7,412 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
@@ -674,8 +674,8 @@ blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,810 bodies on each target there are 7,409
-conversions on ARM64 and 7,407 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,809 bodies on each target there are 7,400
+conversions on ARM64 and 7,398 on x86_64. Of these, 200 use constant Err
 and 603 use None on each target. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
 entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
@@ -2126,7 +2126,7 @@ used matching descriptor types, with regular files and pipes tested separately.
 
 ## System and process tools
 
-The [reader](systemtools.py) checks 103 graphs, 11,552 blocks and 184
+The [reader](systemtools.py) checks 103 graphs, 11,543 blocks and 184
 promoted constants with 16 x86_64 variants. It checks the use of
 saturating addition and the priority clamp in renice. [Local claims](SystemTools.lean.in)
 cover selected process fields, copy progress, cache layout, CPU masks,
@@ -2153,6 +2153,26 @@ output helper. A failed normal output takes the explicit status 3 branch.
 The reader changes each path separately and Lean rejects all three altered
 claims per architecture. The claims assume the helper replies and leave
 loader execution, pipe buffering and actual delivery to the kernel open.
+
+### Diagnostic failure decisions
+
+The [reader](diagnostic_status.py) follows eight release graphs. For
+`sort` and ambiguous `blkid` probes, it checks that each diagnostic
+result is dropped and follows the terminating status. The scheduler
+and `time` launch paths distinguish ENOENT from other execution errors.
+A failed timing report changes a successful child result into an error.
+A prior failure continues to the next iteration. For mount, unmount
+and the dump reader, the projection ends at the next loop header.
+[Lean](DiagnosticStatus.lean.in) also checks the status assignments and
+output selection of the shared Boolean handler for arbitrary argument
+counts, given the comparison and write results. Eight mutations per
+target test the claims.
+
+These local projections assume returning calls and the helper contracts
+for argument comparisons and output. The [guest checks](../qualification/README.md#blocked-and-failed-writes)
+test selected complete invocations. Removing nine propagating write
+errors leaves `sort::run` outside the Try subset, so the operand checker
+now also rejects a mutation of that body's local storage.
 
 ### Session input and wipe diagnostics
 
@@ -2183,7 +2203,7 @@ for missing and non-directory paths in `shred`.
 
 ## Volumes and mount tables
 
-The [reader](volumes.py) checks 100 graphs, 8,320 blocks and 145 promoted
+The [reader](volumes.py) checks 100 graphs, 8,305 blocks and 145 promoted
 constants. Two graphs differ on x86_64. It checks the use of checked
 multiplication for 512-byte sector offsets and two checked additions
 in the extended partition walk. The [local claims](Volumes.lean.in)
@@ -2428,7 +2448,7 @@ interleavings or establish general floating point accuracy.
 
 ## Text streams and pagination
 
-The [reader](textstreams.py) checks 89 graphs, 6,154 blocks and 68
+The [reader](textstreams.py) checks 89 graphs, 6,226 blocks and 68
 promoted constants, with a target-specific traversal graph. It interprets
 the 28 blocks of cat_show_byte for both tab settings and every byte. The
 independent rule removes the high bit, prints a meta prefix when needed

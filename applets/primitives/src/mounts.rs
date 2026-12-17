@@ -252,7 +252,7 @@ pub fn mount(args: &[&[u8]]) -> Result<(), String> {
         {
             if !job.options.nofail {
                 failed = true;
-                write_fd(2, format!("{error}\n").as_bytes())?;
+                let _ = write_fd(2, format!("{error}\n").as_bytes());
             }
             continue;
         }
@@ -329,10 +329,10 @@ pub fn unmount(args: &[&[u8]]) -> Result<(), String> {
         match sys.unmount(target, has(b'l'), has(b'r')) {
             Err(e) => {
                 failed = true;
-                write_fd(
+                let _ = write_fd(
                     2,
                     format!("{e}: {}\n", String::from_utf8_lossy(target)).as_bytes(),
-                )?;
+                );
             }
             Ok(ro) if has(b'v') => line(&[
                 target,

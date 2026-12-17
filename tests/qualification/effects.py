@@ -448,6 +448,6 @@ with workspace() as tmp:
     p=run(['rustbox-accounts','passwd','-S','rb-missing'])
     record('rustbox-accounts','missing-account',p.returncode==1 and b'passwd' in p.stderr and not p.stdout,
            (p.returncode,p.stderr))
-boundary.exercise(stage, workspace, files, snapshot, run, record)
+boundary.exercise(stage, workspace, files, snapshot, run, record, env)
 print('EFFECTS',len(seen),'failed',failed)
 sys.exit(bool(failed))

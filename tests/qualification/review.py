@@ -1,18 +1,39 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
-import csv
+import csv, shlex
 from pathlib import Path
 import sys
 
 sweep, proofs = map(Path, sys.argv[1:])
-model = 'EntryRace'
-for suffix in ('.tla','.cfg'):
-    src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
-    if src.read_bytes() != (proofs/model/src.name).read_bytes():
-        sys.exit('stale model '+src.name)
-for tag,expected in [('tlc','Model checking completed. No error has been found.'),
-                     ('Replace','Invariant Preserved is violated'),('Stuck','Deadlock reached')]:
-    if expected not in (proofs/f'{model}.{tag}.log').read_text():
-        sys.exit('missing model result '+tag)
+for model in ('EntryRace','WriterProgress'):
+    for suffix in ('.tla','.cfg'):
+        src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
+        if src.read_bytes() != (proofs/model/src.name).read_bytes():
+            sys.exit('stale model '+src.name)
+    logs = {'tlc':'Model checking completed. No error has been found.', 'Stuck':'Deadlock reached'}
+    if model=='EntryRace':
+        logs['Replace'] = 'Invariant Preserved is violated'
+    for tag,expected in logs.items():
+        if expected not in (proofs/f'{model}.{tag}.log').read_text():
+            sys.exit('missing model result '+model+' '+tag)
+
+# Cross-check the blocked and failing processes against each other and the sweep.
+observed = {}
+for arch in ('aarch64','x86_64'):
+    log = (sweep/(arch+'-effects.log')).read_text().splitlines()
+    for mode in ('full','compact'):
+        section = log[log.index('BEGIN '+mode):log.index('END '+mode)]
+        passed = {s.rstrip() for s in section}
+        for line in section:
+            if not line.startswith('PRESSURE '):
+                continue
+            _,name,label,normal,broken,cmd = line.split(maxsplit=5)
+            key = arch,mode,name,label
+            code = int(normal)
+            wanted = {'printenv':2,'tty':3}.get(name,1) if label.endswith('-stdout') else code or 1
+            if (key in observed or shlex.split(cmd)[0]!=name or not 0<=code<=255
+                    or int(broken)!=wanted or f'EFFECT {name} {label} pass' not in passed):
+                sys.exit('invalid observation '+line)
+            observed[key] = f'{cmd} ({normal}/{broken})'
 
 rows = {}
 with (sweep/'effects.csv').open() as f:
@@ -36,9 +57,27 @@ for name,group in sorted(rows.items()):
     cases = next(iter(group.values()))
     if expected!=group.keys() or any(v!=cases for v in group.values()):
         sys.exit('inconsistent release observations for '+name)
-    race = progress = fault = 'open'
-    if name=='yes' or any(k.startswith('write-') for k in cases):
-        fault = 'partial: rejected stdout'
+    primary = cases & {'pair-stdout','pair-stderr','pair-silent'}
+    pressure = sorted(k for k in cases if k.startswith('pair-') and k.endswith(('-stdout','-stderr')))
+    if len(primary)!=1 or not pressure:
+        sys.exit('missing output or diagnostic pressure for '+name)
+    outcomes = []
+    for case in pressure:
+        items = {observed.pop((a,m,name,case),None) for a,m in group}
+        if None in items or len(items)!=1:
+            sys.exit('inconsistent observed command or status for '+name)
+        outcomes.append(items.pop())
+    if name in ('true','false'):
+        for flag in ('--help','--version'):
+            if not {'pair-info'+flag+'-stdout','pair-ignored'+flag+'-silent'} <= cases:
+                sys.exit('missing argument class for '+name)
+    if name=='time' and not {'pair-child-failure-stderr','pair-child-success-stderr'} <= cases:
+        sys.exit('missing timing result')
+    if name=='blkid' and 'pair-ambiguous-stderr' not in cases:
+        sys.exit('missing ambiguous disk')
+    race = 'partial: two callers in one directory'
+    fault = 'partial: rejected '+' and '.join(sorted({k.split('-')[-1] for k in pressure}))
+    progress = 'partial: blocked write resumed and both exited'
     if name in ('link','unlink'):
         if not pairs <= cases:
             sys.exit('missing interleavings for '+name)
@@ -46,10 +85,12 @@ for name,group in sorted(rows.items()):
             if f"'Checked.{name}' depends on axioms:" not in (sweep/f'{a}-{m}.proof').read_text():
                 sys.exit(f'missing {name} trace for {a} {m}')
         race = 'partial: one slot, two callers'
-        fault = 'partial: denied directory writes'
-        progress = 'partial: fair EntryRace model'
-    report.append((name,' '.join(profiles),'partial: installed sweep',race,fault,progress))
+        fault += ' and denied directory writes'
+        progress += ' + fair EntryRace model'
+    report.append((name,' '.join(profiles),'partial: installed sweep',race,fault,progress,' | '.join(outcomes)))
 
+if observed:
+    sys.exit('unexpected pressure observations')
 writer = csv.writer(sys.stdout)
-writer.writerow(['applet','profiles','correctness','races','faults','deadlocks'])
+writer.writerow(['applet','profiles','correctness','races','faults','deadlocks','command (resumed/failed sink exit)'])
 writer.writerows(report)
