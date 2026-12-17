@@ -352,3 +352,6 @@ theorem stagePair (parent sibling : Nat) (same : sibling = parent)
     (before : List Nat) :
     (before ++ [parent,sibling]).drop before.length = [parent,parent] := by
   simp [same]
+
+theorem setExchange (requested moveJob : Bool) :
+    (requested && moveJob) = true ↔ requested ∧ moveJob := by simp

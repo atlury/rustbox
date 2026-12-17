@@ -102,6 +102,14 @@ if sys.argv[2:]==['--stage-open']:
     sys.exit(int(failed!=0))
 
 
+if sys.argv[2:]==['--move-exchange']:
+    standard_cli.move_exchange(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=6:
+        raise ValueError(('incomplete exchange review',len(seen)))
+    print('MOVE_EXCHANGE',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--move-rebind']:
     standard_cli.move_rebind(stage,workspace,files,snapshot,record,env)
     if len(seen)!=6:
@@ -649,6 +657,9 @@ standard_cli.copy_parent_errors(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_pairs(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_pairs(stage, workspace, files, snapshot, record, env, cross_parent=True)
 standard_cli.move_entries(stage, workspace, files, snapshot, record, env)
+standard_cli.move_entries(stage, workspace, files, snapshot, record, env, local_only=True)
+standard_cli.move_rebind(stage, workspace, files, snapshot, record, env)
+standard_cli.move_exchange(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_peer(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_open(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_clone(stage, workspace, files, snapshot, record, env)

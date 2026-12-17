@@ -508,7 +508,7 @@ def stage_open(stage,workspace,files,snapshot,record,env):
                    and before==snapshot(),(p.returncode,p.stdout,p.stderr,before==snapshot()))
 
 
-def move_entries(stage,workspace,files,snapshot,record,env,*,batches=False):
+def move_entries(stage,workspace,files,snapshot,record,env,*,batches=False,local_only=False):
     """Track moved directory entries by inode, including non-regular files."""
     from pathlib import Path
     from tempfile import TemporaryDirectory
@@ -517,6 +517,8 @@ def move_entries(stage,workspace,files,snapshot,record,env,*,batches=False):
 
     cases = (('tree','empty','exchange','mix','tree-mix') if batches else
              ('fifo','sym','dirsym','dangling','backup','multi'))
+    if local_only:
+        cases = ('tree','empty','exchange','tree-mix')
     for case in cases:
         with workspace(),TemporaryDirectory(dir='/dev') as other:
             files()
@@ -547,6 +549,10 @@ def move_entries(stage,workspace,files,snapshot,record,env,*,batches=False):
                 p = call('-v',*sources,'dir')
                 for src in sources:
                     expected['dir/'+src] = expected.pop(src)
+                    if src in ('tree','empty'):
+                        # The new child's '..' adds a link to the target parent.
+                        parent = expected['dir']
+                        expected['dir'] = (parent[0],parent[1]+1,*parent[2:])
                     if src=='tree':
                         expected['dir/tree/file'] = expected.pop('tree/file')
                     out += f"renamed '{src}' -> 'dir/{src}'\n".encode()
@@ -557,7 +563,7 @@ def move_entries(stage,workspace,files,snapshot,record,env,*,batches=False):
             record('mv','entry-'+case,p.returncode==0 and p.stdout==out and not p.stderr and intact,
                    (p.returncode,p.stdout,p.stderr,intact))
 
-    if batches:
+    if batches or local_only:
         return
     for flag in ('-v','--no-copy'):
         with workspace(),TemporaryDirectory(dir='/dev') as other:
@@ -747,3 +753,46 @@ def move_rebind(stage,workspace,files,snapshot,record,env):
                 record('mv','rebind-'+which+('-accept' if accept else '-decline'),
                        task.returncode==int(not accept) and not out and not err and not changed,
                        (task.returncode,out,err,changed))
+
+
+def move_exchange(stage,workspace,files,snapshot,record,env):
+    """Both sides are destinations. An exchange never falls back to a copy."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    for case in ('regular','symlink','trees','file-tree','missing','foreign'):
+        with workspace(),TemporaryDirectory(dir='/dev') as other:
+            files()
+            os.link('src','source-link')
+            os.link('dir/file','destination-link')
+            if case=='symlink':
+                os.symlink('missing','dangling')
+            if case in ('trees','file-tree'):
+                Path('dir/sub').mkdir()
+                Path('dir/sub/item').write_bytes(b'child')
+            left = {'symlink':'dangling','trees':'empty'}.get(case,'src')
+            right = {'trees':'dir/sub','file-tree':'dir/sub','missing':'dir/absent'}.get(case,'dir/file')
+            if case=='foreign':
+                remote = stage_source('mv',other)
+                original = source_state(remote)
+                left = str(remote)
+            expected = snapshot()
+            p = subprocess.run([stage/'mv','-vT','--exchange',left,right],env=env,
+                               input=b'',capture_output=True,timeout=8)
+            after = snapshot()
+            if case in ('missing','foreign'):
+                reason = 'No such file or directory' if case=='missing' else 'Invalid cross-device link'
+                err = f"mv: cannot exchange '{left}' and '{right}': {reason}\n".encode()
+                intact = (expected==after and
+                          (case=='missing' or (remote.exists() and source_state(remote)==original)))
+                ok = p.returncode==1 and p.stderr==err and not p.stdout
+            else:
+                expected[left],expected[right] = expected[right],expected[left]
+                if case in ('trees','file-tree'):
+                    expected[left+'/item'] = expected.pop(right+'/item')
+                if case=='file-tree':
+                    st = expected['dir']
+                    expected['dir'] = (st[0],st[1]-1,*st[2:])
+                intact = stage_intact(b'dir/',expected,after)
+                out = f"exchanged '{left}' <-> '{right}'\n".encode()
+                ok = p.returncode==0 and not p.stderr and p.stdout==out
+            record('mv','exchange-'+case,ok and intact,(p.returncode,p.stdout,p.stderr,intact))

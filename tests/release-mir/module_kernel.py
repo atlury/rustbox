@@ -73,7 +73,7 @@ def validate(arch,files,out):
     require(instructions(plain),[["_1 = Plain;","_0 = &_1;","return;"]])
     mir = path.read_text()
     check_layouts(arch,out,("rustbox_sys",),{
-        "primitives::files::Files":"named sys job sealed ancestors source_pins inputs outputs suffix proc link_errors",
+        "primitives::files::Files":"named sys job sealed ancestors source_pins inputs outputs suffix proc link_errors exchange",
         "primitives::files::Job":"Copy Install Link Move Extract Compress Inspect Insert Unload"})
     constants = re.findall(r"^const files::<impl at [^>]+>::(insert_module|remove_module)::promoted\[0\]: [^\n]+\{\n(.*?)^\}",
                            mir,re.M|re.S)

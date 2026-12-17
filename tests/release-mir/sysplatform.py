@@ -59,8 +59,8 @@ def validate(arch, files, out):
              "transform_file unix_time volume wait_shell wipe_bytes workers write_record").split()
     x86 = ['termOpen', 'script', 'envVar', 'envArg', 'pivot', 'mount', 'diskUsage', 'kind', 'terminal', 'nanosleep', 'config', 'dropPatch', 'patchFiles', 'editRead', 'editSave', 'generate', 'efiDir', 'readVar', 'selectVar', 'read', 'lockDir', 'replaceable', 'prepare', 'patchOutput', 'edit', 'editArg', 'publish', 'privateIndex', 'replaceableIndex', 'keyInput', 'keyPair', 'restrict', 'forFiles', 'parentMount', 'filter', 'fileReader', 'streamOpen', 'prepareSortPath', 'inputType', 'namespaces', 'size', 'sizeBlocks', 'matchesType', 'rootedReader', 'directories', 'children', 'childArg', 'regular', 'walkArg', 'reopen', 'sameDiff', 'diffChildren', 'diffArg', 'diskTarget', 'swap', 'loopFree', 'configure', 'relabelArg', 'kernelLog', 'addresses', 'descriptors', 'readSource', 'pinDir', 'rootedInput', 'readBytes', 'archive', 'fdPath', 'openInput', 'outputs']
     files = [p for p in files if p.name.startswith("rustbox_sys-") and "fn paths::" in p.read_text()]
-    poll = "rustbox_sys sandbox::filter::promoted[28] _1 = [const libc::SYS_ppoll"
+    poll = "rustbox_sys sandbox::filter::promoted[29] _1 = [const libc::SYS_ppoll"
     tail = "]; _0 = &_1; return;"
     variants = [(poll+tail, poll+", const libc::SYS_poll"+tail)]
     return certify(arch, out, files, "sysplatform", "Platform", "PlatformConstants",
-                   crates, 92, names, x86, scope, x86_constants=variants)
+                   crates, 93, names, x86, scope, x86_constants=variants)

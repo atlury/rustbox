@@ -13,10 +13,24 @@ def follow (job : Nat) : Bool := if @follow@ then job != @tag@ else true
 def bothParents : Bool := @parents@
 def comparesIDs : Bool := @compare@
 def tracksTree : Bool := @tree@
-def gate (moveJob tree : Bool) : Bool := @gate@
+inductive Mode where
+  | copy | rename | swap | invalid
+  deriving DecidableEq
+
+def disabledInitially : Bool := @default@
+def exchangeOption : Bool := @option@
+def exchangeFlag : Nat := @flag@
+def forwarded : Bool := @forwarded@
+def carried : Bool := @carried@
+def requestedSwap (requested : Bool) (job : Nat) : Bool := @request@
+def exchanges (swap : Bool) : Bool := @exchange@
+def readPins (swap : Bool) : Bool := @read@
+def mode (narrow swap : Bool) : Mode := @mode@
+def extra (dir narrow : Bool) : Nat := @pin@
+def gate (moveJob swap : Bool) : Bool := @gate@
 def step (more failed saved different : Bool) : Action := @step@
-def source : Nat := @src@
-def rights (narrow : Bool) : Nat := @dst@
+def source (swap : Bool) : Nat := @src@
+def rights (swap narrow tree : Bool) : Nat := @dst@
 
 -- A missing mount ID represents a failed lookup. Each back edge consumes
 -- one parent. The first differing ID ends the scan before the next lookup.
@@ -33,10 +47,31 @@ theorem parentMount : query ∧ mask = 4096 ∧
 
 theorem prepare (job : Nat) : follow job = false ↔ job = 3 := by simp [follow]
 
-theorem forFiles : bothParents ∧ comparesIDs ∧ tracksTree ∧ source = 8240 ∧
-    (∀ moveJob tree : Bool, gate moveJob tree = (moveJob && !tree)) ∧
-    rights false = 32766 ∧ rights true = 16248 ∧
-    (rights true &&& rights false) = rights true ∧ (rights true &&& 16390) = 0 := by decide
+theorem setExchange (requested : Bool) (job : Nat) :
+    requestedSwap requested job = true ↔ requested ∧ job = 3 := by
+  cases requested <;> simp [requestedSwap]
+
+theorem exchangeCall : disabledInitially ∧ exchangeOption ∧ exchangeFlag = 2 ∧
+    forwarded ∧ mode true true = .swap := by decide
+
+theorem move : carried ∧ ∀ swap : Bool,
+    exchanges swap = swap ∧ readPins swap = !swap := by decide
+
+theorem filter : ∀ narrow swap : Bool,
+    mode narrow swap = if !narrow then .copy else if swap then .swap else .rename := by decide
+
+theorem forFiles : bothParents ∧ comparesIDs ∧ tracksTree ∧ source false = 8240 ∧
+    (∀ moveJob swap : Bool, gate moveJob swap = (moveJob && !swap)) ∧
+    (∀ tree : Bool, rights false false tree = 32766) ∧
+    rights false true false = 16248 ∧ rights false true true = 16376 := by decide
+
+theorem treeRights : ∀ dir narrow : Bool,
+    extra dir narrow = (if dir && narrow then 8128 else 0) ∧
+    (rights false true dir &&& 16390) = 0 ∧
+    (source false ||| extra true true ||| 8) = rights false true true := by decide
+
+theorem bothDirections : ∀ tree : Bool, source true = rights true true tree ∧
+    source true = 16368 ∧ (source true &&& 16398) = 0 := by decide
 
 theorem nextParent : ∀ more failed saved different : Bool,
     step more failed saved different =

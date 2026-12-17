@@ -39,6 +39,7 @@ pub struct Files<'a> {
     suffix: Vec<u8>,
     proc: Fd,
     link_errors: Vec<(Vec<u8>, bool, i32)>,
+    exchange: bool,
 }
 impl Deref for Files<'_> {
     type Target = Sys;
@@ -209,6 +210,7 @@ impl<'a> Files<'a> {
             suffix: Vec::new(),
             proc: crate::pin_directory(b"/proc/self/fd")?,
             link_errors: Vec::new(),
+            exchange: false,
         })
     }
     pub fn paths(&self) -> Paths {
@@ -225,6 +227,10 @@ impl<'a> Files<'a> {
             dir: crate::pin_directory(root)?,
         });
         Ok(())
+    }
+    /// Only a move with --exchange may install an entry in the source parent.
+    pub fn set_exchange(&mut self, exchange: bool) {
+        self.exchange = exchange && matches!(self.job, Job::Move);
     }
     pub fn prepare(
         &mut self,
@@ -288,7 +294,7 @@ impl<'a> Files<'a> {
         self.suffix = suffix.to_vec();
         self.ancestors = parents;
 
-        if self.job != Job::Link {
+        if self.job != Job::Link && !self.exchange {
             for p in src {
                 // Move the link itself, even when its target is a directory.
                 if let Ok(pin) = self.paths().pin(p, !matches!(self.job, Job::Move)) {
@@ -308,7 +314,7 @@ impl<'a> Files<'a> {
             .map(|(_, _, p)| &p.0)
             .collect::<Vec<_>>();
         super::attributes::pin_page(None, self.job == Job::Extract)?;
-        sandbox::for_files(self.job, &ip, &op, &reads, self.proc.0)?;
+        sandbox::for_files(self.job, &ip, &op, &reads, self.proc.0, self.exchange)?;
         self.sealed = true;
         Ok(())
     }

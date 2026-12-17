@@ -12,7 +12,7 @@ def validate(arch, files, out):
         "primitives::password::Secret": "tuple 0",
         "primitives::flush::Flush": "All File Data Filesystem",
         "primitives::files::Slot": "named path base dir rel",
-        "primitives::files::Files": "named sys job sealed ancestors source_pins inputs outputs suffix proc link_errors",
+        "primitives::files::Files": "named sys job sealed ancestors source_pins inputs outputs suffix proc link_errors exchange",
         "primitives::removal::Removal": "tuple 0",
         "primitives::attributes::AttrOp": "Mode Owner Read Xattr Acl Touch1",
         "primitives::attributes::Handle": "named pin data",
@@ -39,7 +39,7 @@ def validate(arch, files, out):
              "splitWrite splitFinish shred shredArg finishData checkedParent rename shredUnlink output "
              "resize resizeArg resizeMode descriptor resizeFinish resizeOpen transfer flags valid data "
              "openWrite openInput setFlags clearDirect partialWrite read boottime sync installSignal "
-             "ignoreSignal poll syncParent outputKey stagePair").split()
+             "ignoreSignal poll syncParent outputKey stagePair setExchange").split()
     scope = ("at2 attr_bytes attr_path attributes data_fd directory_records empty_path entries "
              "environment files flags flush handle list listing lookup_arg lookup_page part_with "
              "password pin_at pin_operand removal resize shred split transfer valid").split()

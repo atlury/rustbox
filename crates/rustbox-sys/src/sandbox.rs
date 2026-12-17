@@ -37,7 +37,7 @@ enum ExtraIo<'a> {
     Resize { write: bool, entropy: bool, reads: &'a [&'a Fd] },
     Wipe { files: &'a [i32], remove: bool },
     Terminal(i32, bool),
-    Files(Job, i32),
+    Files(Job, i32, bool, bool), // job, proc fd, rename only, exchange
     Remove,
     Attrs(AttrOp),
     Entries(EntryOp),
@@ -228,27 +228,15 @@ pub(super) fn for_files(
     dst: &[&Fd],
     reads: &[&Fd],
     proc_fd: i32,
+    exchange: bool,
 ) -> Result<(), String> {
     let rules = ruleset()?;
-    let mut tree = false;
-    for f in reads {
-        let dir = super::stat(f.0)?.st_mode & libc::S_IFMT == libc::S_IFDIR;
-        tree |= dir;
-        add_rule(&rules, f.0, READ_FILE | if dir { READ_DIR } else { 0 }, "confine file operand")?;
-    }
-    let src_access = match job {
-        Job::Move => REFER | REMOVE,
-        Job::Link | Job::Copy => REFER,
-        Job::Install | Job::Compress | Job::Extract | Job::Inspect | Job::Insert | Job::Unload => 0,
-    };
-    for f in src {
-        add_rule(&rules, f.0, src_access, "confine file operand")?;
-    }
     // A reparented file must not acquire extra access at the destination.
     // Keep writable output files for batches that may need a copy.
     // The IDs refer to the already pinned parents, not the operand strings.
-    let mut rename_only = job == Job::Move && !tree;
-    if rename_only {
+    let mut rename_only = job == Job::Move;
+    let exchange = rename_only && exchange;
+    if rename_only && !exchange {
         let mut mount = None;
         for dir in src.iter().chain(dst) {
             let id = parent_mount_id(dir)?;
@@ -262,6 +250,33 @@ pub(super) fn for_files(
             }
         }
     }
+    const MAKE_NON_DIR: u64 = (1 << 6) | MAKE_REG | (0xf << 9);
+    const MAKE_DIR: u64 = 1 << 7;
+    const SWAP: u64 = REFER | REMOVE | MAKE_DIR | MAKE_NON_DIR;
+    let mut tree = false;
+    for f in reads {
+        let dir = super::stat(f.0)?.st_mode & libc::S_IFMT == libc::S_IFDIR;
+        tree |= dir;
+        let mut access = READ_FILE;
+        if dir {
+            access |= READ_DIR;
+            if rename_only {
+                // Match destination creation rights on the moved tree itself,
+                // without granting them on its parent or other source entries.
+                access |= MAKE_DIR | MAKE_NON_DIR;
+            }
+        }
+        add_rule(&rules, f.0, access, "confine file operand")?;
+    }
+    let src_access = match job {
+        Job::Move if exchange => SWAP,
+        Job::Move => REFER | REMOVE,
+        Job::Link | Job::Copy => REFER,
+        Job::Install | Job::Compress | Job::Extract | Job::Inspect | Job::Insert | Job::Unload => 0,
+    };
+    for f in src {
+        add_rule(&rules, f.0, src_access, "confine file operand")?;
+    }
     for f in dst {
         let access = match job {
             Job::Inspect | Job::Insert | Job::Unload => return Err("read-only job has outputs".into()),
@@ -270,11 +285,11 @@ pub(super) fn for_files(
                 READ_DIR | READ_FILE | WRITE | MAKE_REG | TRUNCATE | REMOVE | (1 << 7) | REFER
             }
             Job::Extract => READ_DIR | READ_FILE | WRITE | MAKE_REG | REMOVE | (1 << 7) | (1 << 12) | REFER,
+            Job::Move if exchange => SWAP,
             Job::Move if rename_only => {
                 // Entry creation rights for char, regular, socket, FIFO, block
                 // and symlink. Retain directory reads for numbered backups.
-                const MAKE_NON_DIR: u64 = (1 << 6) | MAKE_REG | (0xf << 9);
-                READ_DIR | REFER | REMOVE | MAKE_NON_DIR
+                READ_DIR | REFER | REMOVE | MAKE_NON_DIR | if tree { MAKE_DIR } else { 0 }
             }
             Job::Copy | Job::Move => ((TRUNCATE << 1) - 1) & !1,
         };
@@ -283,7 +298,7 @@ pub(super) fn for_files(
     seal(&rules)?;
     drop(rules);
     let roots: Vec<&Fd> = src.iter().chain(dst).chain(reads).copied().collect();
-    filter(&[], None, false, None, true, &[], false, Some(ExtraIo::Files(job, proc_fd)), false, &roots)
+    filter(&[], None, false, None, true, &[], false, Some(ExtraIo::Files(job, proc_fd, rename_only, exchange)), false, &roots)
 }
 
 pub(super) fn for_attributes(op: AttrOp) -> Result<(), String> {
@@ -679,7 +694,7 @@ fn filter(
             || matches!(extra_io, Some(ExtraIo::Process(Access::Tee | Access::Dd)))
             || matches!(
                 extra_io,
-                Some(ExtraIo::Files(job, _))
+                Some(ExtraIo::Files(job, _, false, _))
                     if !matches!(job, Job::Inspect | Job::Insert | Job::Unload | Job::Link)
             );
         if uncond_read {
@@ -945,7 +960,7 @@ fn filter(
                     None
                 }
                 Some(ExtraIo::Audit(fd)) => Some(fd),
-                Some(ExtraIo::Files(job @ (Job::Inspect | Job::Insert | Job::Unload), _)) => {
+                Some(ExtraIo::Files(job @ (Job::Inspect | Job::Insert | Job::Unload), ..)) => {
                     if job == Job::Insert {
                         emit_arg_in(&mut code, libc::SYS_finit_module, 32, &[0, 4])?;
                     } else if job == Job::Unload {
@@ -953,7 +968,25 @@ fn filter(
                     }
                     None
                 }
-                Some(ExtraIo::Files(job, _)) => {
+                Some(ExtraIo::Files(Job::Move, _, true, exchange)) => {
+                    // Landlock requires MAKE rights for renames. Do not enable
+                    // mkdir, mknod or symlink here. Only exchange needs flag 2.
+                    if exchange {
+                        emit_arg_eq(&mut code, libc::SYS_renameat2, 48, 2);
+                    } else {
+                        emit_arg_in(&mut code, libc::SYS_renameat2, 48, &[0, libc::RENAME_NOREPLACE])?;
+                        allow_nrs.extend([
+                            libc::SYS_getcwd as u32,
+                            libc::SYS_getdents64 as u32,
+                            libc::SYS_readlinkat as u32,
+                            libc::SYS_unlinkat as u32,
+                            libc::SYS_linkat as u32,
+                            libc::SYS_faccessat2 as u32,
+                        ]);
+                    }
+                    None
+                }
+                Some(ExtraIo::Files(job, ..)) => {
                     allow_nrs.extend([
                         libc::SYS_getcwd as u32,
                         libc::SYS_getdents64 as u32,
@@ -1355,8 +1388,8 @@ fn filter(
 
         // Terminal openat policy: all non-openat syscalls deny immediately here.
         code.extend([ins(BPF_EQUAL, 1, 0, libc::SYS_openat as u32), DENY]);
-        if let Some(ExtraIo::Files(job, proc_fd)) = extra_io {
-            let read_only = matches!(job, Job::Inspect | Job::Insert | Job::Unload);
+        if let Some(ExtraIo::Files(job, proc_fd, rename_only, _)) = extra_io {
+            let read_only = rename_only || matches!(job, Job::Inspect | Job::Insert | Job::Unload);
             if !read_only && job != Job::Link {
                 code.extend([
                     ins(BPF_LOAD, 0, 0, 32),

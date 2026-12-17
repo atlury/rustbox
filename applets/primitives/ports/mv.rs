@@ -554,6 +554,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         .iter()
         .map(|p| target_path_for(p, &dst_arg, dst_is_dir, false))
         .collect();
+    sys.set_exchange(exchange);
     let stages = match super::copy_common::prepare_staged(
         sys,
         srcs,
