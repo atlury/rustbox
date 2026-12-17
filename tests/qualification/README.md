@@ -156,7 +156,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,728 | 3,716 |
+| Direct checks in [effects.py](effects.py) | 3,744 | 3,732 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | Extra lexical outputs replayed in four pairs each | 15 | 15 |
@@ -170,7 +170,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `802e23f7`, all four installations passed the direct checks and
+At `15d4529a`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
 byte. The [toolchain replay](../toolchain/README.md#production-qualification)
@@ -253,7 +253,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 48 incomplete or misattributed reports.
+to check rejection of 58 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -296,8 +296,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 70 proof results
-on each architecture. All 147 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 76 proof results
+on each architecture. All 159 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -317,11 +317,12 @@ on each architecture. All 147 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `802e23f7` executable set, 64 contracts pass all four checks.
+On the `15d4529a` executable set, 64 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers the other
-41. Five partial rows cover [staged outputs](#staged-outputs) for
-`cp`, `mv`, `install` and `ginstall`, plus [move identity](#move-identity).
+41. Seven partial rows cover [staged outputs](#staged-outputs) for
+`cp`, `mv`, `install` and `ginstall`, plus three [move operations](#move-identity)
+for non-directories, directories and exchange.
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 301 names in 31 families with incomplete inventories.
@@ -517,17 +518,23 @@ responds remain open.
 ### Move identity
 
 A successful rename preserves the inode, including its other links.
-In each guest, run `--move-identity` and `--move-entries` as separate
-arguments to `/effects.py` after the installed bin directory. Both sets
-also run in the direct sweep. The table gives failures per installation
-on both architectures, in both profiles.
+Pass each option below to `python3 /effects.py /full/usr/bin` inside
+the disposable guest. Repeat with `/compact/usr/bin`. The table gives
+failures per installation on both architectures and profiles. A dash
+means this campaign did not run that option on the older build.
 
-| Guest option | Cases | `3f360138` | `802e23f7` |
-| --- | ---: | ---: | ---: |
-| `--move-identity` | 12 | 8 | 0 |
-| `--move-entries` | 8 | 6 | 0 |
-| `--move-rebind` (separate) | 6 | 3 | 0 |
-| `--move-batches` (separate, open) | 5 | 5 | 5 |
+| Guest option | Cases | `3f360138` | `802e23f7` | `15d4529a` |
+| --- | ---: | ---: | ---: | ---: |
+| `--move-identity` | 12 | 8 | 0 | 0 |
+| `--move-entries` | 8 | 6 | 0 | 0 |
+| `--move-rebind` | 6 | 3 | 0 | 0 |
+| `--move-batches` | 5 | 5 | 5 | 1 |
+| `--move-exchange` | 6 | — | 4 | 0 |
+| `--move-peers` | 8 | — | 8 | 0 |
+| `--move-mixed` | 4 | — | 4 | 4 |
+
+The direct sweep includes 36 cases from the first five rows. The one
+mixed-mount case in `--move-batches` and the last two rows run separately.
 
 The first six identity cases failed at `1176bd2e`. The expanded
 identity tests also failed eight times at `81627c36`. Check relative,
@@ -547,25 +554,61 @@ aside and put peer files at the original paths. Acceptance must move
 the original inode between the pinned directories, keeping the old
 destination through its other link. Refusal must preserve everything.
 Check both link counts, bytes, metadata, streams and status. All three
-acceptance cases used to lose the source link. The six cases run
-separately from the direct totals.
+acceptance cases used to lose the source link. The six cases now run
+in the direct sweep.
+
+`--move-batches` checks an empty tree, a tree with a child, an exchange,
+two files from different mounts and a file alongside a tree on one
+mount. For each incoming directory the target parent's link count must
+increase by one. The early test incorrectly held it constant. The table
+uses the corrected expectation on the previous and current builds.
+
+`--move-exchange` checks regular entries, a dangling symlink, two trees
+and a file exchanged with a directory. Both original identities must
+survive, including the old hard links, the child inode and the change
+in the parent link count. Require unchanged entries for a missing target
+and for an exchange across filesystems.
 
 [Linux Landlock](https://docs.kernel.org/userspace-api/landlock.html)
 can return `EXDEV` when a rename would give the moved object additional
 access. That error alone cannot establish that the mounts differ.
 The [compiled checks](../release-mir/README.md#move-parent-mounts)
-cover the narrower output rights for a non-directory batch with
-matching parent mounts. Assume stable directory bindings and file
-types, a kernel that supplies mount IDs, ordinary rename semantics,
-returning calls and serviced output. The checks leave arbitrary
-concurrent replacements and unresponsive devices open.
+cover the selected rights and rename flags. When all parent mount IDs
+match, an ordinary move permits creation of the required entry types
+at the destination. A moving tree carries the corresponding rights on
+its pinned directory. Exchange requires both parents to accept an
+incoming entry and uses only the exchange flag. Assume stable pinned
+objects and file types, a kernel that reports mount IDs, local atomic
+rename semantics, returning calls and serviced output.
 
-**Open failures.** Run `--move-batches` separately on the same guests.
-Moving an empty directory or a directory with a child loses identity.
-An exchange across parents returns permission denied. A directory
-in the batch or a source on another mount can also cause a regular
-file on the destination mount to be copied. The five failures per
-installation remain outside the direct pass counts.
+**Overlapping exchanges.** In `--move-peers`, hold each of two successful
+exchanges in the verbose write to its own full pipe. Verify the swapped
+inodes after the first and the restored pair after the second. Replace
+the destination parent with a peer tree. Release the pipes in each
+order, closing one reader. The drained command must exit successfully
+with the exact verbose line. Require SIGPIPE with the default disposition
+and status 1 with a broken-pipe diagnostic when SIGPIPE is ignored.
+Neither outcome may undo a committed exchange or change the peer.
+At `802e23f7` the first exchange failed before reaching the write.
+
+[MoveExchange](../../proofs/MoveExchange.tla) explores 242 states for
+two callers, two pinned parents, one replacement, and returning
+exchange or refusal. Each reader drains or closes. TLC checks the
+parity of successful swaps, preservation of the replacement, status
+and eventual exit under weak fairness. Splitting a swap into a partial
+update, redirecting a call and rolling back after output failure each
+violate preservation. Waiting forever on a closed pipe deadlocks.
+This bound excludes unresponsive peers and changes to individual
+leaf entries by other callers.
+
+**Open mixed-mount failure.** The batch can still select copy permissions
+for all entries when only one source crosses mounts. In addition to the
+one failing batch case, `--move-mixed` tests both operand orders, keeping
+a second link to the local file. The verbose case copies the local file
+and loses its identity. With `--no-copy` both sources are refused. Only
+the foreign source should be refused and the local rename should still
+succeed. All five failures per installation remain outside the direct
+counts and block qualification.
 
 ### Directory-only removal
 
@@ -744,7 +787,7 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 14,888 direct checks,
+The two architectures and two profiles contribute 14,952 direct checks,
 including 9,088 writer pairs and 2,272 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the
