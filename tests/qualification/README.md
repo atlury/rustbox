@@ -156,10 +156,10 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 2,816 | 2,806 |
-| Boundary cases replayed in three pairs each | 339 | 338 |
-| Successful output cases replayed in three pairs each | 156 | 155 |
-| One-byte short-write cases | 495 | 493 |
+| Direct checks in [effects.py](effects.py) | 3,387 | 3,375 |
+| Boundary cases replayed in four pairs each | 351 | 350 |
+| Successful output cases replayed in four pairs each | 156 | 155 |
+| One-byte short-write cases | 507 | 505 |
 | Permission failures overlapping successful changes | 44 | 44 |
 | Names with successful output replays | 154 | 153 |
 | Names with rejected stdout including paired checks | 159 | 158 |
@@ -194,6 +194,20 @@ omit the unsupported switches from help. The [compiled checks](../release-mir/RE
 cover the option tables and selected error exits. These tests do not
 inspect security labels on a live SELinux or SMACK filesystem.
 
+At `ff5c1dc2`, `ls`, `dir` and `vdir` accepted `-Z` and `--context` but
+produced ordinary listings. `id` always refused these requests even though
+its help advertised them. For each name check both options and an explicit
+label argument. Require an unchanged snapshot, empty stdout, a diagnostic
+and status 2 for the listings or 1 for `id`. Check all four help texts.
+
+The previous 72 help footers pointed to GNU for Rustbox issues. They now
+share the project issue URL. A separate guest run invoked `--help` on all
+310 full and 309 compact names, then repeated with stdout on `/dev/full`.
+Of those, 292 full and 291 compact commands wrote to stdout on the first
+run. All those writers reported failure with a diagnostic on the second.
+Some commands treat the argument as an operand. These observations add
+no credit to the direct checks or to option semantics.
+
 ### Output checks
 
 For repeatable output checks, first require the expected bytes or output
@@ -225,7 +239,7 @@ with the installed sweep directory and the fresh output directory of
 [check-proofs.py](../check-proofs.py) for the same revision. The report
 tracks each installed spelling separately across both architectures.
 Both command columns give exit codes for a delayed reader and a failed
-sink. The latter must agree across all four failures. A blank positive
+sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
 workload (156 names per profile). Other checks still exercise successful
 operations, including silent commands. The `pgrep` parent PID varies
@@ -265,33 +279,39 @@ child. Inputs must fit the guest pipe. Each pair has an eight-second limit.
    wait for that writer to exit, then drain the second pipe through EOF.
 3. Repeat with the draining reader first. Both pipe tests inherit ignored
    SIGPIPE so the writer can handle the error.
-4. Separately allow exactly one byte before a 64 KiB file limit with
+4. Hold the first writer and give the peer a separate full pipe with
+   O_NONBLOCK. Keep the reader open. Require the peer to exit before
+   unblocking the first writer, except when `flock` first has to acquire
+   the lock. Verify the entire padding and EOF on the nonblocking pipe.
+5. Separately allow exactly one byte before a 64 KiB file limit with
    SIGXFSZ ignored. Require the expected first byte and failure status.
    Random identifiers must start with a lowercase hexadecimal digit.
 
-Both waits must coexist before releasing either pipe. For `flock` the
+For cases 2 and 3 both waits must coexist before releasing either pipe. For `flock` the
 second caller instead waits in the kernel for the first caller's lock.
 After the first exits, observe the second blocked in write before releasing
 it. This establishes overlap at those waits. It cannot force every internal
 critical section to overlap.
 
-Full has 322 stderr and 17 stdout boundary pairs. Compact omits
+Full has 334 stderr and 17 stdout boundary pairs. Compact omits
 `objdump` on stderr. Nineteen silent boundaries get separate emitting
 cases. For `true` and `false` test both information options, ignored
 extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 11,244 direct checks,
-including 5,928 writer pairs and 1,976 one-byte failures. The
+The two architectures and two profiles contribute 13,524 direct checks,
+including 8,096 writer pairs and 2,024 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the
 two extracted loops. They assume returning calls.
 
 [WriterProgress](../../proofs/WriterProgress.tla) checks three units of
 output, partial delivery, optional locking and at most one interruption per
-writer. TLC visited 1,191 states. Waiting for exit before draining and
-withholding a lock after exit must each produce a deadlock. The model
+writer. A nonblocking failure consumes no bytes and precedes the first
+delivery unless the caller waits on a lock. TLC visited 1,284 states.
+Waiting for exit before draining, withholding a lock after exit and
+refusing to return on a full nonblocking pipe each produced a deadlock. The model
 assumes weak fairness, independent sinks and a responsive reader. Shared
 sinks, arbitrary helper lifetimes and unreturning calls remain open.
 

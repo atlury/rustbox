@@ -64,12 +64,12 @@ primitives hashes fn ports::hash(_1: &[u8], _2: &[&[u8]]) -> core::result::Resul
 53 return;
 
 primitives checksums fn run_applet(_1: &[u8], _2: &[&[u8]], _3: &mut rustbox_sys::primitives::Sys) -> i32 {
-1 _4 = FixedDigestSpec { alg: const DigestAlg::Sha512, version_name: const "sha512sum", display_alg: const "SHA512", sha2_info_doc: const true }; goto -> bb54;
-45 _4 = FixedDigestSpec { alg: const DigestAlg::Sha384, version_name: const "sha384sum", display_alg: const "SHA384", sha2_info_doc: const true }; goto -> bb54;
-46 _4 = FixedDigestSpec { alg: const DigestAlg::Sha256, version_name: const "sha256sum", display_alg: const "SHA256", sha2_info_doc: const true }; goto -> bb54;
-47 _4 = FixedDigestSpec { alg: const DigestAlg::Sha224, version_name: const "sha224sum", display_alg: const "SHA224", sha2_info_doc: const true }; goto -> bb54;
-48 _4 = FixedDigestSpec { alg: const DigestAlg::Sha1, version_name: const "sha1sum", display_alg: const "SHA1", sha2_info_doc: const false }; goto -> bb54;
-49 _4 = FixedDigestSpec { alg: const DigestAlg::Md5, version_name: const "md5sum", display_alg: const "MD5", sha2_info_doc: const false }; goto -> bb54;
+1 _4 = FixedDigestSpec { alg: const DigestAlg::Sha512, version_name: const "sha512sum", display_alg: const "SHA512" }; goto -> bb54;
+45 _4 = FixedDigestSpec { alg: const DigestAlg::Sha384, version_name: const "sha384sum", display_alg: const "SHA384" }; goto -> bb54;
+46 _4 = FixedDigestSpec { alg: const DigestAlg::Sha256, version_name: const "sha256sum", display_alg: const "SHA256" }; goto -> bb54;
+47 _4 = FixedDigestSpec { alg: const DigestAlg::Sha224, version_name: const "sha224sum", display_alg: const "SHA224" }; goto -> bb54;
+48 _4 = FixedDigestSpec { alg: const DigestAlg::Sha1, version_name: const "sha1sum", display_alg: const "SHA1" }; goto -> bb54;
+49 _4 = FixedDigestSpec { alg: const DigestAlg::Md5, version_name: const "md5sum", display_alg: const "MD5" }; goto -> bb54;
 50 _7 = core::option::Option::<FixedDigestSpec>::None; _0 = run_checksum_applet(const false, move _1, move _2, move _7, move _3) -> [return: bb53, unwind unreachable];
 51 _6 = core::option::Option::<FixedDigestSpec>::None; _0 = run_checksum_applet(const true, move _1, move _2, move _6, move _3) -> [return: bb52, unwind unreachable];
 52 goto -> bb56;

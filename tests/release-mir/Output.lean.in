@@ -1,13 +1,6 @@
 namespace Checked
 set_option autoImplicit false
 
--- Pair each request with the reply it received. Only a positive count
--- accepts bytes. Excess replies after a return have no corresponding request.
-def accepted : List Bytes → List Reply → Bytes
-  | b :: bs, .count n :: rs => b.take n ++ accepted bs rs
-  | _ :: bs, .error _ :: rs => accepted bs rs
-  | _, _ => []
-
 def progress : List Reply → Nat
   | [] => 0
   | .error e :: rs => if e = 4 then progress rs else 1 + progress rs

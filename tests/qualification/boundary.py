@@ -58,7 +58,7 @@ def drain(reader,pad):
 
 
 def paired(cmd, data, env, fault, emits, order):
-    """Hold one caller in write while its peer starts. Join in launch order."""
+    """Hold one caller in write while its peer starts."""
     with deadline((cmd,order)) as stack:
         full = stack.enter_context(open('/dev/full','wb'))
         name = cmd[0].name
@@ -72,6 +72,8 @@ def paired(cmd, data, env, fault, emits, order):
                 streams[fault] = full
             elif emits:
                 reader,writer,pad = filled(stack)
+                if broken and order=='nonblock':
+                    os.set_blocking(writer.fileno(),False)
                 streams[fault] = writer
             inp,feed = pipe(stack)
             if len(data)>fcntl.fcntl(feed,fcntl.F_GETPIPE_SZ) or feed.write(data)!=len(data):
@@ -82,7 +84,12 @@ def paired(cmd, data, env, fault, emits, order):
             stack.callback(task.kill)
             if reader:
                 writer.close()
-                stalled(task,name,fault,lock=bool(calls) and name=='flock')
+                if broken and order=='nonblock' and name!='flock':
+                    # A full nonblocking pipe has a live reader but no space.
+                    # The failing caller must exit before its peer can resume.
+                    task.wait()
+                else:
+                    stalled(task,name,fault,lock=bool(calls) and name=='flock')
             calls.append((task,streams,broken,reader))
 
         if emits and order!='pair':
@@ -92,12 +99,16 @@ def paired(cmd, data, env, fault, emits, order):
         for task,streams,broken,reader in calls:
             captured = b''
             if reader:
-                if name=='flock' and task!=calls[0][0]:
-                    stalled(task,name,fault)
-                if broken:
-                    reader.close()
-                else:
+                if broken and order=='nonblock':
+                    task.wait()
                     captured = drain(reader,pad)
+                else:
+                    if name=='flock' and task!=calls[0][0]:
+                        stalled(task,name,fault)
+                    if broken:
+                        reader.close()
+                    else:
+                        captured = drain(reader,pad)
             def read(f):
                 if f is full:
                     return b''
@@ -131,7 +142,7 @@ def partial(cmd,data,env,fault,reference):
 
 
 def schedules(emits):
-    return ('pair','close-first','drain-first') if emits else ('pair',)
+    return ('pair','close-first','drain-first','nonblock') if emits else ('pair',)
 
 
 def exercise(stage, workspace, files, snapshot, run, record, env):
@@ -200,6 +211,15 @@ def exercise(stage, workspace, files, snapshot, run, record, env):
                     record(name,'prefix-'+kind,valid and code==expected and outbuf==(want if diag else b'')
                            and bool(errbuf)==(not diag) and before==snapshot(),result)
                     print('PREFIX',name,kind,code,len(prefix))
+
+    for name in ('id','ls','dir','vdir'):
+        for flag in ('-Z','--context','--context=label'):
+            args = flag if name=='id' else flag+' src'
+            check(name,args,1 if name=='id' else 2,label='label'+flag)
+        with workspace():
+            p = run([name,'--help'])
+            record(name,'label-help',p.returncode==0 and p.stdout and not p.stderr
+                   and b'--context' not in p.stdout and b'-Z' not in p.stdout,p.stderr)
 
     # A requested label must never be silently dropped. Include existing
     # hard-linked targets, creation and a mixed preservation list.

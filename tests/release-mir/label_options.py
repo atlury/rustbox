@@ -42,7 +42,7 @@ def accepts (names : List (List Nat)) (key : List Nat) : Bool :=
     claim('attributes',absent([list(x.encode()) for x in names],'context'))
     for cmd,key,n in [('cp','cp::SPECS::promoted[0]',33),('mv','mv::SPECS',14),
                       ('install','install::SPECS',17),('mkdir','mkdir::SPECS',3),
-                      ('nodes','MODE_SPECS',1)]:
+                      ('nodes','MODE_SPECS',1),('id','id::SPECS',7),('listing','ls::SPECS',58)]:
         longs,shorts = table(text,key,n)
         claim(cmd,' ∧ '.join([f'(90 : Nat) ∉ {shorts+keys}',absent(longs+common,'context'),
                               absent(longs+common,'preserve-context')]))
@@ -51,7 +51,7 @@ def accepts (names : List (List Nat)) (key : List Nat) : Bool :=
     # successors to return, permitting only cleanup after the status assignment.
     code = {sig.split('(')[0][3:]: instructions(body) for _,sig,body in bodies(text)
             if sig.startswith(('fn parse_cli(', 'fn cp::run(', 'fn mv::run(', 'fn install::run(',
-                               'fn mkdir::run(', 'fn mkfifo::run(', 'fn mknod::run('))}
+                               'fn id::run(', 'fn run_with_personality(', 'fn mkdir::run(', 'fn mkfifo::run(', 'fn mknod::run('))}
     def finish(g,pc):
         require(len(g[pc]),2)
         seen = set()
@@ -63,8 +63,8 @@ def accepts (names : List (List Nat)) (key : List Nat) : Bool :=
                 return
             pc = int(re.fullmatch(r'(?:goto -> bb|drop\(_\d+\) -> \[return: bb)(\d+)(?:, unwind unreachable\])?;',op)[1])
 
-    for cmd in ('cp','mv','install','mkdir','mkfifo','mknod','parse_cli'):
-        g = code[cmd if cmd=='parse_cli' else cmd+'::run']
+    for cmd in ('cp','mv','install','mkdir','mkfifo','mknod','id','run_with_personality','parse_cli'):
+        g = code[cmd if cmd in ('parse_cli','run_with_personality') else cmd+'::run']
         pc, = [i for i,row in enumerate(g) if re.search(r' = parse_(cli|getopt_long)\(',row[-1])]
         dst = g[pc][-1].split()[0]
         test, = edges(g[pc])
@@ -83,7 +83,8 @@ def accepts (names : List (List Nat)) (key : List Nat) : Bool :=
             require(g[err][0], '_0 = const 1_i32;' if cmd=='install' else
                     "_0 = core::result::Result::<ParsedArgs<'_>, i32>::Err(copy _6);")
         else:
-            require('const 1_i32' in g[pc][-1],True)
+            status = 2 if cmd=='run_with_personality' else 1
+            require(f'const {status}_i32' in g[pc][-1],True)
             require(g[err][0],f'_0 = copy (({dst} as Err).0: i32);')
         finish(g,err)
     cp = code['cp::run']
@@ -96,4 +97,4 @@ def accepts (names : List (List Nat)) (key : List Nat) : Bool :=
     path = out/(arch+'-labels.lean')
     path.write_text('\n'.join(source+[f'#print axioms {n}' for n in proofs]+['end Checked']))
     check_lean(path,proofs)
-    print(arch,len(proofs),'label exclusions and eight failure exits checked')
+    print(arch,len(proofs),'label exclusions and ten failure exits checked')

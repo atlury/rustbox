@@ -110,7 +110,7 @@ def direct(arch):
         section = lines[lines.index(begin)+1:lines.index(end)]
         cases = [s.split()[1:] for s in section if s.startswith('EFFECT ')]
         checks = {(n,k) for n,k,status in cases if status=='pass'}
-        count, writes = (2816,156) if mode=='full' else (2806,155)
+        count, writes = (3387,156) if mode=='full' else (3375,155)
         if {n for n,k in checks if k=='boundary'}!={p.name for p in (stage/arch/mode/'usr/bin').iterdir()}:
             raise ValueError((log,mode,'missing command boundary'))
         stalled = {n for n,k in checks if k.startswith('pair-') and k.endswith(('-stdout','-stderr'))}
@@ -122,7 +122,7 @@ def direct(arch):
             raise ValueError((log,mode,'missing denied caller'))
         for n,k in checks:
             if k.startswith('write-pair-') or (k.startswith('pair-') and k.endswith(('-stdout','-stderr'))):
-                for schedule in ('close-first','drain-first','prefix'):
+                for schedule in ('close-first','drain-first','nonblock','prefix'):
                     if (n,k.replace('pair-',schedule+'-',1)) not in checks:
                         raise ValueError((log,mode,n,k,schedule))
         if (sum(k.startswith('write-pair-') for _,k in checks)!=writes

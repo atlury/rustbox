@@ -12,6 +12,7 @@ for model in ('EntryRace','WriterProgress','DeniedPeer'):
     logs = {'tlc':'Model checking completed. No error has been found.', 'Stuck':'Deadlock reached'}
     if model=='WriterProgress':
         logs['Held'] = 'Deadlock reached'
+        logs['WouldBlock'] = 'Deadlock reached'
     else:
         logs['Replace'] = 'Invariant Preserved is violated'
     for tag,expected in logs.items():
@@ -22,7 +23,7 @@ for model in ('EntryRace','WriterProgress','DeniedPeer'):
 observed, prefixes, passed = {},{},set()
 for arch in ('aarch64','x86_64'):
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',2816),('compact',2806)]:
+    for mode,count in [('full',3387),('compact',3375)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -66,7 +67,7 @@ def outcome(arch,mode,name,label):
     if not item:
         sys.exit('missing writer result '+str((*key,label)))
     normal,broken,cmd = item
-    for order in ('close-first','drain-first'):
+    for order in ('close-first','drain-first','nonblock'):
         if observed.pop((*key,label.replace('pair-',order+'-',1)),None)!=item:
             sys.exit('inconsistent release order '+name)
     if prefixes.pop((*key,label.replace('pair-','',1)),None)!=broken:
@@ -79,8 +80,8 @@ def outcome(arch,mode,name,label):
         sys.exit('invalid writer result '+cmd)
     if label.startswith('pair-label'):
         flag = label[len('pair-label'):-len('-stderr')]
-        operands = {'mkdir':['new'],'mkfifo':['new'],'mknod':['new','p']}
-        if args[1:]!=[flag,*operands.get(name,['src','dst'])] or normal!='1':
+        operands = {'id':[],'ls':['src'],'dir':['src'],'vdir':['src'],'mkdir':['new'],'mkfifo':['new'],'mknod':['new','p']}
+        if args[1:]!=[flag,*operands.get(name,['src','dst'])] or int(normal)!=(2 if name in ('ls','dir','vdir') else 1):
             sys.exit('wrong label rejection '+cmd)
     if label.startswith('write-'):
         if normal!='0':
@@ -128,7 +129,7 @@ for name,group in sorted(rows.items()):
     pressure = sorted(k for k in cases if k.startswith('pair-') and k.endswith(('-stdout','-stderr')))
     if len(primary)!=1 or not pressure:
         sys.exit('missing output or diagnostic pressure for '+name)
-    if name in ('cp','mv','install','ginstall','mkdir','mkfifo','mknod'):
+    if name in ('cp','mv','install','ginstall','mkdir','mkfifo','mknod','id','ls','dir','vdir'):
         flags = {'-Z','--context'}
         if name!='mv':
             flags.add('--context=label')
@@ -136,7 +137,9 @@ for name,group in sorted(rows.items()):
             flags.add('--preserve-context')
         if name=='cp':
             flags.update(('--preserve=context','--preserve=mode,context','--no-preserve=context'))
-        required = {'label-help','literal-label'}
+        required = {'label-help'}
+        if name not in ('ls','dir','vdir','id'):
+            required.add('literal-label')
         for flag in flags:
             required.update(('label'+flag,'pair-label'+flag+'-stderr'))
         if not required <= cases:
@@ -160,10 +163,10 @@ for name,group in sorted(rows.items()):
     sinks = {k.split('-')[-1] for k in pressure}
     if replays:
         sinks.add('stdout')
-    fault = 'partial: full, disconnected and one-byte '+' and '.join(sorted(sinks))
+    fault = 'partial: full, nonblocking, disconnected and one-byte '+' and '.join(sorted(sinks))
     if name=='yes':
         fault += ', full stdout'
-    progress = 'partial: both release orders exited within 8 s'
+    progress = 'partial: both release orders and nonblocking pair exited within 8 s'
     if 'success' in cases and name!='sync':
         if not {'denied-close','denied-resume'} <= cases:
             sys.exit('missing denied caller for '+name)
@@ -179,7 +182,7 @@ for name,group in sorted(rows.items()):
         race += ' + one slot, two callers'
         fault += ' and denied directory writes'
         progress += ' + fair EntryRace model'
-    regular = sorted(k for k in cases if not k.startswith(('pair-','mixed-','contend','write-','close-first-','drain-first-','prefix-')))
+    regular = sorted(k for k in cases if not k.startswith(('pair-','mixed-','contend','write-','close-first-','drain-first-','nonblock-','prefix-')))
     report.append((name,' '.join(profiles),'partial: '+' '.join(regular),race,fault,progress,
                    ' | '.join(positive),' | '.join(outcomes)))
 

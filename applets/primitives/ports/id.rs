@@ -12,9 +12,8 @@ use rustbox_sys::primitives::Sys;
 
 use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
-const SPECS: [OptSpec<'static>; 8] = [
+const SPECS: [OptSpec<'static>; 7] = [
     OptSpec::short_flag(b'a'),
-    OptSpec::flag("context", b'Z'),
     OptSpec::flag("group", b'g'),
     OptSpec::flag("groups", b'G'),
     OptSpec::flag("name", b'n'),
@@ -32,8 +31,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "or (when USER omitted) for the current process.\n\n",
             "  -a\n",
             "         ignore, for compatibility with other versions\n",
-            "  -Z, --context\n",
-            "         print only the security context of the process\n",
             "  -g, --group\n",
             "         print only the effective group ID\n",
             "  -G, --groups\n",
@@ -114,7 +111,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut use_name = false;
     let mut use_real = false;
     let mut opt_zero = false;
-    let mut just_context = false;
 
     for ev in &parsed.events {
         match *ev {
@@ -126,7 +122,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
             }
             OptEvent::Option { val, .. } => match val {
                 x if x == b'a' as i32 => {}
-                x if x == b'Z' as i32 => just_context = true,
                 x if x == b'g' as i32 => just_group = true,
                 x if x == b'G' as i32 => just_group_list = true,
                 x if x == b'n' as i32 => use_name = true,
@@ -136,18 +131,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 _ => {}
             },
         }
-    }
-
-    if just_context {
-        emit_stderr(
-            sys,
-            &format_error(
-                program_name,
-                None,
-                b"--context (-Z) works only on an SELinux-enabled kernel",
-            ),
-        );
-        return 1;
     }
 
     if usize::from(just_user) + usize::from(just_group) + usize::from(just_group_list) > 1 {

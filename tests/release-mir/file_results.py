@@ -154,8 +154,13 @@ def validate(arch, files, out):
         progress[proof+"_failure"] = (
             f"(e : Int) (h : e ≠ 4) (extra rs : List Reply) (n : Nat) (p : WritePrefix rs n) "
             f"(b : Bytes) (lt : n < b.length) : let r := writeLoop {retry} {zero} (rs ++ .error e :: extra) b; "
-            f"r.2 = .failed (.os e) ∧ r.1.length = rs.length + 1 := prefix_error {zero} e h extra p b lt")
+            f"r.2 = .failed (.os e) ∧ r.1.length = rs.length + 1 ∧ "
+            f"accepted r.1 (rs ++ .error e :: extra) = b.take n := prefix_error {zero} e h extra p b lt")
         if sys:
+            wrong, _ = sys_write(instructions(body.replace("4: bb10,", "11: bb10,")))
+            progress["would_block"] = (
+                f": (writeLoop {retry} {zero} [.error 11, .count 1] [65]).2 = .failed (.os 11) ∧ "
+                f"(writeLoop {wrong} {zero} [.error 11, .count 1] [65]).2 = .done := by decide +kernel")
             stream(take, text, proofs)
             bad, zero = sys_write(instructions(body.replace("4: bb10,", "5: bb10,")))
             proofs["lost_retry"] = (f": writeLoop {bad} {zero} [.error 4, .count 1] [65] ≠ "

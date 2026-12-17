@@ -3140,7 +3140,7 @@ return;
 
 rustbox_primitives localeName fn normalize_locale_name(_1: &[u8]) -> alloc::vec::Vec<u8> {
 _4 = core::slice::<impl [u8]>::iter(copy _1) -> [return: bb1, unwind unreachable];
-_3 = &mut _4; _2 = <core::slice::Iter<'_, u8> as Iterator>::position::<{closure@applets/primitives/src/../ports/date.rs:244:59: 244:63}>(move _3, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:244:59: 244:63}) -> [return: bb2, unwind unreachable];
+_3 = &mut _4; _2 = <core::slice::Iter<'_, u8> as Iterator>::position::<{closure@applets/primitives/src/../ports/date.rs:240:59: 240:63}>(move _3, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:240:59: 240:63}) -> [return: bb2, unwind unreachable];
 _5 = discriminant(_2); switchInt(move _5) -> [0: bb4, 1: bb5, otherwise: bb3];
 unreachable;
 _10 = <[u8; 0] as Index<RangeFull>>::index(const ports::date::normalize_locale_name::promoted[0], const RangeFull) -> [return: bb8, unwind unreachable];
@@ -3149,7 +3149,7 @@ _9 = core::ops::RangeFrom::<usize> { start: copy _6 }; _10 = <[u8] as Index<core
 goto -> bb9;
 _7 = copy _1; goto -> bb9;
 _13 = core::slice::<impl [u8]>::iter(copy _7) -> [return: bb10, unwind unreachable];
-_12 = &mut _13; _11 = <core::slice::Iter<'_, u8> as Iterator>::position::<{closure@applets/primitives/src/../ports/date.rs:248:50: 248:54}>(move _12, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:248:50: 248:54}) -> [return: bb11, unwind unreachable];
+_12 = &mut _13; _11 = <core::slice::Iter<'_, u8> as Iterator>::position::<{closure@applets/primitives/src/../ports/date.rs:244:50: 244:54}>(move _12, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:244:50: 244:54}) -> [return: bb11, unwind unreachable];
 _14 = discriminant(_11); switchInt(move _14) -> [1: bb12, 0: bb28, otherwise: bb3];
 _15 = copy ((_11 as Some).0: usize); _19 = Add(copy _15, const 1_usize); _18 = RangeTo::<usize> { end: copy _19 }; _17 = <[u8] as Index<RangeTo<usize>>>::index(copy _7, move _18) -> [return: bb13, unwind unreachable];
 _16 = alloc::slice::<impl [u8]>::to_vec(move _17) -> [return: bb14, unwind unreachable];
@@ -3172,9 +3172,9 @@ return;
 
 rustbox_primitives localeLoad fn load_locale_time_data(_1: &mut rustbox_sys::primitives::Sys) -> core::option::Option<LocaleTimeData> {
 _8 = &(*_1); _9 = const b"LC_ALL" as &[u8] (PointerCoercion(Unsize, Implicit)); _7 = rustbox_sys::primitives::Sys::env_var(move _8, move _9) -> [return: bb1, unwind unreachable];
-_6 = core::option::Option::<alloc::vec::Vec<u8>>::filter::<{closure@applets/primitives/src/../ports/date.rs:265:17: 265:20}>(move _7, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:265:17: 265:20}) -> [return: bb2, unwind unreachable];
-_11 = &(*_1); _10 = {closure@applets/primitives/src/../ports/date.rs:266:18: 266:20} { sys: copy _11 }; _5 = core::option::Option::<alloc::vec::Vec<u8>>::or_else::<{closure@applets/primitives/src/../ports/date.rs:266:18: 266:20}>(move _6, move _10) -> [return: bb3, unwind unreachable];
-_13 = &(*_1); _12 = {closure@applets/primitives/src/../ports/date.rs:267:18: 267:20} { sys: copy _13 }; _4 = core::option::Option::<alloc::vec::Vec<u8>>::or_else::<{closure@applets/primitives/src/../ports/date.rs:267:18: 267:20}>(move _5, move _12) -> [return: bb4, unwind unreachable];
+_6 = core::option::Option::<alloc::vec::Vec<u8>>::filter::<{closure@applets/primitives/src/../ports/date.rs:261:17: 261:20}>(move _7, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:261:17: 261:20}) -> [return: bb2, unwind unreachable];
+_11 = &(*_1); _10 = {closure@applets/primitives/src/../ports/date.rs:262:18: 262:20} { sys: copy _11 }; _5 = core::option::Option::<alloc::vec::Vec<u8>>::or_else::<{closure@applets/primitives/src/../ports/date.rs:262:18: 262:20}>(move _6, move _10) -> [return: bb3, unwind unreachable];
+_13 = &(*_1); _12 = {closure@applets/primitives/src/../ports/date.rs:263:18: 263:20} { sys: copy _13 }; _4 = core::option::Option::<alloc::vec::Vec<u8>>::or_else::<{closure@applets/primitives/src/../ports/date.rs:263:18: 263:20}>(move _5, move _12) -> [return: bb4, unwind unreachable];
 _3 = <core::option::Option<alloc::vec::Vec<u8>> as Try>::branch(move _4) -> [return: bb5, unwind unreachable];
 _14 = discriminant(_3); switchInt(move _14) -> [0: bb7, 1: bb8, otherwise: bb6];
 unreachable;
@@ -3194,15 +3194,15 @@ _0 = core::option::Option::<LocaleTimeData>::None; goto -> bb39;
 _26 = &_2; _25 = <alloc::vec::Vec<u8> as Deref>::deref(move _26) -> [return: bb21, unwind unreachable];
 _24 = normalize_locale_name(move _25) -> [return: bb22, unwind unreachable];
 _32 = &_2; _31 = <alloc::vec::Vec<u8> as Deref>::deref(move _32) -> [return: bb23, unwind unreachable];
-_30 = core::slice::<impl [u8]>::split::<{closure@applets/primitives/src/../ports/date.rs:273:16: 273:20}>(move _31, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:273:16: 273:20}) -> [return: bb24, unwind unreachable];
-_29 = &mut _30; _28 = <core::slice::Split<'_, u8, {closure@applets/primitives/src/../ports/date.rs:273:16: 273:20}> as Iterator>::next(move _29) -> [return: bb25, unwind unreachable];
+_30 = core::slice::<impl [u8]>::split::<{closure@applets/primitives/src/../ports/date.rs:269:16: 269:20}>(move _31, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:269:16: 269:20}) -> [return: bb24, unwind unreachable];
+_29 = &mut _30; _28 = <core::slice::Split<'_, u8, {closure@applets/primitives/src/../ports/date.rs:269:16: 269:20}> as Iterator>::next(move _29) -> [return: bb25, unwind unreachable];
 _34 = &_2; _33 = <alloc::vec::Vec<u8> as Deref>::deref(move _34) -> [return: bb26, unwind unreachable];
 _27 = core::option::Option::<&[u8]>::unwrap_or(move _28, move _33) -> [return: bb27, unwind unreachable];
 _39 = &(*_1); _40 = const b"/usr/lib/locale/locale-archive" as &[u8] (PointerCoercion(Unsize, Implicit)); _38 = rustbox_sys::primitives::Sys::reader(move _39, move _40) -> [return: bb28, unwind unreachable];
 _37 = core::result::Result::<Reader, i32>::ok(move _38) -> [return: bb29, unwind unreachable];
 _36 = <core::option::Option<Reader> as Try>::branch(move _37) -> [return: bb30, unwind unreachable];
 _41 = discriminant(_36); switchInt(move _41) -> [0: bb31, 1: bb32, otherwise: bb6];
-_42 = move ((_36 as Continue).0: rustbox_sys::stream::Reader); _35 = move _42; _44 = &_35; _43 = {closure@applets/primitives/src/../ports/date.rs:277:19: 277:65} { archive_reader: copy _44 }; _47 = &_43; _48 = &_24; _49 = &_2; _50 = &_27; _46 = {closure@applets/primitives/src/../ports/date.rs:282:16: 282:44} { read_at: copy _47, norm: copy _48, raw: copy _49, base: copy _50 }; _45 = &_46; _0 = <{closure@applets/primitives/src/../ports/date.rs:282:16: 282:44} as Fn<()>>::call(move _45, const ()) -> [return: bb34, unwind unreachable];
+_42 = move ((_36 as Continue).0: rustbox_sys::stream::Reader); _35 = move _42; _44 = &_35; _43 = {closure@applets/primitives/src/../ports/date.rs:273:19: 273:65} { archive_reader: copy _44 }; _47 = &_43; _48 = &_24; _49 = &_2; _50 = &_27; _46 = {closure@applets/primitives/src/../ports/date.rs:278:16: 278:44} { read_at: copy _47, norm: copy _48, raw: copy _49, base: copy _50 }; _45 = &_46; _0 = <{closure@applets/primitives/src/../ports/date.rs:278:16: 278:44} as Fn<()>>::call(move _45, const ()) -> [return: bb34, unwind unreachable];
 _0 = <core::option::Option<LocaleTimeData> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) -> [return: bb33, unwind unreachable];
 drop(_24) -> [return: bb38, unwind unreachable];
 drop(_35) -> [return: bb35, unwind unreachable];
@@ -3214,7 +3214,7 @@ drop(_2) -> [return: bb40, unwind unreachable];
 goto -> bb41;
 return;
 
-rustbox_primitives localeIndex fn load_locale_time_data::{closure#4}(_1: &{closure@applets/primitives/src/../ports/date.rs:277:19: 277:65}, _2: &mut [u8], _3: i64) -> core::option::Option<usize> {
+rustbox_primitives localeIndex fn load_locale_time_data::{closure#4}(_1: &{closure@applets/primitives/src/../ports/date.rs:273:19: 273:65}, _2: &mut [u8], _3: i64) -> core::option::Option<usize> {
 _6 = <u64 as TryFrom<i64>>::try_from(move _3) -> [return: bb1, unwind unreachable];
 _5 = core::result::Result::<u64, core::num::TryFromIntError>::ok(move _6) -> [return: bb2, unwind unreachable];
 _4 = <core::option::Option<u64> as Try>::branch(move _5) -> [return: bb3, unwind unreachable];
@@ -3227,8 +3227,8 @@ _0 = core::result::Result::<usize, alloc::string::String>::ok(move _9) -> [retur
 goto -> bb10;
 return;
 
-rustbox_primitives localeData fn load_locale_time_data::{closure#5}(_1: &{closure@applets/primitives/src/../ports/date.rs:282:16: 282:44}) -> core::option::Option<LocaleTimeData> {
-_2 = [const 0_u8; 56]; _119 = no_retag copy ((*_1).0: &{closure@applets/primitives/src/../ports/date.rs:277:19: 277:65}); _7 = &mut _2; _6 = copy _7 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _5 = (copy _6, const 0_i64); _4 = <{closure@applets/primitives/src/../ports/date.rs:277:19: 277:65} as Fn<(&mut [u8], i64)>>::call(move _119, move _5) -> [return: bb1, unwind unreachable];
+rustbox_primitives localeData fn load_locale_time_data::{closure#5}(_1: &{closure@applets/primitives/src/../ports/date.rs:278:16: 278:44}) -> core::option::Option<LocaleTimeData> {
+_2 = [const 0_u8; 56]; _119 = no_retag copy ((*_1).0: &{closure@applets/primitives/src/../ports/date.rs:273:19: 273:65}); _7 = &mut _2; _6 = copy _7 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _5 = (copy _6, const 0_i64); _4 = <{closure@applets/primitives/src/../ports/date.rs:273:19: 273:65} as Fn<(&mut [u8], i64)>>::call(move _119, move _5) -> [return: bb1, unwind unreachable];
 _3 = <core::option::Option<usize> as Try>::branch(move _4) -> [return: bb2, unwind unreachable];
 _8 = discriminant(_3); switchInt(move _8) -> [0: bb4, 1: bb5, otherwise: bb3];
 unreachable;
@@ -3258,17 +3258,17 @@ _29 = copy ((_24 as Continue).0: u32); _23 = copy _29 as usize (IntToInt); switc
 _0 = <core::option::Option<LocaleTimeData> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) -> [return: bb28, unwind unreachable];
 goto -> bb102;
 _30 = Gt(copy _23, const 16384_usize); switchInt(move _30) -> [0: bb30, otherwise: bb31];
-_32 = [const 0_u8; 128]; _34 = &_31; _35 = &_23; _36 = &_16; _120 = no_retag copy ((*_1).0: &{closure@applets/primitives/src/../ports/date.rs:277:19: 277:65}); _37 = &mut _32; _33 = {closure@applets/primitives/src/../ports/date.rs:305:29: 305:56} { archive_hash: copy _34, nh_size: copy _35, nh_off: copy _36, read_at: copy _120, name_buf: copy _37 }; _42 = &mut _33; _121 = no_retag copy ((*_1).1: &alloc::vec::Vec<u8>); _44 = <alloc::vec::Vec<u8> as Deref>::deref(move _121) -> [return: bb32, unwind unreachable];
+_32 = [const 0_u8; 128]; _34 = &_31; _35 = &_23; _36 = &_16; _120 = no_retag copy ((*_1).0: &{closure@applets/primitives/src/../ports/date.rs:273:19: 273:65}); _37 = &mut _32; _33 = {closure@applets/primitives/src/../ports/date.rs:301:29: 301:56} { archive_hash: copy _34, nh_size: copy _35, nh_off: copy _36, read_at: copy _120, name_buf: copy _37 }; _42 = &mut _33; _121 = no_retag copy ((*_1).1: &alloc::vec::Vec<u8>); _44 = <alloc::vec::Vec<u8> as Deref>::deref(move _121) -> [return: bb32, unwind unreachable];
 _0 = core::option::Option::<LocaleTimeData>::None; goto -> bb102;
-_43 = (copy _44,); _41 = <{closure@applets/primitives/src/../ports/date.rs:305:29: 305:56} as FnMut<(&[u8],)>>::call_mut(move _42, move _43) -> [return: bb33, unwind unreachable];
-_122 = no_retag copy ((*_1).1: &alloc::vec::Vec<u8>); _123 = no_retag copy ((*_1).2: &alloc::vec::Vec<u8>); _46 = &mut _33; _45 = {closure@applets/primitives/src/../ports/date.rs:336:22: 336:24} { norm: copy _122, raw: copy _123, probe_key: copy _46 }; _40 = core::option::Option::<u32>::or_else::<{closure@applets/primitives/src/../ports/date.rs:336:22: 336:24}>(move _41, move _45) -> [return: bb34, unwind unreachable];
-_124 = no_retag copy ((*_1).3: &&[u8]); _125 = no_retag copy ((*_1).2: &alloc::vec::Vec<u8>); _126 = no_retag copy ((*_1).1: &alloc::vec::Vec<u8>); _48 = &mut _33; _47 = {closure@applets/primitives/src/../ports/date.rs:337:22: 337:24} { base: copy _124, raw: copy _125, norm: copy _126, probe_key: copy _48 }; _39 = core::option::Option::<u32>::or_else::<{closure@applets/primitives/src/../ports/date.rs:337:22: 337:24}>(move _40, move _47) -> [return: bb35, unwind unreachable];
+_43 = (copy _44,); _41 = <{closure@applets/primitives/src/../ports/date.rs:301:29: 301:56} as FnMut<(&[u8],)>>::call_mut(move _42, move _43) -> [return: bb33, unwind unreachable];
+_122 = no_retag copy ((*_1).1: &alloc::vec::Vec<u8>); _123 = no_retag copy ((*_1).2: &alloc::vec::Vec<u8>); _46 = &mut _33; _45 = {closure@applets/primitives/src/../ports/date.rs:332:22: 332:24} { norm: copy _122, raw: copy _123, probe_key: copy _46 }; _40 = core::option::Option::<u32>::or_else::<{closure@applets/primitives/src/../ports/date.rs:332:22: 332:24}>(move _41, move _45) -> [return: bb34, unwind unreachable];
+_124 = no_retag copy ((*_1).3: &&[u8]); _125 = no_retag copy ((*_1).2: &alloc::vec::Vec<u8>); _126 = no_retag copy ((*_1).1: &alloc::vec::Vec<u8>); _48 = &mut _33; _47 = {closure@applets/primitives/src/../ports/date.rs:333:22: 333:24} { base: copy _124, raw: copy _125, norm: copy _126, probe_key: copy _48 }; _39 = core::option::Option::<u32>::or_else::<{closure@applets/primitives/src/../ports/date.rs:333:22: 333:24}>(move _40, move _47) -> [return: bb35, unwind unreachable];
 _38 = <core::option::Option<u32> as Try>::branch(move _39) -> [return: bb36, unwind unreachable];
 _49 = discriminant(_38); switchInt(move _49) -> [0: bb37, 1: bb38, otherwise: bb3];
-_50 = copy ((_38 as Continue).0: u32); _51 = [const 0_u8; 8]; _127 = no_retag copy ((*_1).0: &{closure@applets/primitives/src/../ports/date.rs:277:19: 277:65}); _56 = &mut _51; _55 = copy _56 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _58 = <i64 as From<u32>>::from(move _50) -> [return: bb40, unwind unreachable];
+_50 = copy ((_38 as Continue).0: u32); _51 = [const 0_u8; 8]; _127 = no_retag copy ((*_1).0: &{closure@applets/primitives/src/../ports/date.rs:273:19: 273:65}); _56 = &mut _51; _55 = copy _56 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _58 = <i64 as From<u32>>::from(move _50) -> [return: bb40, unwind unreachable];
 _0 = <core::option::Option<LocaleTimeData> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) -> [return: bb39, unwind unreachable];
 goto -> bb101;
-_57 = Add(move _58, const 20_i64); _54 = (copy _55, move _57); _53 = <{closure@applets/primitives/src/../ports/date.rs:277:19: 277:65} as Fn<(&mut [u8], i64)>>::call(move _127, move _54) -> [return: bb41, unwind unreachable];
+_57 = Add(move _58, const 20_i64); _54 = (copy _55, move _57); _53 = <{closure@applets/primitives/src/../ports/date.rs:273:19: 273:65} as Fn<(&mut [u8], i64)>>::call(move _127, move _54) -> [return: bb41, unwind unreachable];
 _52 = <core::option::Option<usize> as Try>::branch(move _53) -> [return: bb42, unwind unreachable];
 _59 = discriminant(_52); switchInt(move _59) -> [0: bb43, 1: bb44, otherwise: bb3];
 _60 = copy ((_52 as Continue).0: usize); switchInt(copy _60) -> [8: bb47, otherwise: bb46];
@@ -3292,9 +3292,9 @@ _75 = Gt(copy _67, const 262144_usize); switchInt(move _75) -> [0: bb61, otherwi
 _76 = alloc::vec::Vec::<u8>::new() -> [return: bb63, unwind unreachable];
 _0 = core::option::Option::<LocaleTimeData>::None; goto -> bb97;
 _78 = &mut _76; _77 = alloc::vec::Vec::<u8>::resize(move _78, copy _67, const 0_u8) -> [return: bb64, unwind unreachable];
-_128 = no_retag copy ((*_1).0: &{closure@applets/primitives/src/../ports/date.rs:277:19: 277:65}); _84 = &mut _76; _83 = <alloc::vec::Vec<u8> as DerefMut>::deref_mut(move _84) -> [return: bb65, unwind unreachable];
+_128 = no_retag copy ((*_1).0: &{closure@applets/primitives/src/../ports/date.rs:273:19: 273:65}); _84 = &mut _76; _83 = <alloc::vec::Vec<u8> as DerefMut>::deref_mut(move _84) -> [return: bb65, unwind unreachable];
 _85 = <i64 as From<u32>>::from(move _66) -> [return: bb66, unwind unreachable];
-_82 = (copy _83, move _85); _81 = <{closure@applets/primitives/src/../ports/date.rs:277:19: 277:65} as Fn<(&mut [u8], i64)>>::call(move _128, move _82) -> [return: bb67, unwind unreachable];
+_82 = (copy _83, move _85); _81 = <{closure@applets/primitives/src/../ports/date.rs:273:19: 273:65} as Fn<(&mut [u8], i64)>>::call(move _128, move _82) -> [return: bb67, unwind unreachable];
 _80 = <core::option::Option<usize> as Try>::branch(move _81) -> [return: bb68, unwind unreachable];
 _86 = discriminant(_80); switchInt(move _86) -> [0: bb69, 1: bb70, otherwise: bb3];
 _87 = copy ((_80 as Continue).0: usize); _79 = Ne(copy _87, copy _67); switchInt(move _79) -> [0: bb73, otherwise: bb72];
@@ -3312,13 +3312,13 @@ _98 = Mul(copy _88, const 4_usize); _97 = Add(const 8_usize, move _98); _100 = &
 _96 = Gt(move _97, move _99); switchInt(move _96) -> [0: bb84, otherwise: bb82];
 goto -> bb83;
 _0 = core::option::Option::<LocaleTimeData>::None; goto -> bb93;
-_102 = &_88; _103 = &_76; _101 = {closure@applets/primitives/src/../ports/date.rs:356:26: 356:49} { nitems: copy _102, lc: copy _103 }; _106 = &_101; _105 = <{closure@applets/primitives/src/../ports/date.rs:356:26: 356:49} as Fn<(usize,)>>::call(move _106, const (38_usize,)) -> [return: bb85, unwind unreachable];
-_108 = &_101; _107 = <{closure@applets/primitives/src/../ports/date.rs:356:26: 356:49} as Fn<(usize,)>>::call(move _108, const (39_usize,)) -> [return: bb86, unwind unreachable];
-_110 = &_101; _109 = <{closure@applets/primitives/src/../ports/date.rs:356:26: 356:49} as Fn<(usize,)>>::call(move _110, const (40_usize,)) -> [return: bb87, unwind unreachable];
-_112 = &_101; _111 = <{closure@applets/primitives/src/../ports/date.rs:356:26: 356:49} as Fn<(usize,)>>::call(move _112, const (41_usize,)) -> [return: bb88, unwind unreachable];
-_114 = &_101; _113 = <{closure@applets/primitives/src/../ports/date.rs:356:26: 356:49} as Fn<(usize,)>>::call(move _114, const (42_usize,)) -> [return: bb89, unwind unreachable];
-_116 = &_101; _115 = <{closure@applets/primitives/src/../ports/date.rs:356:26: 356:49} as Fn<(usize,)>>::call(move _116, const (43_usize,)) -> [return: bb90, unwind unreachable];
-_118 = &_101; _117 = <{closure@applets/primitives/src/../ports/date.rs:356:26: 356:49} as Fn<(usize,)>>::call(move _118, const (108_usize,)) -> [return: bb91, unwind unreachable];
+_102 = &_88; _103 = &_76; _101 = {closure@applets/primitives/src/../ports/date.rs:352:26: 352:49} { nitems: copy _102, lc: copy _103 }; _106 = &_101; _105 = <{closure@applets/primitives/src/../ports/date.rs:352:26: 352:49} as Fn<(usize,)>>::call(move _106, const (38_usize,)) -> [return: bb85, unwind unreachable];
+_108 = &_101; _107 = <{closure@applets/primitives/src/../ports/date.rs:352:26: 352:49} as Fn<(usize,)>>::call(move _108, const (39_usize,)) -> [return: bb86, unwind unreachable];
+_110 = &_101; _109 = <{closure@applets/primitives/src/../ports/date.rs:352:26: 352:49} as Fn<(usize,)>>::call(move _110, const (40_usize,)) -> [return: bb87, unwind unreachable];
+_112 = &_101; _111 = <{closure@applets/primitives/src/../ports/date.rs:352:26: 352:49} as Fn<(usize,)>>::call(move _112, const (41_usize,)) -> [return: bb88, unwind unreachable];
+_114 = &_101; _113 = <{closure@applets/primitives/src/../ports/date.rs:352:26: 352:49} as Fn<(usize,)>>::call(move _114, const (42_usize,)) -> [return: bb89, unwind unreachable];
+_116 = &_101; _115 = <{closure@applets/primitives/src/../ports/date.rs:352:26: 352:49} as Fn<(usize,)>>::call(move _116, const (43_usize,)) -> [return: bb90, unwind unreachable];
+_118 = &_101; _117 = <{closure@applets/primitives/src/../ports/date.rs:352:26: 352:49} as Fn<(usize,)>>::call(move _118, const (108_usize,)) -> [return: bb91, unwind unreachable];
 _104 = LocaleTimeData { am: move _105, pm: move _107, d_t_fmt: move _109, d_fmt: move _111, t_fmt: move _113, t_fmt_ampm: move _115, date_fmt: move _117 }; _0 = core::option::Option::<LocaleTimeData>::Some(move _104); drop(_76) -> [return: bb92, unwind unreachable];
 goto -> bb107;
 goto -> bb95;
@@ -3337,7 +3337,7 @@ goto -> bb106;
 goto -> bb107;
 return;
 
-rustbox_primitives localeText fn load_locale_time_data::{closure#5}::{closure#0}(_1: &{closure@applets/primitives/src/../ports/date.rs:296:28: 296:47}, _2: &[u8]) -> u32 {
+rustbox_primitives localeText fn load_locale_time_data::{closure#5}::{closure#0}(_1: &{closure@applets/primitives/src/../ports/date.rs:292:28: 292:47}, _2: &[u8]) -> u32 {
 _3 = PtrMetadata(copy _2); _0 = move _3 as u32 (IntToInt); _4 = <&[u8] as IntoIterator>::into_iter(move _2) -> [return: bb1, unwind unreachable];
 _5 = move _4; goto -> bb2;
 _7 = &mut _5; _6 = <core::slice::Iter<'_, u8> as Iterator>::next(move _7) -> [return: bb3, unwind unreachable];
@@ -3352,8 +3352,8 @@ _0 = const u32::MAX; goto -> bb12;
 goto -> bb12;
 return;
 
-rustbox_primitives localeTable fn load_locale_time_data::{closure#5}::{closure#1}(_1: &mut {closure@applets/primitives/src/../ports/date.rs:305:29: 305:56}, _2: &[u8]) -> core::option::Option<u32> {
-_78 = no_retag copy ((*_1).0: &{closure@applets/primitives/src/../ports/date.rs:296:28: 296:47}); _4 = (copy _2,); _3 = <{closure@applets/primitives/src/../ports/date.rs:296:28: 296:47} as Fn<(&[u8],)>>::call(move _78, move _4) -> [return: bb1, unwind unreachable];
+rustbox_primitives localeTable fn load_locale_time_data::{closure#5}::{closure#1}(_1: &mut {closure@applets/primitives/src/../ports/date.rs:301:29: 301:56}, _2: &[u8]) -> core::option::Option<u32> {
+_78 = no_retag copy ((*_1).0: &{closure@applets/primitives/src/../ports/date.rs:292:28: 292:47}); _4 = (copy _2,); _3 = <{closure@applets/primitives/src/../ports/date.rs:292:28: 292:47} as Fn<(&[u8],)>>::call(move _78, move _4) -> [return: bb1, unwind unreachable];
 _6 = copy _3 as usize (IntToInt); _79 = no_retag copy ((*_1).1: &usize); _7 = copy (*_79); _8 = Eq(copy _7, const 0_usize); assert(!move _8, "attempt to calculate the remainder of `{}` with a divisor of zero", copy _6) -> [success: bb2, unwind unreachable];
 _5 = Rem(copy _6, move _7); _80 = no_retag copy ((*_1).1: &usize); _13 = copy (*_80); _12 = core::num::<impl usize>::saturating_sub(move _13, const 2_usize) -> [return: bb3, unwind unreachable];
 _11 = <usize as Ord>::max(move _12, const 1_usize) -> [return: bb4, unwind unreachable];
@@ -3363,7 +3363,7 @@ _19 = move _16; goto -> bb7;
 _21 = &mut _19; _20 = <core::ops::Range<usize> as Iterator>::next(move _21) -> [return: bb8, unwind unreachable];
 _22 = discriminant(_20); switchInt(move _22) -> [0: bb11, 1: bb10, otherwise: bb9];
 unreachable;
-_82 = no_retag copy ((*_1).2: &usize); _25 = copy (*_82); _27 = copy _5; _26 = Mul(move _27, const 12_usize); _24 = Add(move _25, move _26); _23 = move _24 as i64 (IntToInt); _83 = no_retag copy ((*_1).3: &{closure@applets/primitives/src/../ports/date.rs:277:19: 277:65}); _32 = &mut _15; _31 = copy _32 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _30 = (copy _31, copy _23); _29 = <{closure@applets/primitives/src/../ports/date.rs:277:19: 277:65} as Fn<(&mut [u8], i64)>>::call(move _83, move _30) -> [return: bb12, unwind unreachable];
+_82 = no_retag copy ((*_1).2: &usize); _25 = copy (*_82); _27 = copy _5; _26 = Mul(move _27, const 12_usize); _24 = Add(move _25, move _26); _23 = move _24 as i64 (IntToInt); _83 = no_retag copy ((*_1).3: &{closure@applets/primitives/src/../ports/date.rs:273:19: 273:65}); _32 = &mut _15; _31 = copy _32 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _30 = (copy _31, copy _23); _29 = <{closure@applets/primitives/src/../ports/date.rs:273:19: 273:65} as Fn<(&mut [u8], i64)>>::call(move _83, move _30) -> [return: bb12, unwind unreachable];
 _0 = const core::option::Option::<u32>::None; goto -> bb68;
 _28 = <core::option::Option<usize> as Try>::branch(move _29) -> [return: bb13, unwind unreachable];
 _33 = discriminant(_28); switchInt(move _33) -> [0: bb14, 1: bb15, otherwise: bb9];
@@ -3393,15 +3393,15 @@ goto -> bb63;
 _0 = const core::option::Option::<u32>::None; goto -> bb63;
 _53 = Eq(copy _40, copy _3); switchInt(move _53) -> [0: bb57, otherwise: bb39];
 switchInt(copy _46) -> [0: bb57, otherwise: bb40];
-_84 = no_retag copy ((*_1).3: &{closure@applets/primitives/src/../ports/date.rs:277:19: 277:65}); _85 = no_retag copy ((*_1).4: &mut [u8; 128]); _57 = copy _85 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _58 = <i64 as From<u32>>::from(move _46) -> [return: bb41, unwind unreachable];
-_56 = (copy _57, move _58); _55 = <{closure@applets/primitives/src/../ports/date.rs:277:19: 277:65} as Fn<(&mut [u8], i64)>>::call(move _84, move _56) -> [return: bb42, unwind unreachable];
+_84 = no_retag copy ((*_1).3: &{closure@applets/primitives/src/../ports/date.rs:273:19: 273:65}); _85 = no_retag copy ((*_1).4: &mut [u8; 128]); _57 = copy _85 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _58 = <i64 as From<u32>>::from(move _46) -> [return: bb41, unwind unreachable];
+_56 = (copy _57, move _58); _55 = <{closure@applets/primitives/src/../ports/date.rs:273:19: 273:65} as Fn<(&mut [u8], i64)>>::call(move _84, move _56) -> [return: bb42, unwind unreachable];
 _54 = <core::option::Option<usize> as Try>::branch(move _55) -> [return: bb43, unwind unreachable];
 _59 = discriminant(_54); switchInt(move _59) -> [0: bb44, 1: bb45, otherwise: bb9];
 _60 = copy ((_54 as Continue).0: usize); _86 = no_retag copy ((*_1).4: &mut [u8; 128]); _67 = &(*_86); _68 = RangeTo::<usize> { end: copy _60 }; _66 = <[u8; 128] as Index<RangeTo<usize>>>::index(move _67, move _68) -> [return: bb47, unwind unreachable];
 _0 = <core::option::Option<u32> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) -> [return: bb46, unwind unreachable];
 goto -> bb62;
-_65 = core::slice::<impl [u8]>::split::<{closure@applets/primitives/src/../ports/date.rs:323:53: 323:57}>(move _66, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:323:53: 323:57}) -> [return: bb48, unwind unreachable];
-_64 = &mut _65; _63 = <core::slice::Split<'_, u8, {closure@applets/primitives/src/../ports/date.rs:323:53: 323:57}> as Iterator>::next(move _64) -> [return: bb49, unwind unreachable];
+_65 = core::slice::<impl [u8]>::split::<{closure@applets/primitives/src/../ports/date.rs:319:53: 319:57}>(move _66, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:319:53: 319:57}) -> [return: bb48, unwind unreachable];
+_64 = &mut _65; _63 = <core::slice::Split<'_, u8, {closure@applets/primitives/src/../ports/date.rs:319:53: 319:57}> as Iterator>::next(move _64) -> [return: bb49, unwind unreachable];
 _62 = <core::option::Option<&[u8]> as Try>::branch(move _63) -> [return: bb50, unwind unreachable];
 _69 = discriminant(_62); switchInt(move _69) -> [0: bb51, 1: bb52, otherwise: bb9];
 _70 = copy ((_62 as Continue).0: &[u8]); _61 = copy _70; _72 = &_61; _73 = &_2; _71 = <&[u8] as PartialEq>::eq(move _72, move _73) -> [return: bb54, unwind unreachable];
@@ -3423,20 +3423,20 @@ goto -> bb67;
 goto -> bb68;
 return;
 
-rustbox_primitives localeField fn load_locale_time_data::{closure#5}::{closure#4}(_1: &{closure@applets/primitives/src/../ports/date.rs:356:26: 356:49}, _2: usize) -> alloc::vec::Vec<u8> {
+rustbox_primitives localeField fn load_locale_time_data::{closure#5}::{closure#4}(_1: &{closure@applets/primitives/src/../ports/date.rs:352:26: 352:49}, _2: usize) -> alloc::vec::Vec<u8> {
 _23 = no_retag copy ((*_1).0: &usize); _4 = copy (*_23); _3 = Ge(copy _2, move _4); switchInt(move _3) -> [0: bb2, otherwise: bb1];
 _0 = alloc::vec::Vec::<u8>::new() -> [return: bb17, unwind unreachable];
 _24 = no_retag copy ((*_1).1: &alloc::vec::Vec<u8>); _11 = Mul(copy _2, const 4_usize); _10 = Add(const 8_usize, copy _11); _12 = Add(const 12_usize, copy _11); _9 = core::ops::Range::<usize> { start: move _10, end: move _12 }; _8 = <alloc::vec::Vec<u8> as Index<core::ops::Range<usize>>>::index(move _24, move _9) -> [return: bb3, unwind unreachable];
 _7 = le_u32(move _8) -> [return: bb4, unwind unreachable];
-_6 = core::option::Option::<u32>::map::<usize, {closure@applets/primitives/src/../ports/date.rs:360:72: 360:75}>(move _7, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:360:72: 360:75}) -> [return: bb5, unwind unreachable];
+_6 = core::option::Option::<u32>::map::<usize, {closure@applets/primitives/src/../ports/date.rs:356:72: 356:75}>(move _7, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:356:72: 356:75}) -> [return: bb5, unwind unreachable];
 _13 = discriminant(_6); switchInt(move _13) -> [1: bb6, 0: bb7, otherwise: bb19];
 _5 = copy ((_6 as Some).0: usize); _25 = no_retag copy ((*_1).1: &alloc::vec::Vec<u8>); _15 = alloc::vec::Vec::<u8>::len(move _25) -> [return: bb8, unwind unreachable];
 _0 = alloc::vec::Vec::<u8>::new() -> [return: bb18, unwind unreachable];
 _14 = Ge(copy _5, move _15); switchInt(move _14) -> [0: bb10, otherwise: bb9];
 _0 = alloc::vec::Vec::<u8>::new() -> [return: bb16, unwind unreachable];
 _26 = no_retag copy ((*_1).1: &alloc::vec::Vec<u8>); _21 = core::ops::RangeFrom::<usize> { start: copy _5 }; _20 = <alloc::vec::Vec<u8> as Index<core::ops::RangeFrom<usize>>>::index(move _26, move _21) -> [return: bb11, unwind unreachable];
-_19 = core::slice::<impl [u8]>::split::<{closure@applets/primitives/src/../ports/date.rs:366:29: 366:33}>(move _20, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:366:29: 366:33}) -> [return: bb12, unwind unreachable];
-_18 = &mut _19; _17 = <core::slice::Split<'_, u8, {closure@applets/primitives/src/../ports/date.rs:366:29: 366:33}> as Iterator>::next(move _18) -> [return: bb13, unwind unreachable];
+_19 = core::slice::<impl [u8]>::split::<{closure@applets/primitives/src/../ports/date.rs:362:29: 362:33}>(move _20, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:362:29: 362:33}) -> [return: bb12, unwind unreachable];
+_18 = &mut _19; _17 = <core::slice::Split<'_, u8, {closure@applets/primitives/src/../ports/date.rs:362:29: 362:33}> as Iterator>::next(move _18) -> [return: bb13, unwind unreachable];
 _22 = const b"" as &[u8] (PointerCoercion(Unsize, Implicit)); _16 = core::option::Option::<&[u8]>::unwrap_or(move _17, move _22) -> [return: bb14, unwind unreachable];
 _0 = alloc::slice::<impl [u8]>::to_vec(move _16) -> [return: bb15, unwind unreachable];
 goto -> bb18;
@@ -3445,7 +3445,7 @@ goto -> bb18;
 return;
 unreachable;
 
-rustbox_primitives flush fn date::<impl at applets/primitives/src/../ports/date.rs:461:1: 461:22>::flush_stdout(_1: &mut DateSink<'_>) -> core::result::Result<(), i32> {
+rustbox_primitives flush fn date::<impl at applets/primitives/src/../ports/date.rs:457:1: 457:22>::flush_stdout(_1: &mut DateSink<'_>) -> core::result::Result<(), i32> {
 _2 = discriminant((*_1)); switchInt(move _2) -> [1: bb1, 0: bb13, otherwise: bb8];
 // DBG: _3 = &(((*_1) as Stdout).0: &mut rustbox_sys::primitives::Sys); // DBG: _4 = &(((*_1) as Stdout).1: &[u8]); _5 = &mut (((*_1) as Stdout).2: alloc::vec::Vec<u8>); _7 = &(*_5); _6 = alloc::vec::Vec::<u8>::is_empty(move _7) -> [return: bb2, unwind unreachable];
 switchInt(move _6) -> [0: bb4, otherwise: bb3];
@@ -3462,7 +3462,7 @@ goto -> bb13;
 _0 = const core::result::Result::<(), i32>::Ok(()); goto -> bb14;
 return;
 
-rustbox_primitives push fn date::<impl at applets/primitives/src/../ports/date.rs:461:1: 461:22>::push(_1: &mut DateSink<'_>, _2: u8) -> core::result::Result<(), i32> {
+rustbox_primitives push fn date::<impl at applets/primitives/src/../ports/date.rs:457:1: 457:22>::push(_1: &mut DateSink<'_>, _2: u8) -> core::result::Result<(), i32> {
 _3 = discriminant((*_1)); switchInt(move _3) -> [0: bb3, 1: bb2, otherwise: bb1];
 unreachable;
 _6 = &mut (((*_1) as Stdout).2: alloc::vec::Vec<u8>); _7 = alloc::vec::Vec::<u8>::push(copy _6, move _2) -> [return: bb5, unwind unreachable];
@@ -3480,7 +3480,7 @@ goto -> bb14;
 _0 = const core::result::Result::<(), i32>::Ok(()); goto -> bb15;
 return;
 
-rustbox_primitives extend fn date::<impl at applets/primitives/src/../ports/date.rs:461:1: 461:22>::extend(_1: &mut DateSink<'_>, _2: &[u8]) -> core::result::Result<(), i32> {
+rustbox_primitives extend fn date::<impl at applets/primitives/src/../ports/date.rs:457:1: 457:22>::extend(_1: &mut DateSink<'_>, _2: &[u8]) -> core::result::Result<(), i32> {
 _3 = discriminant((*_1)); switchInt(move _3) -> [0: bb3, 1: bb2, otherwise: bb1];
 unreachable;
 _6 = &mut (((*_1) as Stdout).2: alloc::vec::Vec<u8>); _7 = alloc::vec::Vec::<u8>::extend_from_slice(copy _6, move _2) -> [return: bb5, unwind unreachable];
@@ -3498,7 +3498,7 @@ goto -> bb14;
 _0 = const core::result::Result::<(), i32>::Ok(()); goto -> bb15;
 return;
 
-rustbox_primitives repeatByte fn date::<impl at applets/primitives/src/../ports/date.rs:461:1: 461:22>::repeat(_1: &mut DateSink<'_>, _2: u8, _3: usize) -> core::result::Result<(), i32> {
+rustbox_primitives repeatByte fn date::<impl at applets/primitives/src/../ports/date.rs:457:1: 457:22>::repeat(_1: &mut DateSink<'_>, _2: u8, _3: usize) -> core::result::Result<(), i32> {
 _4 = discriminant((*_1)); switchInt(move _4) -> [0: bb3, 1: bb2, otherwise: bb1];
 unreachable;
 _11 = DateSink::<'_>::flush_stdout(copy _1) -> [return: bb7, unwind unreachable];
@@ -3691,7 +3691,7 @@ goto -> bb66;
 _76 = &_22; _75 = <alloc::vec::Vec<u8> as Deref>::deref(move _76) -> [return: bb67, unwind unreachable];
 _0 = DateSink::<'_>::extend(move _1, move _75) -> [return: bb68, unwind unreachable];
 goto -> bb121;
-_79 = &_14; _78 = {closure@applets/primitives/src/../ports/date.rs:630:42: 630:45} { min_width: copy _79 }; _77 = core::option::Option::<usize>::map_or::<usize, {closure@applets/primitives/src/../ports/date.rs:630:42: 630:45}>(move _5, const 2_usize, move _78) -> [return: bb70, unwind unreachable];
+_79 = &_14; _78 = {closure@applets/primitives/src/../ports/date.rs:626:42: 626:45} { min_width: copy _79 }; _77 = core::option::Option::<usize>::map_or::<usize, {closure@applets/primitives/src/../ports/date.rs:626:42: 626:45}>(move _5, const 2_usize, move _78) -> [return: bb70, unwind unreachable];
 _81 = DateSink::<'_>::push(copy _1, move _6) -> [return: bb71, unwind unreachable];
 _80 = <core::result::Result<(), i32> as Try>::branch(move _81) -> [return: bb72, unwind unreachable];
 _82 = discriminant(_80); switchInt(move _82) -> [0: bb73, 1: bb74, otherwise: bb61];
@@ -3788,7 +3788,7 @@ switchInt(move _11) -> [0: bb16, otherwise: bb7];
 _20 = copy _4; _19 = Add(move _20, const 2_usize); _18 = core::slice::<impl [u8]>::get::<usize>(copy _1, move _19) -> [return: bb8, unwind unreachable];
 _17 = &_18; _16 = <core::option::Option<&u8> as PartialEq>::eq(move _17, const ports::date::adjust_resolution_format::promoted[1]) -> [return: bb9, unwind unreachable];
 switchInt(move _16) -> [0: bb15, otherwise: bb10];
-_22 = &mut _3; _23 = {closure@applets/primitives/src/../ports/date.rs:719:51: 719:53} { fmt: copy _1 }; _21 = core::option::Option::<alloc::vec::Vec<u8>>::get_or_insert_with::<{closure@applets/primitives/src/../ports/date.rs:719:51: 719:53}>(move _22, move _23) -> [return: bb11, unwind unreachable];
+_22 = &mut _3; _23 = {closure@applets/primitives/src/../ports/date.rs:715:51: 715:53} { fmt: copy _1 }; _21 = core::option::Option::<alloc::vec::Vec<u8>>::get_or_insert_with::<{closure@applets/primitives/src/../ports/date.rs:715:51: 715:53}>(move _22, move _23) -> [return: bb11, unwind unreachable];
 _26 = clock_realtime_res_ns(copy _2) -> [return: bb12, unwind unreachable];
 _24 = copy (_26.0: i64); _25 = copy (_26.1: i64); _27 = res_width(move _24, move _25) -> [return: bb13, unwind unreachable];
 _30 = copy _4; _29 = Add(move _30, const 1_usize); _28 = <alloc::vec::Vec<u8> as IndexMut<usize>>::index_mut(move _21, move _29) -> [return: bb14, unwind unreachable];
@@ -3902,7 +3902,7 @@ switchInt(copy _98) -> [70: bb447, 84: bb446, 88: bb445, 82: bb444, 68: bb443, 1
 _388 = pad_ascii_text(copy _1, copy _6, move _76, move _54) -> [return: bb435, unwind unreachable];
 _384 = format_zone_offset(copy _1, copy _5, move _77, move _54, move _76) -> [return: bb430, unwind unreachable];
 _380 = Lt(copy _16, const 12_u8); switchInt(move _380) -> [0: bb423, otherwise: bb422];
-_370 = &_16; _369 = {closure@applets/primitives/src/../ports/date.rs:904:31: 904:34} { hour: copy _370 }; _368 = core::option::Option::<&LocaleTimeData>::and_then::<&[u8], {closure@applets/primitives/src/../ports/date.rs:904:31: 904:34}>(copy _8, move _369) -> [return: bb412, unwind unreachable];
+_370 = &_16; _369 = {closure@applets/primitives/src/../ports/date.rs:900:31: 900:34} { hour: copy _370 }; _368 = core::option::Option::<&LocaleTimeData>::and_then::<&[u8], {closure@applets/primitives/src/../ports/date.rs:900:31: 900:34}>(copy _8, move _369) -> [return: bb412, unwind unreachable];
 _353 = &_7; _352 = <DateLocaleCal as PartialEq>::eq(move _353, const ports::date::format_date_to_sink_depth::promoted[1]) -> [return: bb397, unwind unreachable];
 _346 = const rustbox_primitive_core::utmp::MONTH_ABBR; _348 = Sub(copy _14, const 1_u8); _347 = <usize as From<u8>>::from(move _348) -> [return: bb390, unwind unreachable];
 _339 = const ports::date::WEEKDAY_FULL; _340 = Lt(copy _20, const 7_usize); assert(move _340, "index out of bounds: the length is {} but the index is {}", const 7_usize, copy _20) -> [success: bb383, unwind unreachable];
@@ -4246,12 +4246,12 @@ _389 = discriminant(_387); switchInt(move _389) -> [0: bb437, 1: bb438, otherwis
 goto -> bb475;
 _390 = copy ((_387 as Break).0: core::result::Result<core::convert::Infallible, i32>); _0 = <core::result::Result<(), i32> as FromResidual<core::result::Result<Infallible, i32>>>::from_residual(move _390) -> [return: bb439, unwind unreachable];
 goto -> bb485;
-_398 = core::option::Option::<&LocaleTimeData>::and_then::<&[u8], {closure@applets/primitives/src/../ports/date.rs:924:35: 924:38}>(copy _8, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:924:35: 924:38}) -> [return: bb454, unwind unreachable];
-_395 = core::option::Option::<&LocaleTimeData>::and_then::<&[u8], {closure@applets/primitives/src/../ports/date.rs:922:47: 922:50}>(copy _8, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:922:47: 922:50}) -> [return: bb452, unwind unreachable];
-_393 = core::option::Option::<&LocaleTimeData>::and_then::<&[u8], {closure@applets/primitives/src/../ports/date.rs:921:47: 921:50}>(copy _8, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:921:47: 921:50}) -> [return: bb450, unwind unreachable];
+_398 = core::option::Option::<&LocaleTimeData>::and_then::<&[u8], {closure@applets/primitives/src/../ports/date.rs:920:35: 920:38}>(copy _8, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:920:35: 920:38}) -> [return: bb454, unwind unreachable];
+_395 = core::option::Option::<&LocaleTimeData>::and_then::<&[u8], {closure@applets/primitives/src/../ports/date.rs:918:47: 918:50}>(copy _8, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:918:47: 918:50}) -> [return: bb452, unwind unreachable];
+_393 = core::option::Option::<&LocaleTimeData>::and_then::<&[u8], {closure@applets/primitives/src/../ports/date.rs:917:47: 917:50}>(copy _8, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:917:47: 917:50}) -> [return: bb450, unwind unreachable];
 _397 = const b"%m/%d/%y" as &[u8] (PointerCoercion(Unsize, Implicit)); goto -> bb460;
 _397 = const b"%H:%M" as &[u8] (PointerCoercion(Unsize, Implicit)); goto -> bb460;
-_391 = core::option::Option::<&LocaleTimeData>::and_then::<&[u8], {closure@applets/primitives/src/../ports/date.rs:918:47: 918:50}>(copy _8, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:918:47: 918:50}) -> [return: bb448, unwind unreachable];
+_391 = core::option::Option::<&LocaleTimeData>::and_then::<&[u8], {closure@applets/primitives/src/../ports/date.rs:914:47: 914:50}>(copy _8, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:914:47: 914:50}) -> [return: bb448, unwind unreachable];
 _397 = const b"%H:%M:%S" as &[u8] (PointerCoercion(Unsize, Implicit)); goto -> bb460;
 _397 = const b"%Y-%m-%d" as &[u8] (PointerCoercion(Unsize, Implicit)); goto -> bb460;
 _392 = const b"%H:%M:%S" as &[u8] (PointerCoercion(Unsize, Implicit)); _397 = core::option::Option::<&[u8]>::unwrap_or(move _391, move _392) -> [return: bb449, unwind unreachable];
@@ -4402,18 +4402,18 @@ _129 = copy _19; switchInt(move _129) -> [0: bb103, otherwise: bb102];
 _128 = const false; goto -> bb504;
 _134 = &(_6.1: alloc::vec::Vec<&[u8]>); _133 = <alloc::vec::Vec<&[u8]> as Deref>::deref(move _134) -> [return: bb104, unwind unreachable];
 _132 = core::slice::<impl [&[u8]]>::first(move _133) -> [return: bb105, unwind unreachable];
-_131 = core::option::Option::<&&[u8]>::and_then::<&[u8], {closure@applets/primitives/src/../ports/date.rs:1054:19: 1054:23}>(move _132, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:1054:19: 1054:23}) -> [return: bb106, unwind unreachable];
+_131 = core::option::Option::<&&[u8]>::and_then::<&[u8], {closure@applets/primitives/src/../ports/date.rs:1050:19: 1050:23}>(move _132, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:1050:19: 1050:23}) -> [return: bb106, unwind unreachable];
 _135 = copy _18; _130 = core::option::Option::<&[u8]>::or(move _131, move _135) -> [return: bb107, unwind unreachable];
 _136 = discriminant(_130); switchInt(move _136) -> [1: bb108, 0: bb118, otherwise: bb3];
 _137 = copy ((_130 as Some).0: &[u8]); _140 = core::slice::<impl [u8]>::windows(copy _137, const 2_usize) -> [return: bb109, unwind unreachable];
-_139 = &mut _140; _138 = <Windows<'_, u8> as Iterator>::any::<{closure@applets/primitives/src/../ports/date.rs:1057:33: 1057:36}>(move _139, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:1057:33: 1057:36}) -> [return: bb110, unwind unreachable];
+_139 = &mut _140; _138 = <Windows<'_, u8> as Iterator>::any::<{closure@applets/primitives/src/../ports/date.rs:1053:33: 1053:36}>(move _139, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:1053:33: 1053:36}) -> [return: bb110, unwind unreachable];
 switchInt(move _138) -> [0: bb112, otherwise: bb111];
 _128 = const true; goto -> bb120;
 _141 = core::slice::<impl [u8]>::contains(copy _137, const ports::date::run::promoted[6]) -> [return: bb113, unwind unreachable];
 switchInt(move _141) -> [0: bb115, otherwise: bb114];
 _143 = core::slice::<impl [u8]>::iter(move _137) -> [return: bb116, unwind unreachable];
 _128 = const false; goto -> bb504;
-_142 = &mut _143; _128 = <core::slice::Iter<'_, u8> as Iterator>::any::<{closure@applets/primitives/src/../ports/date.rs:1059:63: 1059:67}>(move _142, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:1059:63: 1059:67}) -> [return: bb117, unwind unreachable];
+_142 = &mut _143; _128 = <core::slice::Iter<'_, u8> as Iterator>::any::<{closure@applets/primitives/src/../ports/date.rs:1055:63: 1055:67}>(move _142, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:1055:63: 1055:67}) -> [return: bb117, unwind unreachable];
 goto -> bb119;
 _144 = copy _16; _128 = Not(move _144); goto -> bb119;
 switchInt(move _128) -> [0: bb121, otherwise: bb120];
@@ -4533,13 +4533,13 @@ _252 = &_245; _254 = copy _249; _253 = core::ops::RangeFrom::<usize> { start: mo
 _250 = memchr(const 10_u8, move _251) -> [return: bb234, unwind unreachable];
 _255 = discriminant(_250); switchInt(move _255) -> [1: bb235, 0: bb284, otherwise: bb3];
 _256 = copy ((_250 as Some).0: usize); _258 = &_245; _260 = copy _249; _262 = copy _249; _261 = Add(move _262, copy _256); _259 = core::ops::Range::<usize> { start: move _260, end: move _261 }; _257 = <alloc::vec::Vec<u8> as Index<core::ops::Range<usize>>>::index(move _258, move _259) -> [return: bb236, unwind unreachable];
-_263 = Add(copy _256, const 1_usize); _249 = Add(copy _249, move _263); _265 = copy (_221.0: i64); _266 = copy (_221.1: i64); _267 = &_208; _270 = &(*_3); _269 = {closure@applets/primitives/src/../ports/date.rs:1160:87: 1160:90} { sys: copy _270 }; _268 = &mut _269; _264 = parse_gnu_datetime_debug::<{closure@applets/primitives/src/../ports/date.rs:1160:87: 1160:90}>(copy _257, move _265, move _266, move _267, move _268, const false) -> [return: bb237, unwind unreachable];
+_263 = Add(copy _256, const 1_usize); _249 = Add(copy _249, move _263); _265 = copy (_221.0: i64); _266 = copy (_221.1: i64); _267 = &_208; _270 = &(*_3); _269 = {closure@applets/primitives/src/../ports/date.rs:1156:87: 1156:90} { sys: copy _270 }; _268 = &mut _269; _264 = parse_gnu_datetime_debug::<{closure@applets/primitives/src/../ports/date.rs:1156:87: 1156:90}>(copy _257, move _265, move _266, move _267, move _268, const false) -> [return: bb237, unwind unreachable];
 _271 = discriminant(_264); switchInt(move _271) -> [0: bb238, 1: bb259, otherwise: bb3];
 _272 = move ((_264 as Ok).0: rustbox_primitive_core::tz_datetime::ParsedDateTime); _276 = &_208; _277 = copy (_272.0: i64); _275 = TzRule::resolve_utc(move _276, move _277) -> [return: bb239, unwind unreachable];
 _273 = copy (_275.0: i32); _274 = move (_275.2: alloc::vec::Vec<u8>); _279 = &mut _247; _278 = DateSink::<'_>::Vec(copy _279); _282 = &mut _278; _283 = copy (_272.0: i64); _284 = copy (_272.1: i64); _286 = &_274; _285 = <alloc::vec::Vec<u8> as Deref>::deref(move _286) -> [return: bb240, unwind unreachable];
 _287 = copy _146; _289 = &_145; _288 = core::option::Option::<LocaleTimeData>::as_ref(move _289) -> [return: bb241, unwind unreachable];
 _281 = format_date_to_sink(move _282, move _283, move _284, copy _204, move _273, move _285, move _287, move _288) -> [return: bb242, unwind unreachable];
-_291 = &mut _278; _290 = {closure@applets/primitives/src/../ports/date.rs:1174:31: 1174:35} { sink: copy _291 }; _280 = core::result::Result::<(), i32>::and_then::<(), {closure@applets/primitives/src/../ports/date.rs:1174:31: 1174:35}>(move _281, move _290) -> [return: bb243, unwind unreachable];
+_291 = &mut _278; _290 = {closure@applets/primitives/src/../ports/date.rs:1170:31: 1170:35} { sink: copy _291 }; _280 = core::result::Result::<(), i32>::and_then::<(), {closure@applets/primitives/src/../ports/date.rs:1170:31: 1170:35}>(move _281, move _290) -> [return: bb243, unwind unreachable];
 _292 = discriminant(_280); switchInt(move _292) -> [1: bb244, 0: bb246, otherwise: bb3];
 _0 = copy ((_280 as Err).0: i32); _293 = core::mem::drop::<Reader>(move _235) -> [return: bb245, unwind unreachable];
 goto -> bb467;
@@ -4595,7 +4595,7 @@ _335 = emit_stderr(move _3, move _336) -> [return: bb295, unwind unreachable];
 drop(_338) -> [return: bb296, unwind unreachable];
 _0 = const 1_i32; goto -> bb472;
 _342 = &_231; _344 = &mut _246; _343 = copy _344 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _341 = Reader::read(move _342, move _343) -> [return: bb298, unwind unreachable];
-_340 = core::result::Result::<usize, alloc::string::String>::map_err::<i32, {closure@applets/primitives/src/../ports/date.rs:1208:51: 1208:54}>(move _341, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:1208:51: 1208:54}) -> [return: bb299, unwind unreachable];
+_340 = core::result::Result::<usize, alloc::string::String>::map_err::<i32, {closure@applets/primitives/src/../ports/date.rs:1204:51: 1204:54}>(move _341, const ZeroSized: {closure@applets/primitives/src/../ports/date.rs:1204:51: 1204:54}) -> [return: bb299, unwind unreachable];
 _345 = discriminant(_340); switchInt(move _345) -> [0: bb300, 1: bb301, otherwise: bb3];
 switchInt(copy ((_340 as Ok).0: usize)) -> [0: bb303, otherwise: bb302];
 _351 = copy ((_340 as Err).0: i32); _352 = core::mem::drop::<Reader>(move _235) -> [return: bb306, unwind unreachable];
@@ -4624,15 +4624,15 @@ _371 = &_245; _370 = alloc::vec::Vec::<u8>::is_empty(move _371) -> [return: bb32
 switchInt(move _370) -> [0: bb326, otherwise: bb325];
 goto -> bb358;
 _374 = &_245; _373 = <alloc::vec::Vec<u8> as Deref>::deref(move _374) -> [return: bb327, unwind unreachable];
-_375 = copy (_221.0: i64); _376 = copy (_221.1: i64); _377 = &_208; _380 = &(*_3); _379 = {closure@applets/primitives/src/../ports/date.rs:1229:88: 1229:91} { sys: copy _380 }; _378 = &mut _379; _372 = parse_gnu_datetime_debug::<{closure@applets/primitives/src/../ports/date.rs:1229:88: 1229:91}>(move _373, move _375, move _376, move _377, move _378, const false) -> [return: bb328, unwind unreachable];
+_375 = copy (_221.0: i64); _376 = copy (_221.1: i64); _377 = &_208; _380 = &(*_3); _379 = {closure@applets/primitives/src/../ports/date.rs:1225:88: 1225:91} { sys: copy _380 }; _378 = &mut _379; _372 = parse_gnu_datetime_debug::<{closure@applets/primitives/src/../ports/date.rs:1225:88: 1225:91}>(move _373, move _375, move _376, move _377, move _378, const false) -> [return: bb328, unwind unreachable];
 _381 = discriminant(_372); switchInt(move _381) -> [0: bb329, 1: bb342, otherwise: bb3];
 _382 = move ((_372 as Ok).0: rustbox_primitive_core::tz_datetime::ParsedDateTime); _386 = &_208; _387 = copy (_382.0: i64); _385 = TzRule::resolve_utc(move _386, move _387) -> [return: bb330, unwind unreachable];
 _383 = copy (_385.0: i32); _384 = move (_385.2: alloc::vec::Vec<u8>); _389 = alloc::vec::Vec::<u8>::with_capacity(const 128_usize) -> [return: bb331, unwind unreachable];
 _388 = DateSink::<'_>::Stdout { sys: copy _3, program_name: copy _1, buf: move _389 }; _393 = &mut _388; _394 = copy (_382.0: i64); _395 = copy (_382.1: i64); _397 = &_384; _396 = <alloc::vec::Vec<u8> as Deref>::deref(move _397) -> [return: bb332, unwind unreachable];
 _398 = copy _146; _400 = &_145; _399 = core::option::Option::<LocaleTimeData>::as_ref(move _400) -> [return: bb333, unwind unreachable];
 _392 = format_date_to_sink(move _393, move _394, move _395, move _204, move _383, move _396, move _398, move _399) -> [return: bb334, unwind unreachable];
-_402 = &mut _388; _401 = {closure@applets/primitives/src/../ports/date.rs:1243:27: 1243:31} { sink: copy _402 }; _391 = core::result::Result::<(), i32>::and_then::<(), {closure@applets/primitives/src/../ports/date.rs:1243:27: 1243:31}>(move _392, move _401) -> [return: bb335, unwind unreachable];
-_404 = &mut _388; _403 = {closure@applets/primitives/src/../ports/date.rs:1244:27: 1244:31} { sink: copy _404 }; _390 = core::result::Result::<(), i32>::and_then::<(), {closure@applets/primitives/src/../ports/date.rs:1244:27: 1244:31}>(move _391, move _403) -> [return: bb336, unwind unreachable];
+_402 = &mut _388; _401 = {closure@applets/primitives/src/../ports/date.rs:1239:27: 1239:31} { sink: copy _402 }; _391 = core::result::Result::<(), i32>::and_then::<(), {closure@applets/primitives/src/../ports/date.rs:1239:27: 1239:31}>(move _392, move _401) -> [return: bb335, unwind unreachable];
+_404 = &mut _388; _403 = {closure@applets/primitives/src/../ports/date.rs:1240:27: 1240:31} { sink: copy _404 }; _390 = core::result::Result::<(), i32>::and_then::<(), {closure@applets/primitives/src/../ports/date.rs:1240:27: 1240:31}>(move _391, move _403) -> [return: bb336, unwind unreachable];
 _405 = discriminant(_390); switchInt(move _405) -> [1: bb337, 0: bb339, otherwise: bb3];
 _0 = copy ((_390 as Err).0: i32); _406 = core::mem::drop::<Reader>(move _235) -> [return: bb338, unwind unreachable];
 drop(_388) -> [return: bb463, unwind unreachable];
@@ -4684,7 +4684,7 @@ _448 = &(*_3); _221 = clock_realtime_res_ns(move _448) -> [return: bb385, unwind
 _449 = discriminant(_11); switchInt(move _449) -> [1: bb387, 0: bb386, otherwise: bb3];
 goto -> bb427;
 goto -> bb427;
-_450 = copy ((_11 as Some).0: &[u8]); _452 = copy (_221.0: i64); _453 = copy (_221.1: i64); _454 = &_208; _457 = &(*_3); _456 = {closure@applets/primitives/src/../ports/date.rs:1281:77: 1281:80} { sys: copy _457 }; _455 = &mut _456; _458 = copy _17; _451 = parse_gnu_datetime_debug::<{closure@applets/primitives/src/../ports/date.rs:1281:77: 1281:80}>(copy _450, move _452, move _453, move _454, move _455, move _458) -> [return: bb388, unwind unreachable];
+_450 = copy ((_11 as Some).0: &[u8]); _452 = copy (_221.0: i64); _453 = copy (_221.1: i64); _454 = &_208; _457 = &(*_3); _456 = {closure@applets/primitives/src/../ports/date.rs:1277:77: 1277:80} { sys: copy _457 }; _455 = &mut _456; _458 = copy _17; _451 = parse_gnu_datetime_debug::<{closure@applets/primitives/src/../ports/date.rs:1277:77: 1277:80}>(copy _450, move _452, move _453, move _454, move _455, move _458) -> [return: bb388, unwind unreachable];
 _459 = discriminant(_451); switchInt(move _459) -> [0: bb390, 1: bb389, otherwise: bb3];
 _476 = move ((_451 as Err).0: alloc::vec::Vec<alloc::vec::Vec<u8>>); switchInt(move _17) -> [0: bb415, otherwise: bb404];
 _460 = move ((_451 as Ok).0: rustbox_primitive_core::tz_datetime::ParsedDateTime); _461 = copy _17; switchInt(move _461) -> [0: bb402, otherwise: bb391];
@@ -4744,8 +4744,8 @@ _520 = alloc::vec::Vec::<u8>::with_capacity(const 128_usize) -> [return: bb444, 
 _519 = DateSink::<'_>::Stdout { sys: copy _3, program_name: copy _1, buf: move _520 }; _524 = &mut _519; _526 = &_503; _525 = <alloc::vec::Vec<u8> as Deref>::deref(move _526) -> [return: bb445, unwind unreachable];
 _527 = copy _146; _529 = &_145; _528 = core::option::Option::<LocaleTimeData>::as_ref(move _529) -> [return: bb446, unwind unreachable];
 _523 = format_date_to_sink(move _524, move _424, move _425, move _204, move _502, move _525, move _527, move _528) -> [return: bb447, unwind unreachable];
-_531 = &mut _519; _530 = {closure@applets/primitives/src/../ports/date.rs:1316:19: 1316:23} { sink: copy _531 }; _522 = core::result::Result::<(), i32>::and_then::<(), {closure@applets/primitives/src/../ports/date.rs:1316:19: 1316:23}>(move _523, move _530) -> [return: bb448, unwind unreachable];
-_533 = &mut _519; _532 = {closure@applets/primitives/src/../ports/date.rs:1317:19: 1317:23} { sink: copy _533 }; _521 = core::result::Result::<(), i32>::and_then::<(), {closure@applets/primitives/src/../ports/date.rs:1317:19: 1317:23}>(move _522, move _532) -> [return: bb449, unwind unreachable];
+_531 = &mut _519; _530 = {closure@applets/primitives/src/../ports/date.rs:1312:19: 1312:23} { sink: copy _531 }; _522 = core::result::Result::<(), i32>::and_then::<(), {closure@applets/primitives/src/../ports/date.rs:1312:19: 1312:23}>(move _523, move _530) -> [return: bb448, unwind unreachable];
+_533 = &mut _519; _532 = {closure@applets/primitives/src/../ports/date.rs:1313:19: 1313:23} { sink: copy _533 }; _521 = core::result::Result::<(), i32>::and_then::<(), {closure@applets/primitives/src/../ports/date.rs:1313:19: 1313:23}>(move _522, move _532) -> [return: bb449, unwind unreachable];
 _534 = discriminant(_521); switchInt(move _534) -> [0: bb451, 1: bb450, otherwise: bb3];
 _0 = copy ((_521 as Err).0: i32); goto -> bb452;
 _0 = const 0_i32; goto -> bb452;

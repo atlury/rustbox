@@ -152,17 +152,9 @@ Written by ",
 }
 
 pub fn append_ancillary_info(out: &mut Vec<u8>, program: &str) {
-    out.extend_from_slice(
-        b"\n\
-Report bugs to: <bug-coreutils@gnu.org>.\n\
-GNU coreutils home page: <https://www.gnu.org/software/coreutils/>\n\
-General help using GNU software: <https://www.gnu.org/gethelp/>\n\
-Full documentation <https://www.gnu.org/software/coreutils/",
-    );
+    out.extend_from_slice(b"\nReport Rustbox ");
     out.extend_from_slice(program.as_bytes());
-    out.extend_from_slice(b">\nor available locally via: info '(coreutils) ");
-    out.extend_from_slice(program.as_bytes());
-    out.extend_from_slice(b" invocation'\n");
+    out.extend_from_slice(b" issues at https://github.com/atlury/rustbox/issues\n");
 }
 
 pub fn append_usage_builtin_warning(out: &mut Vec<u8>, program: &str) {

@@ -463,7 +463,11 @@ claim, even when the mutated graph still translates.
   is bounded by input length plus interruptions in the replies actually
   consumed. After arbitrary positive chunks and interruptions that leave
   a proper prefix, the first permanent error is returned unchanged with
-  exactly one final request, regardless of later replies.
+  exactly one final request, regardless of later replies. For each extracted loop,
+  `prefix_error` now also proves that the bytes accepted before the error
+  are exactly the first n input bytes, where n is the sum of positive
+  counts in the preceding replies. A changed retry on Linux errno
+  11 instead of 4 incorrectly reaches success after a later one-byte write.
   An invalid outcome requires a count greater than
   the corresponding request. Infinite interruption need never terminate.
 * The init formatter preserves bytes for any segmentation into fragments.
@@ -532,8 +536,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,318 | 14,318 |
-| Blocks | 275,933 | 275,915 |
-| Blocks in bodies with local checks | 275,933 | 275,915 |
+| Blocks | 275,918 | 275,900 |
+| Blocks in bodies with local checks | 275,918 | 275,900 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
@@ -590,11 +594,11 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,318 | 14,318 |
-| Block and flag combinations | 291,478 | 291,460 |
-| Explicit non-consuming uses including value returns | 234,188 | 234,000 |
-| Consuming uses including whole drops | 225,761 | 225,751 |
+| Block and flag combinations | 291,463 | 291,445 |
+| Explicit non-consuming uses including value returns | 234,180 | 233,992 |
+| Consuming uses including whole drops | 225,749 | 225,739 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,763-body subset | 69,717 | 69,704 |
+| Blocks in the 1,763-body subset | 69,702 | 69,689 |
 | Independently rejected mutations in that subset | 1,763 | 1,763 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,238 other
@@ -1369,7 +1373,8 @@ The proofs treat the codec implementation as an arbitrary callee.
 
 [16 helper bodies](primitive_bytes.py) cover nine byte views, dispatch,
 line append, program-name substitution, help assembly and three diagnostic
-appenders. The [loop proof](primitive_bytes.lean.in) covers every input
+appenders. The reader checks the project issue URL and the exact position
+of the command name against the compiled footer. The [loop proof](primitive_bytes.lean.in) covers every input
 and bounds the cursor for valid slices. The proof assumes successful
 allocation, valid borrows and the standard byte and vector operations.
 
@@ -2231,7 +2236,7 @@ regular files.
 
 ## File utilities and streaming codecs
 
-The [reader](utilities.py) checks 109 graphs, 8,852 blocks and 163 promoted
+The [reader](utilities.py) checks 109 graphs, 8,845 blocks and 163 promoted
 constants. Ten graphs differ on x86_64. It also verifies that the four
 SHA-2 callbacks each pass the entire chunk to the expected update method
 once before returning success. The [local claims](Utilities.lean.in)
@@ -2277,13 +2282,13 @@ Each ARM64 installation shrank by 48 bytes. x86_64 sizes stayed constant.
 ## Security label options
 
 [The reader](label_options.py) extracts the short option bytes and long
-names from the emitted tables for cp, mv, install, mkdir and the common
-mkfifo/mknod options. It includes the standard options. Six Lean checks
+names from the emitted tables for cp, mv, install, mkdir, id, ls and the common
+mkfifo/mknod options. It includes the standard options. Eight Lean checks
 exclude byte 90 and the prefixes `context` and `preserve-context` where
 applicable, including `context` in cp's preservation list. Restoring a
-forbidden spelling in each table made all six claims fail on both targets.
+forbidden spelling in each table made all eight claims fail on both targets.
 
-The reader also follows the error successors of the six commands, the
+The reader also follows the error successors of the eight handlers, the
 shared CLI parser and cp's preservation handler through status assignment
 and cleanup. Returning success from the latter failed this check. This
 assumes the option parser uses the extracted names with exact short and
@@ -2449,7 +2454,7 @@ decreased by 544 on x86_64 for either profile.
 
 ## Transfers and command operands
 
-The [reader](operands.py) checks 103 functions, 7,091 blocks and 118 promoted
+The [reader](operands.py) checks 103 functions, 7,083 blocks and 118 promoted
 constants, including four graphs with target-specific operations. It resolves
 the pending-byte selector to the input and output fields in DdState and
 checks both the cache modulus and the named decimal step limit. [Lean](Operands.lean.in)

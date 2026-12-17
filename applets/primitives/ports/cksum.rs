@@ -87,7 +87,6 @@ struct FixedDigestSpec {
     alg: DigestAlg,
     version_name: &'static str,
     display_alg: &'static str,
-    sha2_info_doc: bool,
 }
 
 #[repr(usize)]
@@ -271,19 +270,7 @@ fn help_text_fixed_digest(program_name: &[u8], spec: FixedDigestSpec) -> Vec<u8>
         VERSION_OPTION_DESCRIPTION,
         b"When checking, the input should be a former output of this program,\nor equivalent standalone program.\n",
     );
-    if spec.sha2_info_doc {
-        push_bytes!(
-            out,
-            b"\nReport bugs to: <bug-coreutils@gnu.org>.\n\
-              GNU coreutils home page: <https://www.gnu.org/software/coreutils/>\n\
-              General help using GNU software: <https://www.gnu.org/gethelp/>\n\
-              Full documentation <https://www.gnu.org/software/coreutils/",
-            spec.version_name.as_bytes(),
-            b">\nor available locally via: info '(coreutils) sha2 utilities'\n",
-        );
-    } else {
-        append_ancillary_info(&mut out, spec.version_name);
-    }
+    append_ancillary_info(&mut out, spec.version_name);
     out
 }
 
@@ -931,12 +918,12 @@ pub fn run_applet(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let fixed = match program_name {
         b"cksum" => return run_checksum_applet(true, program_name, args, None, sys),
         b"b2sum" => return run_checksum_applet(false, program_name, args, None, sys),
-        b"md5sum" => FixedDigestSpec { alg: DigestAlg::Md5, version_name: "md5sum", display_alg: "MD5", sha2_info_doc: false },
-        b"sha1sum" => FixedDigestSpec { alg: DigestAlg::Sha1, version_name: "sha1sum", display_alg: "SHA1", sha2_info_doc: false },
-        b"sha224sum" => FixedDigestSpec { alg: DigestAlg::Sha224, version_name: "sha224sum", display_alg: "SHA224", sha2_info_doc: true },
-        b"sha256sum" => FixedDigestSpec { alg: DigestAlg::Sha256, version_name: "sha256sum", display_alg: "SHA256", sha2_info_doc: true },
-        b"sha384sum" => FixedDigestSpec { alg: DigestAlg::Sha384, version_name: "sha384sum", display_alg: "SHA384", sha2_info_doc: true },
-        _ => FixedDigestSpec { alg: DigestAlg::Sha512, version_name: "sha512sum", display_alg: "SHA512", sha2_info_doc: true },
+        b"md5sum" => FixedDigestSpec { alg: DigestAlg::Md5, version_name: "md5sum", display_alg: "MD5" },
+        b"sha1sum" => FixedDigestSpec { alg: DigestAlg::Sha1, version_name: "sha1sum", display_alg: "SHA1" },
+        b"sha224sum" => FixedDigestSpec { alg: DigestAlg::Sha224, version_name: "sha224sum", display_alg: "SHA224" },
+        b"sha256sum" => FixedDigestSpec { alg: DigestAlg::Sha256, version_name: "sha256sum", display_alg: "SHA256" },
+        b"sha384sum" => FixedDigestSpec { alg: DigestAlg::Sha384, version_name: "sha384sum", display_alg: "SHA384" },
+        _ => FixedDigestSpec { alg: DigestAlg::Sha512, version_name: "sha512sum", display_alg: "SHA512" },
     };
     run_checksum_applet(false, program_name, args, Some(fixed), sys)
 }

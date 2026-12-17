@@ -253,12 +253,11 @@ def validate(arch, files, out):
             hits[path.name, text.count("\n", 0, pos)+1, sig] = "help", proof
             proofs.append(proof)
             program = "_p" if module == "test_applet" else "p"
-            helpers = "" if module in ("date", "stty", "env") else "(h : Helpers)"
-            source += f"theorem {proof} ({program} : B) {helpers} : {actual} = {expected} := by rfl\n"
+            source += f"theorem {proof} ({program} : B) (h : Helpers) : {actual} = {expected} := by rfl\n"
             if module == "date":
                 wrong = decode(name, body.replace('b"Usage: "', 'b"Xsage: "', 1), text)
                 proofs.append("bad_usage")
-                source += f"""theorem bad_usage (p : B) : {wrong} ≠ {expected} := by
+                source += f"""theorem bad_usage (p : B) (h : Helpers) : {wrong} ≠ {expected} := by
   intro eq
   have k := congrArg List.head? eq
   with_unfolding_all change (some 88 : Option UInt8) = some 85 at k

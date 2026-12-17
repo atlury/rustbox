@@ -161,6 +161,9 @@ def footer(name, graph, rust):
         how = "move" if len(plan) == len(graph)-2 else "copy"
         plan.append(ops + [call(f"_{dst} = Vec::<u8>::extend_from_slice({how} _1, move {ref})", len(plan)+1)])
     require(graph, plan + [["return;"]])
+    if name == "append_ancillary_info":
+        require(terms, [lit("\nReport Rustbox "), "p",
+                        lit(" issues at https://github.com/atlury/rustbox/issues\n")])
     [body] = re.findall(r"^pub fn " + name + r"\(out: &mut Vec<u8>, program: &str\) \{(.*?)^}", rust, re.S | re.M)
     expected = spec("let mut out = Vec::new();" + body.replace("program.as_bytes()", "program_name") + "out")
     return " ++ ".join(terms), expected

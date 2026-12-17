@@ -62,7 +62,7 @@ const DT_REG: u8 = 8;
 const DT_LNK: u8 = 10;
 const DT_SOCK: u8 = 12;
 
-const SPECS: [OptSpec<'static>; 59] = [
+const SPECS: [OptSpec<'static>; 58] = [
     OptSpec::flag("all", b'a'),
     OptSpec::flag("almost-all", b'A'),
     OptSpec::long_flag("author", AUTHOR_VAL),
@@ -122,7 +122,6 @@ const SPECS: [OptSpec<'static>; 59] = [
     OptSpec::req("width", b'w'),
     OptSpec::short_flag(b'x'),
     OptSpec::short_flag(b'X'),
-    OptSpec::flag("context", b'Z'),
     OptSpec::long_flag("zero", ZERO_VAL),
     OptSpec::short_flag(b'1'),
 ];
@@ -320,7 +319,6 @@ Mandatory arguments to long options are mandatory for short options too.\n\
   -w, --width=COLS\n         set output width to COLS.  0 means no limit\n\
   -x\n         list entries by lines instead of by columns\n\
   -X\n         sort alphabetically by entry extension\n\
-  -Z, --context\n         print any security context of each file\n\
       --zero\n         end each output line with NUL, not newline\n\
   -1\n         list one file per line\n",
         b"\nThe SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n\

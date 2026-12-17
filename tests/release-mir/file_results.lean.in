@@ -108,23 +108,31 @@ inductive WritePrefix : List Reply → Nat → Prop
   | retry {rs n} : WritePrefix rs n → WritePrefix (.error 4 :: rs) n
   | part {rs n} (k : Nat) : WritePrefix rs n → WritePrefix (.count (k+1) :: rs) (k+1+n)
 
+-- Pair each request with the reply it received. Only a positive count
+-- accepts bytes. Excess replies after a return have no corresponding request.
+def accepted : List Bytes → List Reply → Bytes
+  | b :: bs, .count n :: rs => b.take n ++ accepted bs rs
+  | _ :: bs, .error _ :: rs => accepted bs rs
+  | _, _ => []
+
 theorem prefix_error (zero : Failure) (e : Int) (fatal : e ≠ 4)
     (extra : List Reply) {rs : List Reply} {n : Nat} (good : WritePrefix rs n)
     (b : Bytes) (short : n < b.length) :
     let report := writeLoop 4 zero (rs ++ .error e :: extra) b
-    report.2 = .failed (.os e) ∧ report.1.length = rs.length + 1 := by
+    report.2 = .failed (.os e) ∧ report.1.length = rs.length + 1 ∧
+    accepted report.1 (rs ++ .error e :: extra) = b.take n := by
   induction good generalizing b with
   | empty =>
     cases b with
     | nil => simp at short
-    | cons => simp [writeLoop, attempt, fatal]
+    | cons => simp [writeLoop, attempt, fatal, accepted]
   | retry _ ih =>
     have nonempty : b.isEmpty = false := by cases b <;> simp_all
-    simpa [writeLoop, nonempty, attempt] using ih b short
+    simpa [writeLoop, nonempty, attempt, accepted] using ih b short
   | part k _ ih =>
     have nonempty : b.isEmpty = false := by cases b <;> simp_all
     have fits : k+1 ≤ b.length := by omega
-    simpa [writeLoop, nonempty, attempt, fits] using
+    simpa [writeLoop, nonempty, attempt, fits, accepted, List.take_add] using
       ih (b.drop (k+1)) (by simp only [List.length_drop]; omega)
 
 -- Bytes in a read event are exactly the prefix filled by Reader::read.

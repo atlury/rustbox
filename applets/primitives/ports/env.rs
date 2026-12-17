@@ -2,7 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{append_try_help, format_error, format_version};
+use rustbox_core::diag::{append_ancillary_info, append_try_help, format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{QuotingStyle, quote_locale, quote_with_style};
@@ -75,15 +75,11 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "  125  if the env command itself fails\n",
             "  126  if COMMAND is found but cannot be invoked\n",
             "  127  if COMMAND cannot be found\n",
-            "  -    the exit status of COMMAND otherwise\n\n",
-            "Report bugs to: <bug-coreutils@gnu.org>.\n",
-            "GNU coreutils home page: <https://www.gnu.org/software/coreutils/>\n",
-            "General help using GNU software: <https://www.gnu.org/gethelp/>\n",
-            "Full documentation <https://www.gnu.org/software/coreutils/env>\n",
-            "or available locally via: info '(coreutils) env invocation'\n",
+            "  -    the exit status of COMMAND otherwise\n",
         )
         .as_bytes(),
     );
+    append_ancillary_info(&mut out, "env");
     out
 }
 

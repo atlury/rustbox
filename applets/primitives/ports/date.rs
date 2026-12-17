@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::argmatch;
 use rustbox_core::diag::{
-    append_try_help, format_error, format_extra_operand, format_version,
+    append_ancillary_info, append_try_help, format_error, format_extra_operand, format_version,
 };
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::posixtm::{days_in_month, is_leap_year};
@@ -174,15 +174,11 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "Show the time on the west coast of the US (use tzselect(1) to find TZ)\n",
             "  $ TZ='America/Los_Angeles' date\n\n",
             "Show the local time for 9AM next Friday on the west coast of the US\n",
-            "  $ date --date='TZ=\"America/Los_Angeles\" 09:00 next Fri'\n\n",
-            "Report bugs to: <bug-coreutils@gnu.org>.\n",
-            "GNU coreutils home page: <https://www.gnu.org/software/coreutils/>\n",
-            "General help using GNU software: <https://www.gnu.org/gethelp/>\n",
-            "Full documentation <https://www.gnu.org/software/coreutils/date>\n",
-            "or available locally via: info '(coreutils) date invocation'\n",
+            "  $ date --date='TZ=\"America/Los_Angeles\" 09:00 next Fri'\n",
         )
         .as_bytes(),
     );
+    append_ancillary_info(&mut out, "date");
     out
 }
 

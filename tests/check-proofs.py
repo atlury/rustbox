@@ -70,7 +70,8 @@ def tlc(name):
                     out / (name+".Replace.log"), expected=12)
         if "Invariant Preserved is violated" not in trace:
             raise RuntimeError("missing invariant failure in "+name)
-    waits = {"WriterProgress":[("Stuck","DrainBeforeJoin"), ("Held","UnlockOnExit")],
+    waits = {"WriterProgress":[("Stuck","DrainBeforeJoin"), ("Held","UnlockOnExit"),
+                              ("WouldBlock","ReturnOnWouldBlock")],
              "DeniedPeer":[("Stuck","DropBeforeWrite")]}
     if name in waits:
         config = (work / (name+".cfg")).read_text()

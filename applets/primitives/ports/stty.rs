@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use rustbox_core::diag::format_version;
+use rustbox_core::diag::{append_ancillary_info, format_version};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
 use rustbox_sys::primitives::{Sys, Terminal, TermiosState};
@@ -171,15 +171,11 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "Handle the tty line connected to standard input.  Without arguments,\n",
             "prints baud rate, line discipline, and deviations from stty sane.  In\n",
             "settings, CHAR is taken literally, or coded as in ^c, 0x37, 0177 or\n",
-            "127; special values ^- or undef used to disable special characters.\n\n",
-            "Report bugs to: <bug-coreutils@gnu.org>.\n",
-            "GNU coreutils home page: <https://www.gnu.org/software/coreutils/>\n",
-            "General help using GNU software: <https://www.gnu.org/gethelp/>\n",
-            "Full documentation <https://www.gnu.org/software/coreutils/stty>\n",
-            "or available locally via: info '(coreutils) stty invocation'\n",
+            "127; special values ^- or undef used to disable special characters.\n",
         )
         .as_bytes(),
     );
+    append_ancillary_info(&mut out, "stty");
     out
 }
 
