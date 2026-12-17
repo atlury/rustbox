@@ -1,4 +1,4 @@
-"""Exercise manual socket-service restart with installed rust-init as Linux PID 1."""
+"""Exercise launch failures and manual socket-service restart with installed rust-init as Linux PID 1."""
 from pathlib import Path
 import os, shutil, subprocess, sys, tempfile
 sys.path.insert(0, "tests/rootfs")
@@ -15,7 +15,7 @@ def prepare(root, arch, binaries, packages):
     # does not prove activation, so the observer also waits for a new PID.
     subprocess.run(["rustc", "-", "--target", arch+"-unknown-linux-musl", "-C", "linker=rust-lld",
                     "-C", "strip=symbols", "-o", root/"connect"], check=True,
-                   input=b'fn main() { std::os::unix::net::UnixStream::connect("/run/worker.sock").unwrap(); }')
+                   input=b'fn main() { std::os::unix::net::UnixStream::connect(std::env::args().nth(1).unwrap()).unwrap(); }')
     (root/"etc/init.toml").write_text("""
 [[service]]
 name = "worker"
@@ -26,11 +26,43 @@ socket = "unix:/run/worker.sock"
 condition = "!cmdline/absent_marker,path//run/allow"
 
 [[service]]
+name = "direct"
+runlevel = "default"
+exec = "/bin/busybox true"
+tty = "/invalid"
+restart = "never"
+
+[[service]]
+name = "badsetup"
+runlevel = "default"
+setup_exec = "/bin/sh /setup"
+exec = "/bin/busybox true"
+user = "unknown-service-user"
+restart = "never"
+
+[[service]]
+name = "retry"
+runlevel = "default"
+exec = "/bin/busybox true"
+tty = "/invalid"
+restart = "always"
+
+[[service]]
+name = "hook"
+runlevel = "default"
+setup_exec = "/bin/sh /setup"
+exec = "/bin/busybox true"
+tty = "/invalid"
+restart = "never"
+socket = "unix:/run/hook.sock"
+
+[[service]]
 name = "observer"
 runlevel = "default"
 exec = "/bin/sh /observe"
 restart = "never"
 """)
+    (root/"setup").write_text("echo $$ >>/run/setups\n")
     (root/"worker").write_text("""set -eu
 test "$LISTEN_FDS" = 1
 test -S /proc/$$/fd/3
@@ -77,12 +109,25 @@ started 2
 echo ready >/run/allow
 $B sleep 2
 started 2
-/connect
+/connect /run/worker.sock
 wait_for started 3
 $B tail -1 /run/starts >/run/current
 read -r activated inherited </run/current
 test "$listener" = "$inherited"
 test -d "/proc/$activated"
+# A bad TTY fails before spawn. One queued client must reactivate the
+# failed post-setup service after backoff, without another connect.
+state() { /init ps | $B grep -E "^$1 +$2 +- +default +$3 *$"; }
+state direct failed 0
+state badsetup failed 0
+test ! -e /run/setups
+wait_for state retry starting '([2-9]|[1-9][0-9]+)'
+/connect /run/hook.sock
+wait_for state hook failed 0
+test "$($B wc -l </run/setups)" = 1
+twice() { test "$($B wc -l </run/setups)" = 2; }
+wait_for twice
+wait_for state hook failed 0
 echo "PID 1 restarted $old as $new, reaped both, then activated $activated on $listener"
 trap - EXIT
 echo WAVE_PASS

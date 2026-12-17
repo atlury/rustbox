@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,342 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,335 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -123,7 +123,7 @@ handler or startup policy. Replay a proof with Lean 4.36.0 on the generated
   options, a regular 0644 source when lookup succeeds, and the earlier
   failed-action frame condition. The option parser between dispatch
   and this loop, successful mutations and EXDEV fallback remain open.
-* [Restart](restart_path.py) follows six bodies through queue construction,
+* [Restart](restart_path.py) follows seven bodies through queue construction,
   launch and listener reset. [Lean](RestartPath.lean.in) checks attempted
   IDs in order for finite snapshots, including earlier failed attempts,
   manual and automatic eligibility, launch guards and backoff. The
@@ -206,18 +206,59 @@ descriptor setup and normally returning calls. It does not prove that
 mounts, permissions or signal installation succeed. The graph reader,
 operand translation, allocation, library and Linux contracts are trusted.
 
-Each target has 826 applet, 152 init-core and 367 init ABI bodies with
-local checks. Of these, 348 use the shared graph reader, including
+Each target has 825 applet, 152 init-core and 367 init ABI bodies with
+local checks. Of these, 341 use the shared graph reader, including
 run_init, whose initial segment also has the composed proof above.
 The rest of the boot sequence, supervisor interleavings and shutdown
 still lack a single proof connecting executable behavior to a PID 1
 specification.
 
+### Service launch and recovery
+
+[The launch reader](launch_path.py) checks eight compiled bodies with
+568 blocks per target. Seven previously had separate graph and lemma
+checks. The eighth is the shared launch handler. The reader follows
+successors to construct Lean expressions for ordered effects. It merges
+unobserved branches only when their projected effects agree. For example,
+a failed TTY check must return an error before pipe creation or spawn.
+A failed spawn after pipe creation must request both closes.
+
+[The 15 local theorems](Launch.lean.in) cover validation, hooks, admission,
+readiness descriptors, child registration, retry policy and exit routing.
+Twelve changed branch targets must each produce a false observation in Lean.
+[Two further proofs](LaunchRecovery.lean.in) reuse the launch expressions
+inside the restart check. For a persistent service with automatic retries
+enabled, a rejected attempt contributes a new attempt at its position in
+a finite snapshot exactly when all conditions hold and the capped delay
+has elapsed. A socket service instead clears the listener's started flag
+and requests the corresponding cooldown if the listener lookup succeeds.
+Replay ARCH-launch.lean and ARCH-restart.lean from the full check.
+
+The projection trusts the instruction labels, discriminants, stable slots
+and configuration, returning callees and the specified Linux interfaces.
+It observes requested operations, including closes and registration.
+Their success and the full scheduler loop remain open. The
+[finite model](../../proofs/InitLaunch.tla) covers one eligible service,
+one possible failure, a queued client, manual or automatic activation,
+eventual cooldown expiry and no external stop. TLC checked 87 states.
+Three altered transitions violated safety and a stalled delay violated
+progress.
+
+In the previous ARM64 guest an invalid TTY produced 3,510 repeated error
+messages in one captured boot. After successful setup it instead left
+a service starting without a PID. The [guest test](restart_cases.py)
+checks a terminal direct error, rejection before setup for a missing
+account, retry count advancement and two setup attempts from a single
+queued connection. Both profiles on both targets
+passed. Only an eligible non-socket service with restart set to always
+retries a rejected launch automatically. The on-failure policy applies
+to a child that started and exited unsuccessfully.
+
 ### Supervisor shutdown
 
 [The reader](shutdown_path.py) follows actual release successors for five
 bodies (205 blocks) and uses six surrounding service graphs from the
-event reader. [Thirteen Lean theorems](Shutdown.lean.in) check the resulting
+event and launch readers. [Thirteen Lean theorems](Shutdown.lean.in) check the resulting
 tables. Replay the generated ARCH-shutdown.lean file with Lean 4.36.
 The same reader changes copies of nine paths and requires nine failed
 observations at the intended lines. The Python translation, mapping of
@@ -349,10 +390,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,317 | 14,317 |
-| Blocks | 275,650 | 275,632 |
-| Blocks in bodies with local checks | 275,650 | 275,632 |
-| Acyclic bodies | 12,453 | 12,454 |
+| Function bodies | 14,316 | 14,316 |
+| Blocks | 275,636 | 275,618 |
+| Blocks in bodies with local checks | 275,636 | 275,618 |
+| Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -2073,8 +2114,8 @@ bounds. Installed binaries were byte-identical.
 
 ## PID 1 service events
 
-[The reader](initevents.py) checks 87 rust-init bodies, 4,124 blocks,
-64 promoted constants and the ordered recipients on five paths for
+[The reader](initevents.py) checks 80 rust-init bodies, 3,556 blocks,
+63 promoted constants and the ordered recipients on five paths for
 service signals. One crontab graph differs between targets.
 [Lean](InitEvents.lean.in) checks selected service, timer and logging
 invariants, including the possible 63-byte overshoot on the last
@@ -4159,11 +4200,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,898 | 1,898 |
-| Closures | 1,225 | 1,227 |
+| Functions | 1,897 | 1,897 |
+| Closures | 1,224 | 1,226 |
 | Also checked as decisions | 26 | 26 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 3,001 | 3,004 |
+| Distinct trace and arithmetic theorems | 2,999 | 3,002 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -4958,8 +4999,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,583 paths through 1,011 bodies and
-307 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 4,581 paths through 1,010 bodies and
+306 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including

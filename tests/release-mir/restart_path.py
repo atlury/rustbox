@@ -6,6 +6,7 @@ import subprocess
 from abi import capture, graph
 from compose import require, walk
 from flow import edges
+from shutdown_path import trace as follow
 from values import bodies, check_lean, here, instructions
 
 
@@ -58,14 +59,14 @@ return;""", graph(predicate[1]).removeprefix("// DBG: _3 = &((*_2).2: &service::
     return int(match["due"]), continues(int(switch[2]), False), continues(int(switch[1]), True)
 
 
-def launch(code, manual, socket, failed, pid, notify, register, logger, unregister, gate=3):
+def launch(code, child, manual, socket, failed, pid, notify, register, logger, unregister, gate=3):
     # gate enumerates absent slot, blocked, active conflict and admitted.
     # Service identity, conditions and socket configuration remain stable.
     # Logging, registration, credential and lookup helpers return normally.
     def rhs(i):
         return code[i][-1].split(" = ", 1)[1].split(" -> [", 1)[0]
 
-    # These call blocks have already matched the initevents release graph.
+    # The launch reader also checks these call blocks and arguments.
     # Only unobserved return values may use this summary.
     opaque = (0, 1, 2, 6, 10, 13, 14, 21, 29, 30, 31, 33, 34, 40, 43, 53, 54, 55, 58,
               62, 63, 64, 67, 68, 69, 70, 71, 74, 75, 76, 77, 78, 79, 80)
@@ -84,16 +85,7 @@ def launch(code, manual, socket, failed, pid, notify, register, logger, unregist
              "const Option::<i32>::None": "absent",
              "Option::<RunningService>::as_mut(move _117)": 1,
              "discriminant(((*_115).23: service::PendingAction))": int(manual),
-             "RunningService::start(copy _115)": failed,
-             "core::result::Result::<(), alloc::string::String>::Ok(const ())": False,
-             "discriminant(((*_115).13: core::option::Option<u32>))": pid,
-             "PidIndex::insert(move _130, move _128, move _2)": 0,
-             "Option::<alloc::string::String>::is_some(move _133)": socket,
-             "RunningService::increase_delay(move _115)": "backoff",
-             "SocketManager::reset_with_backoff(move _136, move _137, move _134)": 0,
-             "<alloc::vec::Vec<Option<RunningService>> as Index<usize>>::index(move _142, move _17)": "slot",
-             "Option::<RunningService>::as_ref(move _141)": "slot",
-             "NotifyManager::unregister(move _144, move _145)": 0, rhs(110): unregister})
+             "Supervisor::launch_child(move _1, move _2, const false)": failed})
     for i in (5, 17, 28):
         facts[next(s[5:-1] for s in code[i] if s.startswith("_0 = core::result::Result::<(), alloc::string::String>::Err("))] = True
     env, trace = walk(code, facts)
@@ -101,12 +93,12 @@ def launch(code, manual, socket, failed, pid, notify, register, logger, unregist
         require("_20 = copy (((*_12).1: condition::Conditions).2: rustbox_init_core::Gate);" in trace, True)
     if gate != 3:
         require(env["_0"], True)
-        return ("RunningService::start" in " ".join(trace), "_69" in env,
+        return ("Supervisor::launch_child" in " ".join(trace), "_69" in env,
                 "((*_44).14: service::ServiceState) = const ServiceState::Failed;" in trace)
     require(env["_0"], failed)
     require("_54 = &(((*_49).0: rustbox_init_core::ServiceConfig).18: core::option::Option<alloc::string::String>);" in trace, True)
     require(("_69" in env, env["_68"]), (socket, "listener" if socket else "absent"))
-    start = trace.index("_0 = RunningService::start(copy _115)")
+    start = trace.index("_0 = Supervisor::launch_child(move _1, move _2, const false)")
     require(trace.count(trace[start]), 1)
     require(trace[:start].count("((*_115).3: core::option::Option<i32>) = move _68;"), 1)
     require(env["((*_115).22: bool)"], False)
@@ -116,14 +108,10 @@ def launch(code, manual, socket, failed, pid, notify, register, logger, unregist
     if cleared:
         require(trace[trace.index(delay)-1],
                 "_122 = copy (((*_115).0: rustbox_init_core::ServiceConfig).20: u64);")
-    if failed:
-        require("_133 = &(((*_115).0: rustbox_init_core::ServiceConfig).18: core::option::Option<alloc::string::String>);" in trace, True)
-    if any("PidIndex::insert(" in s for s in trace):
-        require("_128 = copy ((((*_115).13: core::option::Option<u32>) as Some).0: u32);" in trace, True)
-    if "_135" in env:
-        require(env["_134"], "backoff")
-        require(all(f"_{i} = &_47;" in trace for i in (72, 75, 138)), True)
-    return cleared, "_129" in env, "_134" in env, "_135" in env
+    path, end = follow(child, {7:1, 8:False, 13:failed, 16:socket, 23:unregister, 29:pid})
+    require(end,None)
+    require((11 in path, 32 in path), (True,True))
+    return cleared, 30 in path, 17 in path, 19 in path
 
 
 def reset(found):
@@ -154,22 +142,23 @@ _4 = no_retag copy (_1.0: &core::time::Duration); _3 = copy (*_4); _0 = (move _2
 
 def extract(text):
     name = "process_pending_restarts"
-    pattern = r"^fn (?:supervisor|socket)::<impl at [^>]+>::((?:"+name+r"|reset_with_backoff)(?:::\{closure#[01]\})?|launch_by_id)\("
+    pattern = r"^fn (?:supervisor|socket)::<impl at [^>]+>::((?:"+name+r"|reset_with_backoff)(?:::\{closure#[01]\})?|launch_by_id|launch_child)\("
     found = {}
     for _, sig, body in bodies(text):
         if m := re.match(pattern, sig):
             require(m[1] in found, False)
             found[m[1]] = (sig, body)
-    require(len(found), 6)
+    require(len(found), 7)
     const, = re.findall(r"^const supervisor::<impl at [^>]+>::"+name+
                         r"::\{closure#0\}::promoted\[0\]: &Option<u64> = \{\n(.*?)^}", text, re.M|re.S)
     due, ok, err = queue(found[name][1], found[name+"::{closure#0}"], found[name+"::{closure#1}"], const)
     code = instructions(found["launch_by_id"][1])
-    guards = [launch(code, True, True, True, False, 0, False, False, False, i) for i in range(3)]
+    child = instructions(found["launch_child"][1])
+    guards = [launch(code, child, True, True, True, False, 0, False, False, False, i) for i in range(3)]
     rows = {}
     bit = (False, True)
     for case in product(bit, bit, bit, bit, range(4), bit, bit, bit):
-        row = launch(code, *case)
+        row = launch(code, child, *case)
         require(rows.setdefault(case[:4], row), row)
     values = ", ".join(str(rows[k]).lower() for k in sorted(rows))
     return (f"def guards : List Flags := {str(guards).lower()}\n"
@@ -181,11 +170,14 @@ def extract(text):
 def validate(arch, out):
     path, = (out/"build"/(arch+"-unknown-linux-musl/release/deps")).glob("rust_init-*.mir")
     text = path.read_text()
-    template = (here/"RestartPath.lean.in").read_text()
+    template = (here/"RestartPath.lean.in").read_text()+"\n"+(here/"LaunchRecovery.lean.in").read_text()
     names = re.findall(r"^theorem (\w+)", template, re.M)
-    require(len(names), 11)
+    require(len(names), 13)
     # Recheck the same release projection that supplied manualAfterExit.
     base, _ = (out/(arch+"-compose.lean")).read_text().split("#print axioms operand\n")
+    # Reuse the exact release expressions checked by the launch reader.
+    definitions = (out/(arch+"-launch.lean")).read_text().split("namespace Checked\n",1)[1]
+    base += "namespace Launch\n"+definitions.split("#print axioms validName\n")[0]+"end Launch\n"
     proof = out/(arch+"-restart.lean")
 
     def emit(mir):
@@ -202,7 +194,7 @@ def validate(arch, out):
          "Some(const 0_u64)", "Some(const 1_u64)"),
         ("::process_pending_restarts(_1:", "drop(_18) -> [return: bb24,", "drop(_18) -> [return: bb11,"),
         ("::launch_by_id(_1:", "const ServiceState::Failed;", "const ServiceState::Stopped;"),
-        ("::launch_by_id(_1:", "[0: bb107, otherwise: bb103]", "[0: bb107, otherwise: bb107]"),
+        ("::launch_child(_1:", "[0: bb21, otherwise: bb17]", "[0: bb21, otherwise: bb21]"),
         ("::reset_with_backoff(_1:", "Not(move _13)", "move _13")):
         i = text.index(anchor)
         j = text.index("\n}", i)

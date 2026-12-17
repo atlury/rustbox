@@ -1406,7 +1406,7 @@ _6 = core::str::<impl str>::is_empty(copy _1) -> [return: bb6, unwind unreachabl
 switchInt(move _6) -> [0: bb8, otherwise: bb7];
 _25 = const 0_u32; _22 = const 0_u32; goto -> bb16;
 _9 = lookup_uid_gid(copy _1) -> [return: bb9, unwind unreachable];
-_11 = &_1; _10 = {closure@applets/rust-init/src/service.rs:609:25: 609:27} { user: copy _11 }; _8 = Option::<(u32, u32)>::ok_or_else::<alloc::string::String, {closure@applets/rust-init/src/service.rs:609:25: 609:27}>(move _9, move _10) -> [return: bb10, unwind unreachable];
+_11 = &_1; _10 = {closure@applets/rust-init/src/service.rs:595:25: 595:27} { user: copy _11 }; _8 = Option::<(u32, u32)>::ok_or_else::<alloc::string::String, {closure@applets/rust-init/src/service.rs:595:25: 595:27}>(move _9, move _10) -> [return: bb10, unwind unreachable];
 _7 = <core::result::Result<(u32, u32), alloc::string::String> as Try>::branch(move _8) -> [return: bb11, unwind unreachable];
 _12 = discriminant(_7); switchInt(move _12) -> [0: bb13, 1: bb14, otherwise: bb12];
 unreachable;
@@ -1416,7 +1416,7 @@ goto -> bb26;
 _14 = core::str::<impl str>::is_empty(copy _2) -> [return: bb17, unwind unreachable];
 switchInt(move _14) -> [0: bb18, otherwise: bb25];
 _17 = lookup_gid(copy _2) -> [return: bb19, unwind unreachable];
-_19 = &_2; _18 = {closure@applets/rust-init/src/service.rs:615:25: 615:27} { group: copy _19 }; _16 = Option::<u32>::ok_or_else::<alloc::string::String, {closure@applets/rust-init/src/service.rs:615:25: 615:27}>(move _17, move _18) -> [return: bb20, unwind unreachable];
+_19 = &_2; _18 = {closure@applets/rust-init/src/service.rs:601:25: 601:27} { group: copy _19 }; _16 = Option::<u32>::ok_or_else::<alloc::string::String, {closure@applets/rust-init/src/service.rs:601:25: 601:27}>(move _17, move _18) -> [return: bb20, unwind unreachable];
 _15 = <core::result::Result<u32, alloc::string::String> as Try>::branch(move _16) -> [return: bb21, unwind unreachable];
 _20 = discriminant(_15); switchInt(move _20) -> [0: bb22, 1: bb23, otherwise: bb12];
 _22 = copy ((_15 as Continue).0: u32); goto -> bb25;
@@ -1572,18 +1572,18 @@ return;
 
 rust_init commitChild fn spawn_commit_child() -> core::result::Result<u32, alloc::string::String> {
 _2 = read_link::<&str>(const "/proc/self/exe") -> [return: bb1, unwind unreachable];
-_1 = core::result::Result::<PathBuf, rustbox_init_abi::io::Error>::unwrap_or_else::<{closure@applets/rust-init/src/supervisor.rs:2263:25: 2263:28}>(move _2, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2263:25: 2263:28}) -> [return: bb2, unwind unreachable];
+_1 = core::result::Result::<PathBuf, rustbox_init_abi::io::Error>::unwrap_or_else::<{closure@applets/rust-init/src/supervisor.rs:2252:25: 2252:28}>(move _2, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2252:25: 2252:28}) -> [return: bb2, unwind unreachable];
 _3 = Command::new::<PathBuf>(move _1) -> [return: bb3, unwind unreachable];
 _5 = &mut _3; _4 = Command::arg::<&str>(move _5, const "commit") -> [return: bb4, unwind unreachable];
 _7 = <ChildSetup as core::default::Default>::default() -> [return: bb5, unwind unreachable];
 _8 = &mut _3; _6 = ChildSetup::apply(move _7, move _8) -> [return: bb6, unwind unreachable];
 _11 = &mut _3; _10 = Command::spawn(move _11) -> [return: bb7, unwind unreachable];
-_9 = core::result::Result::<Child, rustbox_init_abi::io::Error>::map::<u32, {closure@applets/rust-init/src/supervisor.rs:2268:14: 2268:17}>(move _10, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2268:14: 2268:17}) -> [return: bb8, unwind unreachable];
-_0 = core::result::Result::<u32, rustbox_init_abi::io::Error>::map_err::<alloc::string::String, {closure@applets/rust-init/src/supervisor.rs:2269:18: 2269:21}>(move _9, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2269:18: 2269:21}) -> [return: bb9, unwind unreachable];
+_9 = core::result::Result::<Child, rustbox_init_abi::io::Error>::map::<u32, {closure@applets/rust-init/src/supervisor.rs:2257:14: 2257:17}>(move _10, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2257:14: 2257:17}) -> [return: bb8, unwind unreachable];
+_0 = core::result::Result::<u32, rustbox_init_abi::io::Error>::map_err::<alloc::string::String, {closure@applets/rust-init/src/supervisor.rs:2258:18: 2258:21}>(move _9, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2258:18: 2258:21}) -> [return: bb9, unwind unreachable];
 drop(_3) -> [return: bb10, unwind unreachable];
 return;
 
-rust_init childArg fn spawn_commit_child::{closure#0}(_1: {closure@applets/rust-init/src/supervisor.rs:2263:25: 2263:28}, _2: rustbox_init_abi::io::Error) -> PathBuf {
+rust_init childArg fn spawn_commit_child::{closure#0}(_1: {closure@applets/rust-init/src/supervisor.rs:2252:25: 2252:28}, _2: rustbox_init_abi::io::Error) -> PathBuf {
 _0 = <PathBuf as From<&str>>::from(const "/usr/bin/rust-init") -> [return: bb1, unwind unreachable];
 drop(_2) -> [return: bb2, unwind unreachable];
 return;
@@ -1621,24 +1621,24 @@ goto -> bb29;
 return;
 
 rust_init eligible fn eligible_child(_1: &str, _2: u32, _3: u32, _4: u32, _5: u32) -> bool {
-_6 = {closure@applets/rust-init/src/supervisor.rs:2308:18: 2308:23} { status: copy _1 }; _8 = status_field(copy _1, const "Uid:") -> [return: bb1, unwind unreachable];
+_6 = {closure@applets/rust-init/src/supervisor.rs:2297:18: 2297:23} { status: copy _1 }; _8 = status_field(copy _1, const "Uid:") -> [return: bb1, unwind unreachable];
 _9 = discriminant(_8); switchInt(move _9) -> [1: bb2, 0: bb3, otherwise: bb30];
 _7 = copy ((_8 as Some).0: &str); _10 = core::str::<impl str>::split_whitespace(move _7) -> [return: bb4, unwind unreachable];
 _0 = const false; goto -> bb29;
-_14 = &_6; _15 = (const "Tgid:",); _13 = <{closure@applets/rust-init/src/supervisor.rs:2308:18: 2308:23} as Fn<(&str,)>>::call(move _14, move _15) -> [return: bb5, unwind unreachable];
+_14 = &_6; _15 = (const "Tgid:",); _13 = <{closure@applets/rust-init/src/supervisor.rs:2297:18: 2297:23} as Fn<(&str,)>>::call(move _14, move _15) -> [return: bb5, unwind unreachable];
 _12 = &_13; _17 = Option::<u32>::Some(copy _2); _16 = &_17; _11 = <Option<u32> as PartialEq>::eq(move _12, move _16) -> [return: bb6, unwind unreachable];
 switchInt(move _11) -> [0: bb24, otherwise: bb7];
-_21 = &_6; _22 = (const "PPid:",); _20 = <{closure@applets/rust-init/src/supervisor.rs:2308:18: 2308:23} as Fn<(&str,)>>::call(move _21, move _22) -> [return: bb8, unwind unreachable];
+_21 = &_6; _22 = (const "PPid:",); _20 = <{closure@applets/rust-init/src/supervisor.rs:2297:18: 2297:23} as Fn<(&str,)>>::call(move _21, move _22) -> [return: bb8, unwind unreachable];
 _19 = &_20; _24 = Option::<u32>::Some(copy _3); _23 = &_24; _18 = <Option<u32> as PartialEq>::eq(move _19, move _23) -> [return: bb9, unwind unreachable];
 switchInt(move _18) -> [0: bb23, otherwise: bb10];
-_28 = &_6; _29 = (const "NSsid:",); _27 = <{closure@applets/rust-init/src/supervisor.rs:2308:18: 2308:23} as Fn<(&str,)>>::call(move _28, move _29) -> [return: bb11, unwind unreachable];
+_28 = &_6; _29 = (const "NSsid:",); _27 = <{closure@applets/rust-init/src/supervisor.rs:2297:18: 2297:23} as Fn<(&str,)>>::call(move _28, move _29) -> [return: bb11, unwind unreachable];
 _26 = &_27; _31 = Option::<u32>::Some(copy _5); _30 = &_31; _25 = <Option<u32> as PartialEq>::eq(move _26, move _30) -> [return: bb12, unwind unreachable];
 switchInt(move _25) -> [0: bb22, otherwise: bb13];
 _34 = status_field(move _1, const "State:") -> [return: bb14, unwind unreachable];
-_33 = Option::<&str>::and_then::<&u8, {closure@applets/rust-init/src/supervisor.rs:2315:23: 2315:26}>(move _34, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2315:23: 2315:26}) -> [return: bb15, unwind unreachable];
-_32 = Option::<&u8>::is_some_and::<{closure@applets/rust-init/src/supervisor.rs:2316:26: 2316:29}>(move _33, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2316:26: 2316:29}) -> [return: bb16, unwind unreachable];
+_33 = Option::<&str>::and_then::<&u8, {closure@applets/rust-init/src/supervisor.rs:2304:23: 2304:26}>(move _34, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2304:23: 2304:26}) -> [return: bb15, unwind unreachable];
+_32 = Option::<&u8>::is_some_and::<{closure@applets/rust-init/src/supervisor.rs:2305:26: 2305:29}>(move _33, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2305:26: 2305:29}) -> [return: bb16, unwind unreachable];
 switchInt(move _32) -> [0: bb21, otherwise: bb17];
-_37 = const core::ops::Range::<i32> {{ start: 0_i32, end: 4_i32 }}; _36 = &mut _37; _39 = &mut _10; _40 = &_4; _38 = {closure@applets/rust-init/src/supervisor.rs:2317:23: 2317:26} { ids: copy _39, uid: copy _40 }; _35 = <core::ops::Range<i32> as Iterator>::all::<{closure@applets/rust-init/src/supervisor.rs:2317:23: 2317:26}>(move _36, move _38) -> [return: bb18, unwind unreachable];
+_37 = const core::ops::Range::<i32> {{ start: 0_i32, end: 4_i32 }}; _36 = &mut _37; _39 = &mut _10; _40 = &_4; _38 = {closure@applets/rust-init/src/supervisor.rs:2306:23: 2306:26} { ids: copy _39, uid: copy _40 }; _35 = <core::ops::Range<i32> as Iterator>::all::<{closure@applets/rust-init/src/supervisor.rs:2306:23: 2306:26}>(move _36, move _38) -> [return: bb18, unwind unreachable];
 switchInt(move _35) -> [0: bb20, otherwise: bb19];
 _43 = &mut _10; _42 = <SplitWhitespace<'_> as Iterator>::next(move _43) -> [return: bb26, unwind unreachable];
 goto -> bb25;
@@ -1671,17 +1671,17 @@ _16 = move ((_14 as Ok).0: rustbox_init_abi::fs::Metadata); _17 = &_16; _5 = rus
 drop(_14) -> [return: bb15, unwind unreachable];
 goto -> bb16;
 drop(_6) -> [return: bb17, unwind unreachable];
-_21 = &_18; _22 = (copy _3,); _20 = <{closure@applets/rust-init/src/supervisor.rs:2331:16: 2331:20} as Fn<(u32,)>>::call(move _21, move _22) -> [return: bb18, unwind unreachable];
+_21 = &_18; _22 = (copy _3,); _20 = <{closure@applets/rust-init/src/supervisor.rs:2320:16: 2320:20} as Fn<(u32,)>>::call(move _21, move _22) -> [return: bb18, unwind unreachable];
 _23 = discriminant(_20); switchInt(move _23) -> [0: bb19, 1: bb39, otherwise: bb6];
 _19 = move ((_20 as Ok).0: alloc::string::String); _38 = discriminant(_20); switchInt(move _38) -> [0: bb21, 1: bb37, otherwise: bb6];
 _0 = const false; goto -> bb34;
 _28 = &_19; _27 = <alloc::string::String as Deref>::deref(move _28) -> [return: bb22, unwind unreachable];
 _26 = status_field(move _27, const "NSsid:") -> [return: bb23, unwind unreachable];
-_25 = Option::<&str>::and_then::<u32, {closure@applets/rust-init/src/supervisor.rs:2334:19: 2334:22}>(move _26, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2334:19: 2334:22}) -> [return: bb24, unwind unreachable];
+_25 = Option::<&str>::and_then::<u32, {closure@applets/rust-init/src/supervisor.rs:2323:19: 2323:22}>(move _26, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2323:19: 2323:22}) -> [return: bb24, unwind unreachable];
 _29 = discriminant(_25); switchInt(move _29) -> [1: bb25, 0: bb26, otherwise: bb6];
-_24 = copy ((_25 as Some).0: u32); _31 = &_18; _32 = (copy _2,); _30 = <{closure@applets/rust-init/src/supervisor.rs:2331:16: 2331:20} as Fn<(u32,)>>::call(move _31, move _32) -> [return: bb27, unwind unreachable];
+_24 = copy ((_25 as Some).0: u32); _31 = &_18; _32 = (copy _2,); _30 = <{closure@applets/rust-init/src/supervisor.rs:2320:16: 2320:20} as Fn<(u32,)>>::call(move _31, move _32) -> [return: bb27, unwind unreachable];
 _0 = const false; drop(_19) -> [return: bb30, unwind unreachable];
-_34 = &_2; _35 = &_5; _36 = &_24; _33 = {closure@applets/rust-init/src/supervisor.rs:2338:25: 2338:28} { pid: copy _34, uid: copy _35, sid: copy _36 }; _0 = core::result::Result::<alloc::string::String, rustbox_init_abi::io::Error>::is_ok_and::<{closure@applets/rust-init/src/supervisor.rs:2338:25: 2338:28}>(move _30, move _33) -> [return: bb28, unwind unreachable];
+_34 = &_2; _35 = &_5; _36 = &_24; _33 = {closure@applets/rust-init/src/supervisor.rs:2327:25: 2327:28} { pid: copy _34, uid: copy _35, sid: copy _36 }; _0 = core::result::Result::<alloc::string::String, rustbox_init_abi::io::Error>::is_ok_and::<{closure@applets/rust-init/src/supervisor.rs:2327:25: 2327:28}>(move _30, move _33) -> [return: bb28, unwind unreachable];
 drop(_19) -> [return: bb29, unwind unreachable];
 goto -> bb35;
 goto -> bb34;
@@ -1695,7 +1695,7 @@ drop(_20) -> [return: bb21, unwind unreachable];
 drop(_20) -> [return: bb20, unwind unreachable];
 _39 = discriminant(_20); switchInt(move _39) -> [0: bb20, 1: bb38, otherwise: bb6];
 
-rust_init adoptFilter fn can_adopt::{closure#0}(_1: &{closure@applets/rust-init/src/supervisor.rs:2331:16: 2331:20}, _2: u32) -> core::result::Result<alloc::string::String, rustbox_init_abi::io::Error> {
+rust_init adoptFilter fn can_adopt::{closure#0}(_1: &{closure@applets/rust-init/src/supervisor.rs:2320:16: 2320:20}, _2: u32) -> core::result::Result<alloc::string::String, rustbox_init_abi::io::Error> {
 _6 = &_2; _8 = core::fmt::rt::Argument::<'_>::new_display::<u32>(move _6) -> [return: bb1, unwind unreachable];
 _7 = [move _8]; _9 = &_7; _5 = Arguments::<'_>::new::<17, 1>(const b"\x06/proc/\xc0\x07/status\x00", move _9) -> [return: bb2, unwind unreachable];
 _4 = format(move _5) -> [return: bb3, unwind unreachable];
@@ -1718,18 +1718,18 @@ _9 = copy ((_6 as Some).0: &&str); _11 = rustbox_init_abi::fs::metadata::<&&str>
 _0 = move _3; return;
 _10 = core::result::Result::<rustbox_init_abi::fs::Metadata, rustbox_init_abi::io::Error>::ok(move _11) -> [return: bb9, unwind unreachable];
 _14 = &_10; _13 = Option::<rustbox_init_abi::fs::Metadata>::as_ref(move _14) -> [return: bb10, unwind unreachable];
-_12 = Option::<&rustbox_init_abi::fs::Metadata>::and_then::<SystemTime, {closure@applets/rust-init/src/supervisor.rs:2374:44: 2374:47}>(move _13, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2374:44: 2374:47}) -> [return: bb11, unwind unreachable];
+_12 = Option::<&rustbox_init_abi::fs::Metadata>::and_then::<SystemTime, {closure@applets/rust-init/src/supervisor.rs:2363:44: 2363:47}>(move _13, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2363:44: 2363:47}) -> [return: bb11, unwind unreachable];
 _16 = &mut _3; _80 = no_retag copy (*_9); _18 = <str as alloc::string::ToString>::to_string(move _80) -> [return: bb12, unwind unreachable];
 _17 = (move _18, copy _12); _15 = alloc::vec::Vec::<(alloc::string::String, Option<SystemTime>)>::push(move _16, move _17) -> [return: bb13, unwind unreachable];
-_19 = Option::<rustbox_init_abi::fs::Metadata>::is_some_and::<{closure@applets/rust-init/src/supervisor.rs:2376:29: 2376:32}>(copy _10, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2376:29: 2376:32}) -> [return: bb14, unwind unreachable];
+_19 = Option::<rustbox_init_abi::fs::Metadata>::is_some_and::<{closure@applets/rust-init/src/supervisor.rs:2365:29: 2365:32}>(copy _10, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2365:29: 2365:32}) -> [return: bb14, unwind unreachable];
 switchInt(move _19) -> [0: bb70, otherwise: bb15];
 _21 = read_dir::<&&str>(copy _9) -> [return: bb16, unwind unreachable];
 _22 = discriminant(_21); switchInt(move _22) -> [0: bb17, 1: bb73, otherwise: bb5];
 _20 = move ((_21 as Ok).0: rustbox_init_abi::fs::Entries); _81 = discriminant(_21); switchInt(move _81) -> [0: bb19, 1: bb71, otherwise: bb5];
 goto -> bb3;
 _25 = <Entries as Iterator>::flatten(move _20) -> [return: bb20, unwind unreachable];
-_24 = <Flatten<Entries> as Iterator>::map::<PathBuf, {closure@applets/rust-init/src/supervisor.rs:2381:39: 2381:42}>(move _25, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2381:39: 2381:42}) -> [return: bb21, unwind unreachable];
-_23 = <Map<Flatten<Entries>, {closure@applets/rust-init/src/supervisor.rs:2381:39: 2381:42}> as Iterator>::collect::<alloc::vec::Vec<PathBuf>>(move _24) -> [return: bb22, unwind unreachable];
+_24 = <Flatten<Entries> as Iterator>::map::<PathBuf, {closure@applets/rust-init/src/supervisor.rs:2370:39: 2370:42}>(move _25, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2370:39: 2370:42}) -> [return: bb21, unwind unreachable];
+_23 = <Map<Flatten<Entries>, {closure@applets/rust-init/src/supervisor.rs:2370:39: 2370:42}> as Iterator>::collect::<alloc::vec::Vec<PathBuf>>(move _24) -> [return: bb22, unwind unreachable];
 _28 = &mut _23; _27 = <alloc::vec::Vec<PathBuf> as DerefMut>::deref_mut(move _28) -> [return: bb23, unwind unreachable];
 _26 = alloc::slice::<impl [PathBuf]>::sort(move _27) -> [return: bb24, unwind unreachable];
 _30 = move _23; _29 = <alloc::vec::Vec<PathBuf> as IntoIterator>::into_iter(move _30) -> [return: bb25, unwind unreachable];
@@ -1740,7 +1740,7 @@ _35 = move ((_32 as Some).0: rustbox_init_abi::fs::PathBuf); _38 = &_35; _37 = s
 drop(_31) -> [return: bb69, unwind unreachable];
 _36 = core::result::Result::<rustbox_init_abi::fs::Metadata, rustbox_init_abi::io::Error>::ok(move _37) -> [return: bb31, unwind unreachable];
 _41 = &_36; _40 = Option::<rustbox_init_abi::fs::Metadata>::as_ref(move _41) -> [return: bb32, unwind unreachable];
-_39 = Option::<&rustbox_init_abi::fs::Metadata>::and_then::<SystemTime, {closure@applets/rust-init/src/supervisor.rs:2385:54: 2385:57}>(move _40, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2385:54: 2385:57}) -> [return: bb33, unwind unreachable];
+_39 = Option::<&rustbox_init_abi::fs::Metadata>::and_then::<SystemTime, {closure@applets/rust-init/src/supervisor.rs:2374:54: 2374:57}>(move _40, const ZeroSized: {closure@applets/rust-init/src/supervisor.rs:2374:54: 2374:57}) -> [return: bb33, unwind unreachable];
 _43 = &mut _3; _49 = &_35; _48 = <PathBuf as Deref>::deref(move _49) -> [return: bb34, unwind unreachable];
 _47 = Path::to_string_lossy(move _48) -> [return: bb35, unwind unreachable];
 _46 = &_47; _45 = <Cow<'_, str> as alloc::string::ToString>::to_string(move _46) -> [return: bb36, unwind unreachable];

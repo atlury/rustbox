@@ -1,0 +1,47 @@
+-- Follow an admitted direct launch or a successful setup with a nonempty
+-- run command. The caller retains no old PID. The notification and index
+-- effects are checked in Launch.child, including on early validation errors.
+def rejected (after socket always : Bool) (outcome : Launch.Trace) :=
+  let err := outcome.contains .error
+  let caller := if after then (Launch.setupExit false false false false true err).contains .after
+                else (Launch.admit true true false socket false).contains .initial
+  let state := Launch.failure false socket always false
+  let effects := Launch.attempt caller after err socket (state.contains .starting) false
+  (effects, if effects.contains .record then state else [])
+
+theorem retryAfterRejection (after : Bool) (result : Launch.Trace)
+    (err : result.contains .error = true)
+    (left right : List Request) (id : Nat) (fails : Nat → Nat → Bool)
+    (fixed before fresh : List InitGate.Sample)
+    (p c initial count : Nat) (last now : Int) (m w : Int × Int)
+    (hm : sample m) (hc : c < 2^64) :
+    let state := (rejected after false true result).2
+    let next := if state.contains .retry then schedule false p c initial count last m w
+                else (p,count,last)
+    let g := (sampleGate (before.foldl InitGate.observe .ready)
+        (fixed.foldl InitGate.observe .ready) fresh).1
+    let timer := retry (state.contains .starting) none false 0 g none next.1 next.2.2 now
+    drain fails 0 (launchIds (left ++ (id, timer) :: right)) =
+      dueIds left ++ (if (∀ x ∈ fixed ++ fresh, x.met = true) ∧
+        stamp m + InitRetry.delay p c * 1000000000 ≤ now then [id] else []) ++ dueIds right := by
+  unfold rejected
+  rw [err]
+  cases after <;> exact automaticAttempt left right id fails fixed before fresh p c initial count last now m w hm hc
+
+theorem listenerAfterRejection (after always : Bool) (result : Launch.Trace)
+    (err : result.contains .error = true) (p c : Nat) (hc : c < 2^64) :
+    let (events,state) := rejected after true always result
+    let duration := if events.contains .delay then (increase p c).2 else 0
+    let listener := if events.contains .reset then resets[(decide (duration = 0)).toNat]? else none
+    state = [.failed] ∧ duration = InitRetry.delay p c * 1000000000 ∧
+      listener = some (false, decide (InitRetry.delay p c ≠ 0)) := by
+  have effects : ∀ flag policy : Bool,
+      let es := rejected flag true policy result
+      es.2 = [.failed] ∧ es.1.contains .delay ∧ es.1.contains .reset := by
+    unfold rejected
+    rw [err]
+    decide +kernel
+  obtain ⟨state,delay,reset⟩ := effects after always
+  dsimp only
+  simp only [state,delay,reset,↓reduceIte,increaseCorrect p c hc,resetEffects]
+  by_cases z : InitRetry.delay p c = 0 <;> simp [Nat.mul_eq_zero, z]

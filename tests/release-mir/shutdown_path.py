@@ -25,7 +25,7 @@ def read(files):
             hits[path.name, text.count("\n",0,pos)+1, sig] = "shutdown", name
         elif any("::"+name+"(" in sig for name in ("step_once","poll_once","next_poll_timeout_ms","dispatch_control_request",
                                                  "stop_all","handle_service_process_exit")):
-            # The full initevents reader checks the surrounding graph.
+            # The initevents and launch readers checks the surrounding graph.
             name = sig.split("::")[-1].split("(")[0]
         else:
             continue
@@ -131,10 +131,10 @@ def tables(code):
         # Setup compares the two true flags using Ne and then tests the
         # manual-stop flag. Follow each arm to finalization or a new spawn.
         path, end = trace(code["handle_service_process_exit"],
-                          {2:1,3:phase,10:1,11:failed,13:empty,15:False,94:True,16:True,
-                           47:1,49:True,51:0,72:1,81:hook,84:hook})
+                          {2:1,3:phase,10:1,11:failed,13:empty,15:False,87:True,16:True,
+                           43:1,45:True,47:0,68:1,77:hook,80:hook})
         require(end,None)
-        return events(path,{18:"launch",85:"launch",75:"saved",79:"current",90:"current"})
+        return events(path,{18:"launch",81:"launch",71:"saved",75:"current",85:"current"})
 
     stopped = [child(*args) for args in product(range(3), range(2), range(2), range(2))]
 

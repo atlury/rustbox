@@ -168,16 +168,6 @@ impl RunningService {
         }
     }
 
-    /// Start the service: run `setup_exec` first if configured, otherwise `exec`.
-    pub fn start(&mut self) -> Result<(), String> {
-        self.validate_name()?;
-        if self.config.setup_exec.is_some() {
-            self.start_setup()
-        } else {
-            self.start_run()
-        }
-    }
-
     fn validate_name(&self) -> Result<(), String> {
         if !is_valid_service_name(&self.config.name) {
             return Err(format!(
@@ -220,7 +210,7 @@ impl RunningService {
         })
     }
 
-    fn record_spawn_failure(&mut self) {
+    pub(crate) fn record_spawn_failure(&mut self) {
         if !self.config.oneshot
             && self.config.socket.is_none()
             && self.config.restart == "always"
@@ -260,11 +250,11 @@ impl RunningService {
 
     /// Start the optional `setup` hook before `run`.
     pub fn start_setup(&mut self) -> Result<(), String> {
-        self.validate_name()?;
-        let Some(setup_cmd) = self.config.setup_exec.clone() else {
+        let Some(setup_cmd) = &self.config.setup_exec else {
             return self.start_run();
         };
-        let Some(mut command) = self.build_hook_command(&setup_cmd, "setup", &[])? else {
+        self.validate_name()?;
+        let Some(mut command) = self.build_hook_command(setup_cmd, "setup", &[])? else {
             return self.start_run();
         };
         match command.spawn() {
@@ -290,10 +280,7 @@ impl RunningService {
                 );
                 Ok(())
             }
-            Err(e) => {
-                self.record_spawn_failure();
-                Err(format!("service '{}': setup spawn failed: {e}", self.config.name))
-            }
+            Err(e) => Err(format!("service '{}': setup spawn failed: {e}", self.config.name)),
         }
     }
 
@@ -442,7 +429,6 @@ impl RunningService {
                 if let Some((rd, _, _)) = notify_pipe {
                     let _ = crate::syscall::close_fd(rd);
                 }
-                self.record_spawn_failure();
                 Err(format!("service '{}': spawn failed: {e}", self.config.name))
             }
         }

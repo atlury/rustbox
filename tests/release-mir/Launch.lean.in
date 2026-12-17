@@ -1,0 +1,117 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | credentials | command | skip | error | ok | prepared | spawn | pipe | closeReader | closeWriter
+  | pid | setup | run | finish | running | starting | stopping | failed | dirty | retry | record
+  | delay | reset | unregister | index | result | listener | trigger | clear | initial | after
+  | clearPid | finalize | zero | original | saved | log
+  deriving DecidableEq, Repr
+abbrev Trace := List Event
+
+def checkedName (valid : Bool) : Trace := @name@
+def build (parseErr empty credErr : Bool) : Trace := @hook@
+def beginSetup (configured invalid hookErr command spawnErr : Bool) : Trace := @setup@
+def beginFinish (configured hookErr command spawnErr : Bool) : Trace := @finish@
+def prepare (invalid parseErr empty credErr tty ttyErr nul : Bool) : Trace := @prepare@
+def channel (requested inRange socket three pipeErr : Bool) : Trace := @pipe@
+def spawn (pipe spawnErr once readiness : Bool) : Trace := @spawn@
+def failure (once socket always held : Bool) : Trace := @failure@
+def attempt (present after failed socket retry pid : Bool) : Trace := @child@
+def admit (present gate conflict socket manual : Bool) : Trace := @launch@
+def setupExit (failed empty held shutdown free launchErr : Bool) : Trace := @setupExit@
+def runExit (shutdown configured hookErr started pid : Bool) : Trace := @runExit@
+def removed : Trace := @removed@
+def finishExit : Trace := @finishExit@
+
+theorem validName : ∀ ok : Bool, checkedName ok = [if ok then .ok else .error] := by decide +kernel
+
+theorem hook : ∀ bad empty denied : Bool,
+    build bad empty denied = if bad then [.error] else if empty then [.skip]
+      else [.credentials, if denied then .error else .command] := by decide +kernel
+
+theorem setup : ∀ enabled bad err cmd fail : Bool,
+    beginSetup enabled bad err cmd fail =
+      if enabled && (bad || err) then [.error] else if !enabled || !cmd then [.run]
+      else if fail then [.spawn,.error] else [.spawn,.pid,.setup,.starting,.ok] := by decide +kernel
+
+theorem finish : ∀ enabled err cmd fail : Bool,
+    beginFinish enabled err cmd fail =
+      if enabled && err then [.error] else if !enabled || !cmd then [.skip]
+      else if fail then [.spawn,.error] else [.spawn,.pid,.finish,.stopping,.ok] := by decide +kernel
+
+theorem start : ∀ bad parse empty denied tty invalid nul : Bool,
+    prepare bad parse empty denied tty invalid nul =
+      if bad || parse || empty || denied || (tty && (invalid || nul)) then [.error]
+      else [.prepared] := by decide +kernel
+
+theorem pipePolicy : ∀ want valid socket three err : Bool,
+    channel want valid socket three err =
+      if !want then [.prepared] else if !valid || (socket && three) then [.error]
+      else [.pipe, if err then .error else .prepared] := by decide +kernel
+
+theorem descriptor (fd : Int) (socket err : Bool) :
+    channel true (decide (3 ≤ fd ∧ fd ≤ 1024)) socket (decide (fd = 3)) err =
+      if (if socket then 4 else 3) ≤ fd ∧ fd ≤ 1024
+      then [.pipe, if err then .error else .prepared] else [.error] := by
+  rw [pipePolicy]
+  cases socket <;> simp <;> grind
+
+theorem spawnEffects : ∀ pipe err once ready : Bool,
+    spawn pipe err once ready =
+      [.spawn] ++ (if pipe then [.closeWriter] else []) ++
+      (if err then (if pipe then [.closeReader,.error] else [.error])
+       else [.pid,.run,if once || ready then .starting else .running,.ok]) := by decide +kernel
+
+theorem launch : ∀ present gate conflict socket manual : Bool,
+    admit present gate conflict socket manual =
+      if !present || !gate then [.error] else if conflict then [.failed,.error]
+      else (if socket then [.trigger,.listener] else []) ++
+           (if manual then [.clear] else []) ++ [.initial] := by decide +kernel
+
+theorem child : ∀ present after err socket retry pid : Bool,
+    attempt present after err socket retry pid =
+      if !present then [.error] else [.dirty, if after then .run else .setup] ++
+        (if err then [.record] ++ (if socket then [.delay,.reset] else []) ++
+          (if retry then [] else [.unregister])
+         else if pid then [.index] else []) ++ [.result] := by decide +kernel
+
+-- The error returned by either entry point runs the same state transition.
+-- The supervisor cleared the manual stop flag before the attempt.
+def settle (after once socket always : Bool) :=
+  let state := failure once socket always false
+  (state, attempt true after true socket (state.contains .starting) false)
+
+theorem settleFailure : ∀ after once socket always : Bool,
+    settle after once socket always =
+      (if always && !once && !socket then [.retry,.starting] else [.failed],
+       [.dirty,if after then .run else .setup,.record] ++
+        (if socket then [.delay,.reset,.unregister]
+         else if always && !once then [] else [.unregister]) ++ [.result]) := by decide +kernel
+
+theorem processExit : ∀ failed empty held shutdown free err : Bool,
+    setupExit failed empty held shutdown free err =
+      if failed then [.clearPid,.original,.finalize]
+      else if empty || held || shutdown || !free then [.clearPid,.zero,.finalize]
+      else [.clearPid,.after] ++ (if err then [.log] else []) := by decide +kernel
+
+theorem finishPolicy : ∀ shutdown configured err started pid : Bool,
+    runExit shutdown configured err started pid =
+      if shutdown || !configured then [.clearPid,.original,.finalize]
+      else [.clearPid,.finish] ++ (if err || !started then [.original,.finalize]
+                                  else if pid then [.index] else []) := by decide +kernel
+
+theorem finalizeOnce : removed = [.clearPid,.original,.finalize] ∧
+    finishExit = [.clearPid,.saved,.finalize] := by decide +kernel
+
+-- Compose the concrete post-setup rejection with its caller. No PID is
+-- published and the hook exit must not finalize a second time.
+def badTty (socket : Bool) :=
+  let err := (prepare false false false false true true false).contains .error
+  let state := failure false socket false false
+  (setupExit false false false false true err, state,
+   attempt true true err socket (state.contains .starting) false)
+
+theorem postSetupError : badTty true =
+    ([.clearPid,.after,.log], [.failed], [.dirty,.run,.record,.delay,.reset,.unregister,.result]) :=
+  by decide +kernel

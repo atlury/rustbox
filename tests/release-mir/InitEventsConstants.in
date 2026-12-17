@@ -11,7 +11,7 @@ rust_init service::<impl at applets/rust-init/src/service.rs:77:1: 77:20>::start
 rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::configure_log_pipes::{closure#4}::promoted[0] _1 = const "LOG"; _0 = &_1; return;
 rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::drain_trigger_inotify::promoted[0] _1 = rustbox_init_abi::io::ErrorKind::WouldBlock; _0 = &_1; return;
 rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::launch_by_id::promoted[0] _1 = const "always"; _0 = &_1; return;
-rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::launch_by_id::{closure#3}::promoted[0] _1 = ServiceState::Starting; _0 = &_1; return;
+rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::launch_child::promoted[0] _1 = ServiceState::Starting; _0 = &_1; return;
 rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::advance_dag::promoted[0] _1 = ServicePhase::Setup; _0 = &_1; return;
 rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::advance_dag::promoted[1] _1 = ServiceState::Starting; _0 = &_1; return;
 rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::advance_dag::promoted[2] _1 = ServiceState::Stopping; _0 = &_1; return;
@@ -36,7 +36,6 @@ rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16
 rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::check_hard_dep_failure::promoted[0] _1 = ServiceState::Stopped; _0 = &_1; return;
 rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::check_hard_dep_failure::promoted[1] _1 = ServiceState::Failed; _0 = &_1; return;
 rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::reap_children::promoted[0] _1 = rustbox_init_abi::io::ErrorKind::Interrupted; _0 = &_1; return;
-rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::handle_service_process_exit::promoted[0] _1 = ServiceState::Starting; _0 = &_1; return;
 rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::finalize_service_exit::promoted[0] _1 = const "never"; _0 = &_1; return;
 rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::poll_notify_pipe::promoted[0] _1 = const supervisor::MAX_NOTIFY_PIPE_BYTES; _0 = &_1; return;
 rust_init supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::poll_notify_pipe::promoted[1] _1 = rustbox_init_abi::io::ErrorKind::WouldBlock; _0 = &_1; return;

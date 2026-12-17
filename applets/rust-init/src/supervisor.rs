@@ -574,32 +574,33 @@ impl Supervisor {
         svc.listen_fd = listen_fd;
         svc.log_in_fd = log_in;
         svc.log_out_fd = log_out;
-        if let Some(sock_path) = notify_sock {
-            svc.notify_socket = Some(sock_path);
-        }
+        svc.notify_socket = notify_sock;
         svc.manually_stopped = false;
         svc.dep_wait_since = None;
 
-        match svc.start() {
-            Ok(()) => {
-                if let Some(pid) = svc.pid {
-                    self.pid_index.insert(pid, id);
-                }
-                self.status_dirty = true;
-                Ok(())
+        self.launch_child(id, false)
+    }
+
+    // Both entry points must settle failures, including errors before spawn.
+    fn launch_child(&mut self, id: ServiceId, after_setup: bool) -> Result<(), String> {
+        let Some(svc) = self.slots[id.0].as_mut() else {
+            return Err(format!("unknown service '{}'", self.name_table.get(id)));
+        };
+        self.status_dirty = true;
+        let result = if after_setup { svc.start_run() } else { svc.start_setup() };
+        if result.is_err() {
+            svc.record_spawn_failure();
+            if svc.config.socket.is_some() {
+                let delay = svc.increase_delay();
+                self.sockets.reset_with_backoff(&svc.config.name, delay);
             }
-            Err(e) => {
-                if svc.config.socket.is_some() {
-                    let delay = svc.increase_delay();
-                    self.sockets.reset_with_backoff(&cfg_name, delay);
-                }
-                if self.slots[id.0].as_ref().is_some_and(|s| s.state != ServiceState::Starting) {
-                    self.notify.unregister(&cfg_name);
-                }
-                self.status_dirty = true;
-                Err(e)
+            if svc.state != ServiceState::Starting {
+                self.notify.unregister(&svc.config.name);
             }
+        } else if let Some(pid) = svc.pid {
+            self.pid_index.insert(pid, id);
         }
+        result
     }
 
     pub(crate) fn advance_dag(&mut self) {
@@ -1032,20 +1033,8 @@ impl Supervisor {
                             || !matches!(svc.pending_action, PendingAction::None)
                         {
                             should_finalize = Some(0);
-                        } else {
-                            match svc.start_run() {
-                                Ok(()) => {
-                                    if let Some(new_pid) = svc.pid {
-                                        self.pid_index.insert(new_pid, id);
-                                    }
-                                }
-                                Err(e) => {
-                                    crate::logging::log(&format!("  ERROR: {e}"));
-                                    if svc.state != ServiceState::Starting {
-                                        should_finalize = Some(1);
-                                    }
-                                }
-                            }
+                        } else if let Err(e) = self.launch_child(id, true) {
+                            crate::logging::log(&format!("  ERROR: {e}"));
                         }
                     } else {
                         crate::logging::log(&format!(

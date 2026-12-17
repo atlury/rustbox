@@ -1,0 +1,168 @@
+"""Project service launch effects through acyclic release MIR, including early returns."""
+from functools import cache
+import re
+import subprocess
+from abi import graph
+from compose import require
+from flow import edges
+from graph_group import check_layouts
+from values import bodies, check_lean, here, instructions
+
+
+def read(files):
+    path, = [p for p in files if p.name.startswith("rust_init-")]
+    text = path.read_text()
+    templates, code, hits = {}, {}, {}
+    for item in (here/"Launch.mir.in").read_text().strip().split("\n\n"):
+        head, body = item.split("\n",1)
+        crate, name, sig = head.split(" ",2)
+        require(crate,"rust_init")
+        templates[sig] = name, body
+    for pos, sig, b in bodies(text):
+        if sig in templates:
+            name, expected = templates.pop(sig)
+            require(graph(b),expected)
+            hits[path.name,text.count("\n",0,pos)+1,sig] = "launch",name
+        elif "::record_spawn_failure(" in sig:
+            name = "failure"  # also checked by chains.spawn_failure
+        else:
+            continue
+        code[name] = instructions(b)
+    require((templates,len(hits),len(code)),({},8,9))
+    return code,hits
+
+
+def project(code, tests, labels, entry=0, stops=None):
+    """Compile successors into Lean conditionals. An unspecified switch is
+    immaterial only if all its reachable arms give the same observation."""
+    @cache
+    def visit(pc):
+        if stops and pc in stops:
+            return stops[pc]
+        block = code[pc]
+        dest = edges(block)
+        if not dest:
+            require(block[-1],"return;")
+            tail = "[]"
+        elif len(dest) == 1:
+            tail = visit(dest[0])
+        else:
+            arms = dict(zip(map(int,re.findall(r"(\d+): bb",block[-1])),dest))
+            def arm(tag):
+                return visit(arms.get(tag,dest[-1]))
+            if pc not in tests:
+                results = {visit(i) for i in dest if code[i][-1] != "unreachable;"}
+                require(len(results),1)
+                tail, = results
+            elif isinstance(tests[pc],int):
+                tail = arm(tests[pc])
+            else:
+                test = tests[pc]
+                test,on,off = test if isinstance(test,tuple) else (test,1,0)
+                yes,no = arm(on),arm(off)
+                tail = yes if yes == no else f"(if {test} then {yes} else {no})"
+        for event in reversed(labels.get(pc,"").split()):
+            tail = f"(.{event} :: {tail})"
+        return tail
+    return visit(entry)
+
+
+def extract(c):
+    # Events are bound to instructions by Launch.mir.in, including field
+    # positions and call arguments. The switch inputs are callee contracts.
+    def run(tests, labels, entry=0, stops=None):
+        return project(c["start"],tests,labels,entry,stops)
+    result = {
+        "name": project(c["validName"],{2:"valid"},{3:"ok",8:"error"}),
+        "hook": project(c["hook"],{3:"parseErr",8:"empty",15:"credErr"},
+                        {6:"error",9:"skip",12:"credentials",17:"error",33:"command"}),
+        "setup": project(c["setup"],{0:"configured",4:"invalid",11:"hookErr",12:"command",17:"spawnErr"},
+                         {2:"run",7:"error",13:"error",15:"run",16:"spawn",29:"pid setup starting",32:"ok",38:"error"}),
+        "finish": project(c["finish"],{1:"configured",8:"hookErr",10:"command",15:"spawnErr"},
+                          {3:"skip",11:"error",13:"skip",14:"spawn",18:"pid finish stopping",21:"ok",27:"error"}),
+        "prepare": run({2:"invalid",11:"parseErr",15:"empty",40:"credErr",44:"tty",49:"ttyErr",55:"nul"},
+                       {i:"error" for i in (5,13,20,42,51,57)},stops={67:"[.prepared]"}),
+        "pipe": run({67:"requested",69:"inRange",72:"socket",73:("three",3,4),84:"pipeErr"},
+                    {79:"error",81:"pipe",86:"error"},67,{89:"[.prepared]"}),
+        "spawn": run({109:"pipe",113:"spawnErr",114:"pipe",176:"once",181:"readiness"},
+                     {108:"spawn",110:"closeWriter",176:"pid run",177:"starting",182:"starting",
+                      185:"running",186:"ok",189:"closeReader",197:"error"},89),
+        "failure": project(c["failure"],{0:"once",2:"(!socket)",4:"always",5:"held"},
+                           {6:"retry",7:"starting",10:"failed"}),
+        "child": project(c["child"],{7:"present",8:"after",13:"failed",16:"socket",23:"(!retry)",29:"pid"},
+                         {5:"error",8:"dirty",10:"run",11:"setup",14:"record",17:"delay",19:"reset",
+                          25:"unregister",30:"index",32:"result"}),
+        "launch": project(c["launch"],{8:"present",11:"gate",18:"conflict",25:1,44:"socket",86:1,87:"manual"},
+                          {5:"error",17:"error",26:"failed",28:"error",46:"trigger",48:"listener",
+                           84:"error",90:"clear",92:"initial"}),
+    }
+    for phase, tag in enumerate(("setupExit","runExit","finishExit")):
+        # Discriminants 3 and 4 mean remove and replace. Check all other
+        # pending actions against the same normal path.
+        for pending in range(5):
+            row = project(c["processExit"],{2:1,3:phase,10:1,11:"failed",13:"empty",15:"(held != shutdown)",
+                          87:"held",16:"free",19:"launchErr",43:1,45:"shutdown",47:pending,50:"hookErr",
+                          51:"started",53:"pid",68:1,77:"configured",80:"configured"},
+                          {11:"clearPid",17:"zero",18:"after",25:"log",38:"original",45:"clearPid",
+                           54:"index",69:"clearPid saved",71:"finalize",75:"original finalize",
+                           81:"finish",85:"finalize"})
+            key = "removed" if phase==1 and pending>=3 else tag
+            require(result.setdefault(key,row),row)
+    return result
+
+
+def validate(arch,files,out):
+    check_layouts(arch,out,("rust_init",),{
+        "service::ServicePhase": "Setup Run Finish",
+        "service::ServiceState": "Pending Starting Running Stopping Stopped Failed Oneshot",
+    })
+    c,hits = read(files)
+    template = (here/"Launch.lean.in").read_text()
+    names = re.findall(r"^theorem (\w+)",template,re.M)
+    require({n for _,n in hits.values()} <= set(names),True)
+
+    def emit():
+        source = template
+        for key,value in extract(c).items():
+            require(source.count("@"+key+"@"),1)
+            source = source.replace("@"+key+"@",value)
+        return source+"".join("#print axioms "+n+"\n" for n in names)+"end Checked\n"
+
+    path = out/(arch+"-launch.lean")
+    path.write_text(emit())
+    check_lean(path,names)
+    # In-memory edge mutations must fail on concrete observations, without
+    # relying on the exact graph comparison to reject the modified release.
+    witnesses = []
+    for name,pc,old,new,witness in (
+        ("validName",2,"0: bb4","0: bb3","checkedName false = [.error]"),
+        ("hook",8,"otherwise: bb9","otherwise: bb10","build false true false = [.skip]"),
+        ("setup",0,"0: bb2","0: bb1","beginSetup false true false true false = [.run]"),
+        ("finish",15,"1: bb16","1: bb17","beginFinish true false true true = [.spawn,.error]"),
+        ("start",49,"1: bb51","1: bb50","prepare false false false false true true false = [.error]"),
+        ("start",73,"3: bb74","3: bb81","channel true true true true false = [.error]"),
+        ("start",114,"1: bb189","1: bb192","spawn true true false false = [.spawn,.closeWriter,.closeReader,.error]"),
+        ("launch",11,"0: bb13","0: bb12","admit true false false false false = [.error]"),
+        ("child",13,"otherwise: bb14","otherwise: bb15",
+         "attempt true false true true false false = [.dirty,.setup,.record,.delay,.reset,.unregister,.result]"),
+        ("failure",2,"0: bb9","0: bb3","failure false true true false = [.failed]"),
+        ("processExit",16,"0: bb17","0: bb18","setupExit false false false false false false = [.clearPid,.zero,.finalize]"),
+        ("processExit",45,"otherwise: bb46","otherwise: bb47",
+         "runExit true true false true true = [.clearPid,.original,.finalize]")):
+        block = c[name][pc]
+        require(block[-1].count(old),1)
+        block[-1] = block[-1].replace(old,new)
+        witnesses.append(witness)
+    changed = emit().split("theorem validName")[0]
+    lines = []
+    for witness in witnesses:
+        lines.append(str(changed.count("\n")+1))
+        changed += "example : "+witness+" := by decide +kernel\n"
+    bad = out/(arch+"-launch-negative.lean")
+    bad.write_text(changed+"end Checked\n")
+    p = subprocess.run(["lean","-j2",str(bad)],text=True,capture_output=True,timeout=120)
+    bad.with_suffix(".log").write_text(p.stdout+p.stderr)
+    errors = re.findall(r"\.lean:(\d+):\d+: error: Tactic .decide.",p.stdout)
+    require((p.returncode,p.stderr,p.stdout.count("error:"),errors),(1,"",len(lines),lines))
+    print(arch,len(names),"launch theorems and",len(lines),"changed paths rejected")
+    return hits

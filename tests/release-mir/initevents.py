@@ -67,10 +67,10 @@ def validate(arch, files, out):
         "notify::NotifyEvent": "named service_name ready main_pid",
         "notify::NotifyManager": "named sockets",
     })
-    names = ("conditionParse conditionCheck conditions serviceNew stopSignal killSignal signalPid validName "
-             "hook setup start commandOption finish env exit insert new intern sorted bindControl allocate "
-             "schedule register pipes pipeFilter prune closePipes drainChanges launch advance dependencies "
-             "settled failed conflict conflictFilter reap processExit finalize cleanup applyEvents pollPipe "
+    names = ("conditionParse conditionCheck conditions serviceNew stopSignal killSignal signalPid "
+             "commandOption env exit insert new intern sorted bindControl allocate "
+             "schedule register pipes pipeFilter prune closePipes drainChanges advance dependencies "
+             "settled failed conflict conflictFilter reap finalize cleanup applyEvents pollPipe "
              "step poll timeout timeoutItem dispatch stop startRequest restart "
              "pollConditions restarts triggers formatStatus writeStatus reloadCheck reload stopAll waitGroup "
              "reply bindAt nextTimeout deadline acceptPending collectReady writeFirst writeClosure reserve "
@@ -78,7 +78,7 @@ def validate(arch, files, out):
              "wakeup wakeupItem tick readCron reloadCron tickCron registerNotify drainNotify unregister "
              "clearNotify").split()
     scope = "condition service supervisor signal logging socket timer cron notify".split()
-    hits = certify(arch, out, files, "initevents", "InitEvents", "InitEventsConstants", crates, 64, names, ("readCron",), scope)
+    hits = certify(arch, out, files, "initevents", "InitEvents", "InitEventsConstants", crates, 63, names, ("readCron",), scope)
     path, = [p for p in files if p.name.startswith("rust_init-")]
     name = {s: pair[1] for (_, _, s), pair in hits.items()}
     for _, sig, body in bodies(path.read_text()):

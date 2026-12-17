@@ -100,7 +100,7 @@ theorem noLaunch : guards =
     [(false,false,false), (false,false,false), (false,false,true)] := by decide
 
 -- Columns are manual action cleared, PID indexed, backoff increased and
--- socket reset requested. Start is opaque. pid and socket are sampled
+-- socket reset requested. For this table, pid and socket are sampled
 -- after a successful or failed start respectively.
 def launched (manual socket failed pid : Bool) :=
   decisions[8 * manual.toNat + 4 * socket.toNat + 2 * failed.toNat + pid.toNat]?

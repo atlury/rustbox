@@ -35,27 +35,9 @@ theorem killSignal (pid : Option Nat) :
 theorem signalPid (p : Int) (h : ¬ (p ≤ 2 ∨ p > 2147483647)) :
     -2147483648 < -p ∧ -p ≤ -3 ∧ p < 2147483648 := by omega
 
-theorem validName (n : Nat) :
-    n ≠ 0 ∧ n ≤ 128 ↔ 1 ≤ n ∧ n < 129 := by omega
-
-theorem hook (args extra : List Nat) (i : Nat) :
-    (args ++ extra)[args.length+i]? = extra[i]? := by
-  rw [List.getElem?_append_right (by omega)]; simp
-
-theorem setup (held : Bool) : launchable true true held = false := by
-  simp [launchable]
-
-theorem start (fd : Nat) (socket : Bool) :
-    (3 ≤ fd ∧ fd ≤ 1024 ∧ ¬(socket ∧ fd = 3)) ↔
-    (if socket then 4 else 3) ≤ fd ∧ fd ≤ 1024 := by
-  cases socket <;> simp <;> omega
-
 -- Diagnostic arguments are ordered service name, then unresolved tty.
 theorem commandOption (name tty : Nat) :
     ([name,tty] : List Nat)[1]? = some tty := by rfl
-
-theorem finish (pid held : Bool) :
-    launchable false pid held = false := by simp [launchable]
 
 theorem env (args : List (Nat × Nat)) (k : Nat) :
     k ∈ args.map Prod.fst ↔ ∃ v, (k,v) ∈ args := by simp
@@ -113,9 +95,6 @@ theorem closePipes (rd wr : Int) :
 theorem drainChanges (n : Nat) (h : 0 < n) (fits : n ≤ 512) :
     n-1 < 512 := by omega
 
-theorem launch (present gate conflict : Bool) :
-    (present && gate && !conflict) = true → gate ∧ ¬conflict := by simp; grind
-
 theorem advance (rank : Nat) : min rank 2 < 3 := by omega
 
 theorem dependencies (after rev : List Nat) (logger : Option Nat) (id : Nat) :
@@ -139,10 +118,6 @@ theorem conflictFilter (active : Nat → Bool) (svc : Option Nat) :
   cases svc <;> simp
 
 theorem reap (p : Int) : ¬ (p ≤ 0) ↔ p.toNat ≥ 1 := by omega
-
-theorem processExit (empty held shutdown pending : Bool) :
-    !(empty || held || shutdown || pending) = (!empty && !held && !shutdown && !pending) := by
-  cases empty <;> cases held <;> cases shutdown <;> cases pending <;> decide
 
 -- When rearming socket activation, condition loss bypasses retry delay.
 theorem finalize (recheck : Bool) (elapsed status : Nat) :
