@@ -195,6 +195,55 @@ def matches(command, pattern, data=b'', status=0):
     record(args[0],'format',ok,(p.returncode,p.stderr,p.stdout))
 
 
+def entry_pair(present, denied, first):
+    # The name starts absent or linked to dst. Model both serial orders.
+    def serial(order):
+        slot = 'dst' if present else None
+        status = [1,1]
+        for i in order:
+            if denied & (1 << i):
+                continue
+            if i == 0 and slot is None:
+                slot, status[i] = 'src', 0
+            elif i == 1 and slot is not None:
+                slot, status[i] = None, 0
+        return status, slot
+
+    with workspace():
+        files()
+        os.chmod('.',0o755)
+        if present:
+            os.link('dst','slot')
+        before = snapshot()
+        cmd = [('link','src','slot'),('unlink','slot')]
+        ps = {}
+        for i in (first,1-first):
+            # Both see the same directory. A denied caller cannot modify it.
+            drop = dict(user=65534,group=65534,extra_groups=[]) if denied & (1 << i) else {}
+            ps[i] = subprocess.Popen([stage/cmd[i][0],*cmd[i][1:]],env=env,
+                                     stdout=subprocess.PIPE,stderr=subprocess.PIPE,**drop)
+        replies = [ps[i].communicate(timeout=6) for i in (0,1)]
+        rc = [ps[i].returncode for i in (0,1)]
+        after = snapshot()
+        slot = after.pop('slot',None)
+        before.pop('slot',None)
+        state = None if slot is None else next((n for n in ('src','dst') if after.get(n)==slot),'invalid')
+        # Only the link counts of src and dst (including alias) may change.
+        for name in ('src','dst','alias'):
+            row = before[name]
+            change = (state=='src') if name=='src' else (state=='dst')-present
+            before[name] = (row[0],row[1]+change,*row[2:])
+        ok = (before==after and (rc,state) in (serial((0,1)),serial((1,0))) and
+              all(not out and bool(err)==bool(code) for (out,err),code in zip(replies,rc)))
+        for name in ('link','unlink'):
+            record(name,f'mixed-{present}-{denied}-{first}',ok,(rc,state,replies))
+
+for present in range(2):
+    for denied in range(4):
+        for first in range(2):
+            entry_pair(present,denied,first)
+
+
 with workspace() as tmp:
     files()
     # Symlink operands are themselves directory entries. The referent must survive.

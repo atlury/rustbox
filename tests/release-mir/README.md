@@ -2351,16 +2351,21 @@ The directory model assumes only a successful request changes the named
 entry. Under this assumption Lean proves preservation elsewhere and that
 linking to an absent name then unlinking it restores the mapping. This
 omits timestamps, concurrent modifications and the kernel implementation.
-[EntryRace](../../proofs/EntryRace.tla) separately checks two callers with
-possible faults, atomic entry updates and weak fairness. TLC visits 74
-states. Disabling the atomic precondition must break the invariant.
+[EntryRace](../../proofs/EntryRace.tla) compares every completed prefix
+with the allowed sequential orders of two callers. Each independently
+links or unlinks one initially occupied or empty slot, with or without
+a fault. TLC visits 294 states. Progress assumes weak fairness and a
+returning operation. Using stale initial state must violate preservation.
+Preventing a failed caller from completing must produce a deadlock.
 
 The [installed sweep](../qualification/README.md#installed-command-sweep)
 replays 22 operand counts, statuses and diagnostic flags per installation
 against the projection. Observations alone cannot distinguish preparation
 failure from a failed request. Guest checks also compare symlink identity,
 link counts and contents, and run eight pairs of creators and eight pairs
-of removers. Either caller can win. Scheduling may serialize the pair.
+of removers. [Mixed pairs](../qualification/README.md#per-applet-review)
+also check both starting states and permission failures. Scheduling may
+serialize the pair. The 22 Lean observations exclude these concurrent runs.
 
 ### Numbered backups
 

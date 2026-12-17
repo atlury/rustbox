@@ -70,6 +70,16 @@ def tlc(name):
                     out / (name+".Replace.log"), expected=12)
         if "Invariant Preserved is violated" not in trace:
             raise RuntimeError("missing invariant failure in "+name)
+    if name == "EntryRace":
+        # Withhold completion after an I/O fault. Progress must fail independently.
+        spec = (work / "EntryRace.tla").read_text()
+        stuck = spec.replace("MODULE EntryRace","MODULE Stuck").replace(
+            "i \\in ready /\\ pending'", "i \\in ready /\\ i \\notin faults /\\ pending'")
+        (work / "Stuck.tla").write_text(stuck)
+        trace = run(work, [*command,"-config","EntryRace.cfg","Stuck"],
+                    out / "EntryRace.Stuck.log", expected=11)
+        if "Deadlock reached" not in trace:
+            raise RuntimeError("missing EntryRace deadlock")
     if name == "Xargs":
         spec = (work / "Xargs.tla").read_text()
         for label, old, new, status, error in (

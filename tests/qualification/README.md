@@ -156,7 +156,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 827 | 824 |
+| Direct checks in [effects.py](effects.py) | 859 | 856 |
 | Of these, rejected stdout writes including `yes` | 157 | 156 |
 | Names checked with rejected stdout writes | 155 | 154 |
 | Distinct names with [boundary checks](boundary.py) | 310 | 309 |
@@ -193,6 +193,57 @@ direct cases on both targets and checks installed names and hashes again
 at the end. It writes guest logs, [link proofs](../release-mir/README.md#link-and-unlink)
 and `effects.csv` with one row per target, profile and name. A row identifies
 the checks run. Untested options, inputs and schedules remain open.
+
+## Per-applet review
+
+Run `python3 tests/qualification/review.py "$out" "$models" >review.csv`
+with the installed sweep directory and the fresh output directory of
+[check-proofs.py](../check-proofs.py) for the same revision. The report
+tracks each installed spelling separately across both architectures.
+It indexes only these runs. An open cell still needs review, even if other
+suites cover part of it. A partial result supports only the indicated
+behavior. Neither state qualifies an applet.
+
+For each applet, review one advertised operation at a time. Record what
+must change, what must survive failure, and when the command may block.
+Resolve differing GNU results against the [Rustbox contract](../../GOAL.md#correctness-release-criteria).
+A shared executable never gives one name credit for another.
+
+| Applet | Correct outcome | Races | Faults | Deadlocks |
+| --- | --- | --- | --- | --- |
+| `link` | A fresh name identifies the source entry itself. Preserve existing targets. | Only one creator wins. A concurrent removal may free the slot. | Failed creation adds no link. | Under fair scheduling each modelled attempt reaches a result. |
+| `unlink` | Remove only the named entry. Preserve other names and symlink referents. | Only one remover can take an entry before recreation. | Failed removal leaves the entry intact unless another caller changes it. | The same progress obligation applies even when removal fails. |
+
+The mixed test runs 16 pairs per installation with both launch orders,
+two initial states and all four combinations of directory write access.
+It checks both statuses, diagnostics, entry identity, link counts and the
+remaining workspace against either serial order. Each pair contributes
+two applet results. The [model](../../proofs/EntryRace.tla) assumes an
+atomic operation. Real runs have a timeout. Concurrent parent replacement,
+nonreturning kernel calls and blocked diagnostic sinks remain open.
+
+### uutils comparison
+
+In disposable ARM64 and x86_64 guests, Rustbox full at `6ae902cd` and
+[upstream 0.13.0](https://github.com/uutils/coreutils/releases/tag/0.13.0)
+both passed the 16 mixed pairs. The upstream binaries came from the
+release's Linux musl archives, verified against the release asset hashes.
+For the comparison, invoke the multicall binary through command symlinks.
+
+Start each copy with 24 KiB of `Z` in `src`, three bytes `old` in `dst`,
+a hard link to `dst` and an open reader on it. Apply the 4 KiB file limit
+and ignored SIGXFSZ from [writes.py](writes.py). Both implementations
+returned 1 with diagnostics in all four rows on each architecture.
+
+| Command | Implementation | Destination after failure | Alias and open reader |
+| --- | --- | --- | --- |
+| `cp src dst` | Rustbox | old | old |
+| `cp src dst` | uutils | 4 KiB prefix | 4 KiB prefix |
+| `install src dst` | Rustbox | old | old |
+| `install src dst` | uutils | 4 KiB prefix | old |
+
+These observations distinguish publication policies for regular files.
+They establish no general reliability ranking.
 
 ## Probe strength
 

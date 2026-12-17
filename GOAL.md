@@ -4,6 +4,8 @@
 
 Feature and applet expansion is frozen at `6ae902cd`. The [installed inventory](tests/qualification/README.md#installed-command-sweep) covers 310 full and 309 compact command names. Qualify the operations those commands already advertise, including options, aliases and supported combinations. Keep the following roadmap subordinate to this freeze.
 
+Use the [per-applet review](tests/qualification/README.md#per-applet-review) for every installed name. Keep separate decisions for correctness, races, fault handling and deadlocks. Close each only within an explicit operating model, with independent evidence for every supported operation. Record required kernel behavior, scheduling and external I/O assumptions. A timeout alone cannot establish progress.
+
 **Close one bug** when a permanent regression reproduces the original failure on the affected build and passes on the fix. Record the independent expected behavior, failing revision, fix revision and test. Check status, output, diagnostics and resulting state, including what must stay unchanged. Exercise the same failure through other callers of the affected code. Run the applicable cases in both profiles on ARM64 and x86_64. For timing-dependent failures, retain a controlled interleaving or fault injection. Update the relevant implementation proof or model and demonstrate that it rejects the broken decision. Reopen on recurrence.
 
 **Qualify the release** only when all of these conditions hold for the same candidate.
