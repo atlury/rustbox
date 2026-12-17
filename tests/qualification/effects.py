@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import boundary, booleans, json, lexical
+import boundary, booleans, json, lexical, standard_cli
 import hashlib, os, re, shlex, stat, subprocess, sys, tarfile, time, zipfile
 
 stage = Path(sys.argv[1]).resolve(strict=True)
@@ -575,6 +575,8 @@ for path in sorted(stage.iterdir()):
         p = subprocess.run([path,'--help'],input=b'',capture_output=True,env=env,timeout=6)
         print('ADVERTISE',json.dumps([path.name,p.returncode,p.stdout.decode(),p.stderr.decode()]))
 
+standard_cli.exercise(stage, workspace, files, snapshot, record, env)
+standard_cli.entries(stage, workspace, files, snapshot, record, env)
 lexical.exercise(stage, workspace, files, snapshot, run, record, env)
 lexical.grammar(stage, workspace, files, snapshot, record, env)
 booleans.exercise(stage, workspace, files, snapshot, record, env)

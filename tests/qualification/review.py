@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, lexical
+import advertised, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -34,7 +34,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3550),('compact',3538)]:
+    for mode,count in [('full',3599),('compact',3587)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -46,6 +46,10 @@ for arch in ('aarch64','x86_64'):
         grammar = [line for line in section if line.startswith('GRAMMAR ')]
         if sorted(grammar)!=['GRAMMAR basename 255 71 9','GRAMMAR dirname 255 36 7']:
             sys.exit('incomplete path option checks '+arch+' '+mode)
+        standard = [line for line in section if line.startswith('STANDARD ')]
+        if sorted(standard)!=['STANDARD arch 24 4','STANDARD link 24 3','STANDARD uname 226 17',
+                             'STANDARD unlink 24 3','STANDARD whoami 24 4']:
+            sys.exit('incomplete standard option checks '+arch+' '+mode)
         limits = [line for line in section if line.startswith('LIMITS ')]
         if sorted(limits)!=['LIMITS false --help 482','LIMITS false --version 300',
                             'LIMITS true --help 478','LIMITS true --version 299']:
@@ -198,6 +202,8 @@ for name,group in sorted(rows.items()):
                             ('pair','close-first','drain-first','nonblock','prefix'))
             if not required <= cases:
                 sys.exit('missing argument class for '+name)
+    if name in standard_cli.authors and not standard_cli.labels(name)<=cases:
+        sys.exit('incomplete standard cases for '+name)
     if name in lexical.usage and not lexical.labels(name)<=cases:
         sys.exit('incomplete lexical cases for '+name)
     if name=='time' and not {'pair-child-failure-stderr','pair-child-success-stderr'} <= cases:
@@ -218,6 +224,10 @@ for name,group in sorted(rows.items()):
     if name in lexical.usage:
         race += ' + all lexical modes with a blocked peer'
         fault += ' + exact diagnostics and unchanged workspace for lexical modes'
+    if name in standard_cli.authors:
+        race += ' + blocked peers for every output class'
+        fault += ' + exact output failures and unchanged workspace'
+        progress += ' + four dispatch routes with stdin held open'
     if name=='rm':
         required = {'slash'+option+'-'+kind for option in ('-i','-di','-ri')
                     for kind in ('file','hardlink','symlink','missing','directory')}
@@ -245,7 +255,7 @@ for name,group in sorted(rows.items()):
         for a,m in group:
             if f"'Checked.{name}' depends on axioms:" not in (sweep/f'{a}-{m}.proof').read_text():
                 sys.exit(f'missing {name} trace for {a} {m}')
-        race += ' + one slot, two callers'
+        race += ' + one slot, two callers and replacement during diagnostic'
         fault += ' and denied directory writes'
         progress += ' + fair EntryRace model'
     regular = sorted(k for k in cases if not k.startswith(('pair-','mixed-','contend','write-','close-first-','drain-first-','nonblock-','prefix-')))

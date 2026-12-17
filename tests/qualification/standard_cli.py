@@ -1,0 +1,252 @@
+"""Standard information flags, link entry operations and Linux identity queries."""
+import os
+import subprocess
+import booleans
+
+authors = {'link':'Michael Stone','unlink':'Michael Stone','whoami':'Richard Mlynarik',
+           'arch':'David MacKenzie and Karel Zak','uname':'David MacKenzie'}
+keys = 'snrvmpio'
+titles = ['Kernel name','Node name','Kernel release','Kernel version','Machine',
+          'Processor','Hardware platform','Operating system']
+options = {
+    'all':'a','all-labeled':'A','kernel-name':'s','sysname':'s','nodename':'n',
+    'kernel-release':'r','release':'r','kernel-version':'v','machine':'m',
+    'processor':'p','hardware-platform':'i','operating-system':'o',
+}
+
+
+def info(name,word):
+    if word=='version':
+        return booleans.information(name,'--version').replace(b'Jim Meyering',authors[name].encode())
+    intro = {
+        'arch':' [OPTION]...\nPrint machine architecture.',
+        'whoami':' [OPTION]...\nPrint the user name associated with the current effective user ID.\nSame as id -un.',
+        'link':' FILE1 FILE2\n  or:  link OPTION\nCall the link function to create a link named FILE2 to an existing FILE1.',
+        'unlink':' FILE\n  or:  unlink OPTION\nCall the unlink function to remove the specified FILE.',
+        'uname':""" [OPTION]...
+Print certain system information.  With no OPTION, same as -s.
+
+  -a, --all                print all information, in the following order,
+                             except omit -p and -i if unknown
+  -A, --all-labeled        print all information, one labeled field per line,
+                             except omit -p and -i if unknown
+  -s, --kernel-name        print the kernel name
+  -n, --nodename           print the network node hostname
+  -r, --kernel-release     print the kernel release
+  -v, --kernel-version     print the kernel version
+  -m, --machine            print the machine hardware name
+  -p, --processor          print the processor type (non-portable)
+  -i, --hardware-platform  print the hardware platform (non-portable)
+  -o, --operating-system   print the operating system""",
+    }
+    gap = '' if name=='uname' else '\n'
+    return f"""Usage: {name}{intro[name]}
+{gap}      --help
+         display this help and exit
+      --version
+         output version information and exit
+
+Report Rustbox {name} issues at https://github.com/atlury/rustbox/issues
+""".encode()
+
+
+def identity(flags):
+    # Kernel values from the guest Python runtime, in the POSIX field order.
+    kernel = os.uname()
+    fields = [*kernel,'unknown','unknown','GNU/Linux']
+    show_all = 'a' in flags or 'A' in flags
+    labels = flags.rfind('A')>flags.rfind('a')
+    wanted = 'snrvmo' if show_all else flags or 's'
+    parts = [(t+': ' if labels else '')+v for k,t,v in zip(keys,titles,fields) if k in wanted]
+    return os.fsencode(('\n' if labels else ' ').join(parts)+'\n')
+
+
+def error(name,reason):
+    return f"{name}: {reason}\nTry '{name} --help' for more information.\n".encode()
+
+
+def long_options(name):
+    words = (list(options) if name=='uname' else [])+['help','version']
+    prefixes = {w[:n] for w in words for n in range(1,len(w)+1)}
+    for prefix in sorted(prefixes):
+        possible = [w for w in words if w.startswith(prefix)]
+        flag = '--'+prefix
+        if len(possible)>1 and prefix not in words:
+            choices = ' '.join("'--"+w+"'" for w in possible)
+            yield [flag],b'',error(name,f"option '{flag}' is ambiguous; possibilities: {choices}")
+            continue
+        word = possible[0] if prefix not in words else prefix
+        expected = info(name,word) if word in ('help','version') else identity(options[word])
+        yield [flag],expected,b''
+        yield [flag+'=1'],b'',error(name,f"option '--{word}' doesn't allow an argument")
+    yield ['--bad'],b'',error(name,"unrecognized option '--bad'")
+    yield ['-x'],b'',error(name,"invalid option -- 'x'")
+
+
+def result_cases(name):
+    if name=='arch':
+        yield 'machine',[],os.fsencode(os.uname().machine)+b'\n'
+    elif name=='uname':
+        for flags in ['',*keys,'a','A','paAi','Aap','ovmss']:
+            yield 'uname-'+(flags or 'default'),['-'+flags] if flags else [],identity(flags)
+    elif name=='whoami':
+        yield 'effective',[],b'root\n'
+    for word in ('help','version'):
+        yield word,['--'+word],info(name,word)
+
+
+def pressure(cmd,expected,env,fd):
+    import boundary
+    name = cmd[0].name
+    for order,reason in zip(boundary.schedules(True),
+                            ('No space left on device','Broken pipe','Broken pipe','Resource temporarily unavailable'),
+                            strict=True):
+        good,bad = boundary.paired(cmd,b'',env,fd,True,order)
+        normal = [0,expected,b''] if fd==1 else [1,b'',expected]
+        diag = f'{name}: write error: {reason}\n'.encode() if fd==1 else b''
+        if good!=normal or bad!=[1,b'',diag]:
+            raise ValueError((cmd,order,good,bad))
+    actual = boundary.partial(cmd,b'',env,fd,expected)
+    diag = f'{name}: write error: File too large\n'.encode() if fd==1 else b''
+    if actual!=(True,1,b'',diag,expected[:1]):
+        raise ValueError((cmd,actual))
+
+
+def check(cmd,env,reader,out=b'',err=b'',**kw):
+    p = subprocess.run(cmd,stdin=reader,env=env,capture_output=True,timeout=8,**kw)
+    if (p.returncode,p.stdout,p.stderr)!=(int(bool(err)),out,err):
+        raise ValueError((cmd,p.returncode,p.stdout[-210:],p.stderr,out[-210:],err))
+
+
+def failure(name):
+    if name=='link':
+        return ['src','dst'],b"link: cannot create link 'dst' to 'src': File exists\n"
+    if name=='unlink':
+        return ['missing'],b"unlink: cannot unlink 'missing': No such file or directory\n"
+    return ['src'],error(name,"extra operand 'src'")
+
+
+def exercise(stage,workspace,files,snapshot,record,env):
+    for name in authors:
+        with workspace():
+            files()
+            before = snapshot()
+            fd,w = os.pipe()
+            with os.fdopen(fd,'rb') as reader, os.fdopen(w,'wb'):
+                family = 'rustbox-fs' if name in ('link','unlink') else 'rustbox-env'
+                for route in ([],[family],['rustbox-primitives'],['rustbox-primitives',family]):
+                    cmd = [*route,name]
+                    cmd[0] = stage/cmd[0]
+                    for _,args,out in result_cases(name):
+                        check(cmd+args,env,reader,out)
+                    args,err = failure(name)
+                    check(cmd+args,env,reader,err=err)
+                    for word in ('help','version'):
+                        check(cmd+['src','--'+word,'-x'],env,reader,info(name,word))
+                    if name in ('link','unlink'):
+                        # Under POSIXLY_CORRECT the first ordinary operand
+                        # terminates option parsing. The remaining words
+                        # become operands, including information flags.
+                        extra = 'dst' if name=='link' else '--help'
+                        tail = ['dst'] if name=='link' else []
+                        check(cmd+['src','--help',*tail],dict(env,POSIXLY_CORRECT='1'),reader,
+                              err=error(name,f"extra operand '{extra}'"))
+                    else:
+                        check(cmd+['src','--help'],dict(env,POSIXLY_CORRECT='1'),reader,
+                              err=error(name,"extra operand 'src'"))
+                        check(cmd+['--','--help'],env,reader,err=error(name,"extra operand '--help'"))
+                    if snapshot()!=before:
+                        raise ValueError((name,route,'unexpected change'))
+                record(name,'standard-dispatch',True,name)
+                count = 0
+                for args,out,err in long_options(name):
+                    check([stage/name,*args],env,reader,out,err)
+                    count += 1
+                record(name,'standard-flags',snapshot()==before,name)
+                if name=='uname':
+                    for mask in range(256):
+                        flags = ''.join(k for i,k in enumerate(keys) if mask & (1<<i))
+                        args = ['-'+flags[::-1]] if flags else []
+                        check([stage/name,*args],env,reader,identity(flags))
+                    record(name,'field-subsets',snapshot()==before,name)
+                if name=='whoami':
+                    check([stage/name],env,reader,err=b'whoami: cannot find name for user ID 65534\n',
+                          user=65534,group=65534,extra_groups=[])
+                    record(name,'missing-uid',snapshot()==before,name)
+            for key,args,out in result_cases(name):
+                pressure([stage/name,*args],out,env,1)
+                record(name,'standard-'+key,snapshot()==before,args)
+            args,err = failure(name)
+            pressure([stage/name,*args],err,env,2)
+            record(name,'standard-failure',snapshot()==before,args)
+            print('STANDARD',name,count,len(list(result_cases(name)))+1)
+
+
+def entries(stage,workspace,files,snapshot,record,env):
+    import boundary
+    for name in ('link','unlink'):
+        for route in ([],['rustbox-fs'],['rustbox-primitives'],['rustbox-primitives','rustbox-fs']):
+            cmd = [*route,name]
+            cmd[0] = stage/cmd[0]
+            with workspace():
+                files()
+                for src,dest,posix in (('src',b'-\xff',False),('sym','--version',False),
+                                       ('dst','--help',True)):
+                    # Compare the complete tree to one kernel hard-link or
+                    # unlink operation, including the link count of every alias.
+                    os.link(src,dest,follow_symlinks=False)
+                    linked = snapshot()
+                    os.unlink(dest)
+                    unlinked = snapshot()
+                    if name=='link':
+                        args = ['dst',dest] if posix else ['--',src,dest]
+                        expected = linked
+                    else:
+                        os.link(src,dest,follow_symlinks=False)
+                        args = ['--',dest]
+                        expected = unlinked
+                    check(cmd+args,dict(env,POSIXLY_CORRECT='1') if posix else env,subprocess.DEVNULL)
+                    if snapshot()!=expected:
+                        raise ValueError((cmd,args,'wrong entry'))
+                    if name=='link':
+                        os.unlink(dest)
+        record(name,'entry-routes',True,name)
+        args,err = failure(name)
+        for close in (False,True):
+            with workspace(),boundary.deadline((name,close)) as stack:
+                files()
+                before = snapshot()
+                reader,writer,pad = boundary.filled(stack)
+                task = stack.enter_context(subprocess.Popen([stage/name,*args],env=env,
+                    stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=writer,restore_signals=False))
+                stack.callback(task.kill)
+                writer.close()
+                boundary.stalled(task,name,2)
+                if snapshot()!=before:
+                    raise ValueError((name,'changed on failure'))
+                # The failed request would now succeed if it were replayed.
+                if name=='link':
+                    os.unlink('dst')
+                else:
+                    os.link('dst','missing')
+                expected = snapshot()
+                boundary.stalled(task,name,2)
+                if close:
+                    reader.close()
+                elif boundary.drain(reader,pad)!=err:
+                    raise ValueError((name,'incorrect diagnostic'))
+                rc = task.wait()
+                record(name,'entry-'+('close' if close else 'resume'),
+                       rc==1 and task.stdout.read()==b'' and snapshot()==expected,rc)
+
+
+def labels(name):
+    required = {'standard-dispatch','standard-flags','standard-failure'}
+    required.update('standard-'+key for key,_,_ in result_cases(name))
+    if name in ('link','unlink'):
+        required.update(('entry-routes','entry-close','entry-resume'))
+    if name=='uname':
+        required.add('field-subsets')
+    if name=='whoami':
+        required.add('missing-uid')
+    return required

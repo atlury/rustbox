@@ -156,12 +156,13 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,550 | 3,538 |
+| Direct checks in [effects.py](effects.py) | 3,599 | 3,587 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | Extra lexical outputs replayed in four pairs each | 15 | 15 |
 | Extra lexical errors replayed in four pairs each | 16 | 16 |
-| One-byte short-write cases including lexical outputs and errors | 538 | 536 |
+| Extra entry and identity outputs or errors replayed in four pairs each | 31 | 31 |
+| One-byte short-write cases including extra outputs and errors | 569 | 567 |
 | Permission failures overlapping successful changes | 44 | 44 |
 | Names with successful output replays | 154 | 153 |
 | Names with rejected stdout including paired checks | 159 | 158 |
@@ -245,7 +246,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 22 incomplete or misattributed reports.
+to check rejection of 26 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -314,6 +315,33 @@ passes. The two path commands have 17 scoped passes. The remaining 306
 names in 31 families still need complete contract counts. The installed results and requested
 claims are separate from the historical fixture results.
 
+### Entry and identity commands
+
+The [guest checks](standard_cli.py) exercise `link`, `unlink`, `arch`,
+`uname` and `whoami` directly, through the relevant family dispatcher,
+through `rustbox-primitives` and through both dispatchers. Hold stdin
+open with no data. Check the full help and version bytes, precedence,
+literal operands and POSIXLY_CORRECT. Test every nonempty long option
+prefix, ambiguity, unexpected attached arguments, and invalid long and
+short options. There are 226 option cases for `uname` and 24 each for the
+other commands. Replay 31 output or diagnostic cases with a blocked peer,
+both pipe release orders, a full nonblocking pipe and a one-byte limit.
+
+Compare `arch` to the machine field of the guest's uname syscall. For
+`uname`, check all 256 subsets of the eight fields, passing each selection
+in reverse order. Check the two all-field formats, repeated fields,
+`--sysname`, `--release` and the last choice of labels. Unknown fields
+are explicit when selected individually and omitted under either all
+option. Test `whoami` with a known effective UID and an unmapped UID.
+
+For the two entry commands compare the complete tree with one independent
+kernel operation for a non-UTF-8 name, a symlink and a hard link with
+option-like names. Repeat on every route. Block the error message after
+EEXIST or ENOENT, then change the entry so the same request would now
+succeed. Verify the peer's state survives both draining and closing the
+pipe. The tests also check 31 ordinary link and unlink observations per
+installation against the compiled request traces.
+
 ### Directory-only removal
 
 At `2d314c8b`, nine of the first 15 cases failed per installation. While
@@ -328,7 +356,8 @@ a workspace snapshot that includes inode numbers, contents and link counts.
 Two more cases change the entry after the directory prompt. The replacement
 hard link must survive. At `5ede30d2`, `unlink empty/` and `unlink dir///`
 incorrectly reported ENOTDIR on all four installations. A verified
-directory requires EISDIR. Five `unlink` cases check the complete
+directory requires EISDIR. The guard in `2f3e3d14` returns that error
+without issuing a removal. Five `unlink` cases check the complete
 diagnostic, failure status, empty stdout and unchanged tree for empty
 and nonempty directories, a regular file, a symlink to a file and an
 absent name. Two controls check `find -delete` removing a symlink or an
@@ -490,8 +519,8 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 14,176 direct checks,
-including 8,592 writer pairs and 2,148 one-byte failures. The
+The two architectures and two profiles contribute 14,372 direct checks,
+including 9,088 writer pairs and 2,272 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the
 two extracted loops. They assume returning calls.

@@ -1,5 +1,6 @@
 """Capture visible CLI surfaces without inferring a contract from a help token."""
 import json
+import standard_cli
 from booleans import information
 from lexical import usage
 
@@ -17,6 +18,8 @@ def read(section,mode):
             out = out.replace('/'+mode+'/usr/bin/m4','/usr/bin/m4')
         if name in ('true','false'):
             want = (int(name=='false'),information(name,'--help').decode(),'')
+        elif name in standard_cli.authors:
+            want = (0,standard_cli.info(name,'help').decode(),'')
         elif name in usage:
             want = (0,usage[name].decode(),'')
         else:
