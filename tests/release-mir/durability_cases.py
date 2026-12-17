@@ -1,5 +1,8 @@
 """Check ext4 recovery at flushes, reordered writes and partial requests."""
+import argparse
 import gzip
+from importlib import import_module
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -26,6 +29,40 @@ $B mount -t devtmpfs dev /dev
 for m in crc32c_generic libcrc32c virtio_mmio virtio_blk crc16 mbcache jbd2 ext4; do
     if test -e /$m.ko; then $B insmod /$m.ko; fi
 done
+if $B grep -qw recovered /proc/cmdline; then
+    # Offline repair only inside the disposable two-group test guest.
+    test "$$" = 1
+    $B mount -t sysfs sys /sys
+    test "$($B cat /sys/block/vda/size)" = 65536
+    : > /etc/fstab
+    $B ln -s /proc/mounts /etc/mtab
+    # A second damaged superblock on another copy must prevent recovery.
+    $B dd if=/dev/vda of=/bad bs=4096 2>/dev/null
+    $B dd if=/dev/zero of=/bad bs=4096 seek=4096 count=1 conv=notrunc 2>/dev/null
+    status=0
+    /usr/bin/e2fsck -fn -b 4096 -B 4096 /bad >/err 2>&1 || status=$?
+    test "$status" = 8
+    $B grep -q "Bad magic number" /err
+    echo BAD_BACKUP_REJECTED
+    status=0
+    /usr/bin/e2fsck -pf -b 4096 -B 4096 /dev/vda || status=$?
+    test "$status" -le 1
+    /usr/bin/e2fsck -fn /dev/vda
+    $B sync
+    $B mount -t ext4 -o ro,noload /dev/vda /tmp
+    for f in item item.gz; do
+        if test -e "/expected/$f"; then
+            $B cmp "/expected/$f" "/tmp/$f"
+        else
+            test ! -e "/tmp/$f"
+        fi
+    done
+    $B umount /tmp
+    echo ALTERNATE_OK "$status"
+    trap - EXIT
+    echo WAVE_PASS
+    exec $B sleep 100
+fi
 $B mount -t ext4 -o commit=60 /dev/vda /tmp
 cd /tmp
 if $B grep -qw decode /proc/cmdline; then
@@ -55,8 +92,12 @@ def recovered(work, image, source, target, decode):
             if image[pos:pos+len(zero)] != zero:
                 f.seek(pos)
                 f.write(view[pos:pos+len(zero)])
-    subprocess.run(["e2fsck", "-p", "-E", "journal_only", scratch], check=True, capture_output=True)
+    subprocess.run(["e2fsck", "-p", "-E", "journal_only", scratch], check=True,
+                   capture_output=True, env=dict(os.environ, LC_ALL="C"))
+    return inspect(work, scratch, source, target, decode)
 
+
+def inspect(work, scratch, source, target, decode):
     def debug(cmd):
         return subprocess.check_output(["debugfs", "-R", cmd, scratch], stderr=subprocess.PIPE, cwd=work)
 
@@ -89,7 +130,7 @@ def recovered(work, image, source, target, decode):
     return "published"
 
 
-def verify(work, source, target, decode, report, stride):
+def verify(work, source, target, decode, report, stride, repair=None):
     # QEMU block/blklogwrites.c version 1, plain writes and flushes only.
     disk = bytearray((work / "start").read_bytes())
     log = (work / "writes.bin").read_bytes()
@@ -100,6 +141,7 @@ def verify(work, source, target, decode, report, stride):
     offset, flushes = sector, 0
     pending = []
     cuts = reordered = failures = 0
+    repairs = []
     with report.open("w") as out, report.with_suffix(".cuts").open("w") as trials:
         print("last_entry\tsectors\tmask\trecovered", file=trials)
         print("entry\tsector\tlength\tflush\trecovered", file=out)
@@ -128,9 +170,15 @@ def verify(work, source, target, decode, report, stride):
                         except subprocess.CalledProcessError as err:
                             if err.cmd[0] != "e2fsck":
                                 raise
-                            failures += 1
-                            state = f"e2fsck exit {err.returncode}"
-                            print(report.stem,i,pos//sector+stride,state,err.stderr.decode(errors="replace").splitlines()[:1])
+                            print(report.stem, i, (pos+unit)//sector, err.stderr.splitlines()[:1])
+                            if repair and start+pos+unit == 1536 and err.returncode == 8 and (
+                                    b"Superblock checksum does not match" in err.stderr):
+                                state = repair(disk, i, states[-1])
+                                repairs.append(state)
+                                state = "alternate-" + state
+                            else:
+                                failures += 1
+                                state = f"e2fsck exit {err.returncode}"
                         print(i,(pos+unit)//sector,"-",state,sep="\t",file=trials)
                         cuts += 1
                 offset += size
@@ -155,17 +203,21 @@ def verify(work, source, target, decode, report, stride):
     transitions = [s for i, s in enumerate(states) if not i or s != states[i - 1]]
     if transitions != ["original", "both", "published"]:
         raise ValueError(states)
-    print(report.stem, len(states), "prefixes,", flushes, "flushes,", cuts, "cuts,", reordered, "reordered,", failures, "unrecovered cuts", flush=True)
+    if repair and not {"original", "both"}.issubset(repairs):
+        raise ValueError(("missing recovery before or after publication", repairs))
+    print(report.stem, len(states), "prefixes,", flushes, "flushes,", cuts, "cuts,", reordered,
+          "reordered,", failures, "unrecovered cuts,", len(repairs), "repairs", flush=True)
     return failures
 
 
-def test(work, arch, mode, decode, stage, packages, logs, stride):
+def test(work, arch, mode, decode, stage, packages, logs, stride, cache=None):
     source, target = ("item.gz", "item") if decode else ("item", "item.gz")
     base = work / "base"
     base.mkdir()
     (base / source).write_bytes(gzip.compress(DATA, mtime=0) if decode else DATA)
     (base / target).write_bytes(OLD)
-    subprocess.run(["mke2fs", "-q", "-t", "ext4", "-b", "4096", "-E",
+    geometry = ["-g", "4096"] if cache else []
+    subprocess.run(["mke2fs", *geometry, "-q", "-t", "ext4", "-b", "4096", "-E",
                     "lazy_itable_init=0,lazy_journal_init=0", "-d", base, "-F", work / "start", "32M"], check=True)
     shutil.copyfile(work / "start", work / "disk.raw")
     (work / "writes.bin").touch()
@@ -173,21 +225,60 @@ def test(work, arch, mode, decode, stage, packages, logs, stride):
     log = logs / f"{arch}-{mode}-{op}.log"
     boot(work, arch, stage / arch / mode / "usr/bin", packages / ("virt-" + arch),
          log, prepare, op, lan=False, record_disk=True)
-    return verify(work, source, target, decode, log.with_suffix(".tsv"), stride)
+
+    def repair(image, entry, state):
+        import providers
+        r = import_module("recovery-provider")
+        overlay = providers.build(arch, cache, r.LOCK, r.FILES, r.LINKS)
+        path = log.with_suffix(f".{entry}.boot")
+        path.with_suffix(".raw.gz").write_bytes(gzip.compress(image, compresslevel=1))
+
+        def check(root, *args):
+            prepare(root, *args)
+            providers.install(overlay, root)
+            expected = root / "expected"
+            expected.mkdir()
+            if state != "published":
+                shutil.copy(base / source, expected / source)
+            shutil.copy(base / target if state == "original" else work / "published", expected / target)
+
+        with tempfile.TemporaryDirectory(dir=work) as tmp:
+            guest = Path(tmp)
+            disk = guest / "disk.raw"
+            disk.write_bytes(image)
+            (guest / "writes.bin").touch()
+            boot(guest, arch, stage / arch / mode / "usr/bin", packages / ("virt-" + arch),
+                 path, check, "recovered", lan=False, record_disk=True)
+            serial = path.read_bytes()
+            if serial.count(b"ALTERNATE_OK") != 1 or serial.count(b"BAD_BACKUP_REJECTED") != 1:
+                raise ValueError("missing guest recovery")
+            subprocess.run(["e2fsck", "-fn", disk], check=True, capture_output=True)
+            observed = inspect(work, disk, source, target, decode)
+            if observed != state:
+                raise ValueError(("unexpected rollback", entry, state, observed))
+            return observed
+
+    return verify(work, source, target, decode, log.with_suffix(".tsv"), stride, repair if cache else None)
 
 
 if __name__ == "__main__":
-    stride = 8
-    if sys.argv[-1] == "--sector-cuts":
-        stride = 1
-        sys.argv.pop()
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("stage", "packages", "logs"):
+        parser.add_argument(name, type=Path)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--sector-cuts", action="store_true")
+    group.add_argument("--backup-recovery", type=Path, metavar="CACHE",
+                       help="test the pinned recovery provider with two block groups and 512-byte cuts")
+    args = parser.parse_args()
+    cache = args.backup_recovery
+    stride = 1 if args.sector_cuts or cache else 8
+    stage, packages, logs = args.stage.resolve(), args.packages.resolve(), args.logs.resolve()
     failures = 0
-    stage, packages, logs = (Path(x).resolve() for x in sys.argv[1:])
     logs.mkdir(parents=True, exist_ok=True)
     for arch in ("aarch64", "x86_64"):
         for mode in ("full", "compact"):
             for decode in (True, False):
                 with tempfile.TemporaryDirectory(dir=logs) as tmp:
-                    failures += test(Path(tmp), arch, mode, decode, stage, packages, logs, stride)
+                    failures += test(Path(tmp), arch, mode, decode, stage, packages, logs, stride, cache)
     if failures:
         sys.exit(f"{failures} partial writes failed journal recovery")

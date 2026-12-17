@@ -2940,8 +2940,8 @@ with debugfs, requires an intact source until publication and checks the
 new bytes independently with Python gzip or the original payload.
 The full log must reproduce the final disk image exactly.
 
-The eight gzip encode and decode runs passed 196 prefixes including
-initial states, 160 cuts inside requests at 4 KiB boundaries and 170
+The eight gzip encode and decode runs passed 202 prefixes including
+initial states, 175 cuts inside requests at 4 KiB boundaries and 248
 additional subsets of complete requests between flushes. The default
 run assumes intact 4 KiB blocks. Requests in each interval must be
 disjoint so their order cannot change the result of a subset. Masks
@@ -2951,8 +2951,8 @@ advanced from the original pair to the source and complete new output,
 then to the new output alone. The final guest sync records deletion.
 
 **The separate `--sector-cuts` experiment failed journal recovery.**
-Its eight new traces passed 192 prefixes and 162 reordered subsets.
-Of 2,120 partial requests at 512-byte boundaries, 2,104 recovered.
+The single-group control passed 188 prefixes and 154 reordered subsets.
+Of 2,092 partial requests at 512-byte boundaries, 2,076 recovered.
 All 16 failures ended at byte 1,536 of the disk image. The first and
 second halves of the ext4 superblock came from different writes.
 e2fsck reported a superblock checksum mismatch and exited 8. The
@@ -2961,10 +2961,41 @@ repair. File contents after those cuts are unknown. Counts depend on
 write scheduling. These results exclude physical hardware faults,
 lost flushes and simultaneous tears and reordering.
 
-Run these from the repository root with the same directories as stream_cases.py.
+**Offline recovery with a backup superblock.** The original 32 MiB image
+has only one group. A separate run used [mke2fs](https://man7.org/linux/man-pages/man8/mke2fs.8.html)
+with 4,096 blocks per group to provide a second group. Only for this
+fixture, the [alternate superblock](https://man7.org/linux/man-pages/man8/e2fsck.8.html)
+is at block 4,096. Only the observed checksum failure at byte 1,536
+triggers a repair. The harness saves the torn bytes in a compressed
+image and boots a fresh guest with a disposable copy. It installs the
+[pinned upstream recovery tools](../rootfs/RECOVERY.md) from CACHE.
+A second copy with the backup erased must fail. Guest e2fsck repairs
+the unmounted disk using the intact alternate, then checks it read-only.
+Linux mounts it with `ro,noload` for byte comparisons. Host e2fsck and
+debugfs independently check the disk and the exact pre-tear state.
+
+All eight traces passed 190 ordered prefixes, 242 reordered subsets and
+2,186 partial writes. Sixteen required offline repair, eight before
+publication and eight after. These are fresh traces on the two-group
+fixture. Historical single-group failures remain failures.
+
+[ArchiveRecovery.lean](../../proofs/ArchiveRecovery.lean) proves that
+permutations of any disjoint persisted subset produce the same sector
+values. The trace checker enumerates partial requests and non-prefix
+subsets independently, checks the ordered state transitions and requires
+the prior state at each alternate recovery. It rejected an omitted case,
+a duplicate, a rollback and a failed repair. It assumes the recorded
+device writes and byte comparisons are accurate. It does not verify
+ext4 or the repair tool implementation.
+
+Run from the repository root with the same directories as stream_cases.py.
+Use separate log directories and populate CACHE for both targets.
 
 ```sh
 python3 tests/release-mir/durability_cases.py STAGE PACKAGES LOGS
+lean --run proofs/ArchiveRecovery.lean 8 LOGS/*.tsv
+python3 tests/release-mir/durability_cases.py STAGE PACKAGES REPAIRS --backup-recovery CACHE
+lean --run proofs/ArchiveRecovery.lean 1 REPAIRS/*.tsv
 python3 tests/release-mir/lz_cases.py STAGE PACKAGES LOGS PROOFS
 python3 tests/release-mir/kernel_cases.py STAGE PACKAGES LOGS
 ```
