@@ -1,6 +1,9 @@
 """Hand-encode matches, compare bytes with lz4 and exercise concurrent publication."""
-import base64, gzip, os, shutil, subprocess
+import base64, gzip, os, shutil, subprocess, sys
+from pathlib import Path
 from stream_cases import fixture, guests
+
+proofs = None
 
 
 def lengths(n):
@@ -30,11 +33,34 @@ def streams(sizes=None):
     return plain,b"\x02\x21\x4c\x18"+blocks,b"\x04\x22\x4d\x18\x60\x40\x82"+blocks+bytes(4)
 
 
+def vectors(root):
+    # Cross-check the 256 complete multi-sequence blocks with upstream lz4.
+    encoded,plain = bytearray(b"\x02\x21\x4c\x18"),bytearray()
+    tags = []
+    for line in (root/"vectors").read_text().splitlines():
+        h,n,limit,ok,*data = map(int,line.split())
+        if not h and ok and data[:2]==[240,1]:
+            encoded.extend(record(bytes(data[:n])))
+            plain.extend(data[n:])
+            tags.append(data[20])
+    frame = b"\x04\x22\x4d\x18\x60\x40\x82"+encoded[4:]+bytes(4)
+    if tags != list(range(256)):
+        raise ValueError("missing LZ4 tags")
+    for name,data in (("tags.legacy",encoded),("tags.frame",frame)):
+        if subprocess.check_output(["lz4","-qdc"],input=data)!=plain:
+            raise ValueError((name,"LZ4 reference mismatch"))
+        (root/name).write_bytes(data)
+    (root/"tags.expected").write_bytes(plain)
+
+
 def prepare(root,arch,stage,packages):
     fixture(packages,root,arch)
     shutil.copy(stage/"rustbox-archive",root/"rb")
     for cmd in ("lz4","gzip","gunzip","unlz4"):
         (root/"rb"/cmd).symlink_to(os.readlink(stage/cmd))
+    if proofs:
+        shutil.copy(proofs/arch/(arch+"-lzvectors.cases"),root/"vectors")
+        vectors(root)
     sizes = bytearray()
     plain,legacy,frame = streams(sizes)
     (root/"sizes").write_bytes(sizes)
@@ -64,6 +90,13 @@ $B mount -t proc proc /proc
 $B mount -t devtmpfs dev /dev
 cd /
 /bounds
+if test -e vectors; then
+    for f in tags.legacy tags.frame; do
+        /rb/lz4 -dc "$f" >out
+        $B cmp tags.expected out
+    done
+    echo ALL_TAGS_OK
+fi
 for f in legacy frame; do
     /rb/lz4 -dc "$f" >out
     $B cmp a out
@@ -146,10 +179,13 @@ def verify(log):
     raw = base64.b64decode(encoded,validate=True)
     if raw[:4]!=b"\x02\x21\x4c\x18" or subprocess.check_output(["lz4","-qdc"],input=raw)!=streams()[0]:
         raise ValueError((log,"Kbuild stream"))
+    if proofs and (lines.count("LZ_VECTORS 532 1804 2080")!=1 or lines.count("ALL_TAGS_OK")!=1):
+        raise ValueError((log,"Lean corpus"))
     for marker in ("LZ_BOUNDS 364","MATCH_OK","RETENTION_OK","PINNED_OK","WRITERS_OK","WAVE_PASS"):
         if lines.count(marker)!=1 or "WAVE_FAIL" in lines:
             raise ValueError((log,marker))
 
 
 if __name__=="__main__":
+    proofs = Path(sys.argv.pop()) if len(sys.argv)==5 else None
     guests("lz",prepare,verify)

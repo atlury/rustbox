@@ -1,0 +1,36 @@
+-- Appended to the checked release projection for the target under test.
+end Checked
+open Checked
+
+def emit (input : Data) (limit : Nat) (history : Data := []) : IO Unit := do
+  let answer := decoded true (history.length+limit) history input
+  if history.isEmpty && decoded false limit [] input != answer then
+    throw (IO.userError "slice and vector disagree")
+  let fields := [history.length, input.length, limit, answer.isSome.toNat]
+  let bytes := history ++ input ++ answer.getD []
+  IO.println (String.intercalate " " ((fields ++ bytes.map UInt8.toNat).map toString))
+
+def main : IO Unit := do
+  let seed := (List.range 16).map UInt8.ofNat
+  let start : Data := [240,1] ++ seed ++ [16,0]
+  let last : Data := [128] ++ seed.take 8
+  emit [] 0
+  for tag in [:256] do
+    let l := tag/16
+    let m := tag%16
+    let literal := [UInt8.ofNat tag] ++ (if l == 15 then [0] else []) ++ seed.take l
+    let len := 20+l+4+m+8
+    let offset := UInt8.ofNat (1+tag%16)
+    let tail := (if m == 15 then [0] else []) ++ last
+    let pair := literal ++ [offset,0] ++ tail
+    emit (start ++ pair) len
+    emit (start ++ pair) (len-1)
+    emit pair (len-20) seed
+    emit (literal ++ [0,0] ++ tail) len
+    emit (literal ++ [UInt8.ofNat (l+1),0] ++ tail) len
+    emit (start ++ literal ++ [offset]) len
+    emit (start ++ literal ++ [offset,0]) len
+    emit [UInt8.ofNat tag] len
+  -- A two-byte distance, extensions of both kinds and every prefix.
+  let long := [255,255,0] ++ (List.range 270).map UInt8.ofNat ++ [13,1,255,1] ++ last
+  for cut in [:long.length+1] do emit (long.take cut) 553

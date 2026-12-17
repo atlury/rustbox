@@ -2813,7 +2813,7 @@ run checks the following properties separately on both targets.
 | Reader | Theorems | Isolated mutations | What is checked |
 | --- | ---: | ---: | --- |
 | [Command arguments](compression_args.py) | 14 | 19 | Seven gzip and LZ4 names, option switches, protected pairs, delimiter, output selection and Kbuild |
-| [LZ4 blocks](lz_match.py) | 18 | 23 | Literal, offset and capacity decisions, continuation lengths and overlapping matches |
+| [LZ4 blocks](lz_match.py) | 35 | 37 | Block acceptance and output, token fields, capacity, termination and overlapping copies |
 | [Kernel bindings](module_kernel.py) | 7 | 20 | File acquisition, job checks, C strings, syscall arguments, status before cleanup, dry runs and duplicate loads |
 
 The [command model](CompressionArgs.lean.in) uses UTF-8 arguments and
@@ -2835,8 +2835,24 @@ widths. Each modeled match store stays inside the slice and writes at
 most 15 bytes beyond the logical end. The proof preserves the tail
 beyond that bound. It assumes valid history, representable indices,
 successful vector growth and the specified behavior of Rust slice and
-vector operations. Full token sequencing, frame parsing and encoding
-remain open.
+vector operations.
+
+The `Block` relation specifies complete token sequences with arithmetic
+nibbles, a little-endian distance, a mathematical length sum and periodic
+history bytes. The projected decoder uses the compiled bit operations,
+extension branches, guarded copy loop and early return. `blockCorrect`
+proves equivalence for successful output, including preserved history
+and the output bound. Each continuation consumes at least one byte.
+A top-level empty input succeeds. A match with no following token fails.
+`decoderAgreement` proves equal acceptance and bytes for the two models
+starting with empty history. `matchBound` covers adding four to the match
+length with at most 2^56 input bytes.
+
+This is a logical block contract. It permits short final literals and
+does not enforce encoder layout recommendations. It groups failures
+together. Error variants, partial buffers on failure, the translation
+from all MIR instructions to list operations, framing and encoding
+remain outside this proof.
 
 [ArchiveVisibility](../../proofs/ArchiveVisibility.tla) models two writers
 sharing a destination and a reader holding a descriptor. Only the first
@@ -2924,22 +2940,44 @@ with debugfs, requires an intact source until publication and checks the
 new bytes independently with Python gzip or the original payload.
 The full log must reproduce the final disk image exactly.
 
-The eight gzip encode and decode runs passed 200 prefixes including
-initial states, with eight flushes per run. Prefix counts vary with
-scheduling. Every trace advanced from the original pair to the source
-and complete new output, then to the new output alone. Separate invalid
-images with a missing destination, lost last copy, truncated publication
-or changed input were rejected. The final guest sync records deletion.
-The checks exclude arbitrary device reordering, torn writes, power loss
-on hardware and persistence of metadata or temporary names.
+The eight gzip encode and decode runs passed 196 prefixes including
+initial states, 160 cuts inside requests at 4 KiB boundaries and 170
+additional subsets of complete requests between flushes. The default
+run assumes intact 4 KiB blocks. Requests in each interval must be
+disjoint so their order cannot change the result of a subset. Masks
+in the `.cuts` log use bit zero for the first request after a flush.
+Partial requests are tested in recorded order. Each ordered trace
+advanced from the original pair to the source and complete new output,
+then to the new output alone. The final guest sync records deletion.
+
+**The separate `--sector-cuts` experiment failed journal recovery.**
+Its eight new traces passed 192 prefixes and 162 reordered subsets.
+Of 2,120 partial requests at 512-byte boundaries, 2,104 recovered.
+All 16 failures ended at byte 1,536 of the disk image. The first and
+second halves of the ext4 superblock came from different writes.
+e2fsck reported a superblock checksum mismatch and exited 8. The
+harness records these failures and returns nonzero. It performs no
+repair. File contents after those cuts are unknown. Counts depend on
+write scheduling. These results exclude physical hardware faults,
+lost flushes and simultaneous tears and reordering.
 
 Run these from the repository root with the same directories as stream_cases.py.
 
 ```sh
 python3 tests/release-mir/durability_cases.py STAGE PACKAGES LOGS
-python3 tests/release-mir/lz_cases.py STAGE PACKAGES LOGS
+python3 tests/release-mir/lz_cases.py STAGE PACKAGES LOGS PROOFS
 python3 tests/release-mir/kernel_cases.py STAGE PACKAGES LOGS
 ```
+
+`PROOFS` contains the two target directories with
+`ARCH-lzvectors.cases` from the release proof run. Omitting it runs the
+original corpus only. [Lean](LzVectors.lean.in) generated 2,336 cases
+per target. The production vector decoder matched 532 successes and
+1,804 rejections. The slice decoder matched all 2,080 cases with empty
+initial history. The corpus includes every token byte, prior history,
+out-of-range offsets, short limits and all prefixes of a long sequence.
+Both installed and upstream lz4 decoded the 256 complete multi-sequence
+blocks in legacy and standard frames.
 
 Each installation decoded 364 hand-built blocks in each of two LZ4
 formats. The one-byte reference expansion and host lz4 agreed. Four invalid

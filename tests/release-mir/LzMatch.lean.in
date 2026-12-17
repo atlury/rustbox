@@ -49,6 +49,17 @@ def literalWidth (v : Bool) (action : Action) (n : Nat) : Nat × Nat :=
   | .exact => (n,n)
   | _ => (0,0)
 
+def early (v empty : Bool) := if v then @blockAppendEarly@ else @blockIntoEarly@
+def high (v : Bool) (t : UInt8) := t.toNat >>> (if v then @blockAppendHigh@ else @blockIntoHigh@)
+def low (v : Bool) (t : UInt8) := t.toNat &&& (if v then @blockAppendLow@ else @blockIntoLow@)
+def offset (v : Bool) (a b : UInt8) :=
+  a.toNat ||| (b.toNat <<< (if v then @blockAppendShift@ else @blockIntoShift@))
+def shortPair (v : Bool) (size : Nat) :=
+  decide (size < (if v then @blockAppendPair@ else @blockIntoPair@))
+def needs (v literal : Bool) (n : Nat) : Bool :=
+  if v then (if literal then @blockAppendLiteral@ else @blockAppendMatch@)
+  else (if literal then @blockIntoLiteral@ else @blockIntoMatch@)
+
 theorem lzCopy : ∀ p s f small i o,
     lit true p s f small i o =
       if !p then .skip else if s then .eof else if f then .reject
@@ -323,3 +334,328 @@ theorem longCopy (v space : Bool) (seed : Bytes) (history d room k : Nat)
     · rw [before j small,Nat.mod_eq_of_lt small]
     · conv => rhs; rw [show j = d+(j-d) by omega,after (j-d) (by omega)]
       rw [← Nat.mod_eq_sub_mod (by omega : d ≤ j)]
+
+
+-- One field denotes the nibble plus a run of 255s and one last byte.
+-- Check its mathematical sum once, independently of the checked-add loop.
+abbrev Data := List UInt8
+def sumRun (acc : Nat) : Data → Option (Nat × Data)
+  | [] => none
+  | b::bs => if b = 255 then sumRun (acc+255) bs
+             else if acc+b.toNat < 2^64 then some (acc+b.toNat,bs) else none
+
+def sizeSpec (n : Nat) (xs : Data) :=
+  if n = 15 then sumRun 15 xs else some (n,xs)
+
+theorem sumBounds (xs rest : Data) (acc n : Nat) (ok : sumRun acc xs = some (n,rest)) :
+    rest.length < xs.length ∧ acc ≤ n ∧ n < 2^64 := by
+  induction xs generalizing acc with
+  | nil => contradiction
+  | cons b bs ih =>
+    rw [sumRun] at ok
+    split at ok
+    · have := ih _ ok
+      simp only [List.length_cons]
+      omega
+    · split at ok <;> simp_all <;> omega
+
+theorem fieldSum (v l : Bool) (xs : Data) (acc : Nat) :
+    extend v l acc xs = sumRun acc xs := by
+  induction xs generalizing acc with
+  | nil => rfl
+  | cons b bs ih =>
+    rw [extend,extensionStep,sumRun]
+    by_cases last : b = 255
+    · subst b
+      by_cases h : 2^64 ≤ acc+255
+      · have stop : sumRun (acc+255) bs = none := by
+          cases eq : sumRun (acc+255) bs with
+          | none => rfl
+          | some pair => obtain ⟨n,ys⟩ := pair; have := sumBounds _ _ _ _ eq; omega
+        simp [show (255 : UInt8).toNat = 255 from rfl,h,stop]
+      · simp [show (255 : UInt8).toNat = 255 from rfl,h,ih]
+    · by_cases h : 2^64 ≤ acc+b.toNat
+      · simp [last,h,Nat.not_lt.mpr h]
+      · simp [last,h,Nat.lt_of_not_ge h]
+
+def field (v l : Bool) (n : Nat) (xs : Data) :=
+  if needs v l n then extend v l n xs else some (n,xs)
+
+theorem sizeField (v l : Bool) (n : Nat) (xs : Data) :
+    field v l n xs = sizeSpec n xs := by
+  cases v <;> cases l <;> by_cases h : n = 15 <;> simp [field,needs,h,fieldSum,sizeSpec]
+
+theorem nibbles (v : Bool) (t : UInt8) :
+    high v t = t.toNat / 16 ∧ low v t = t.toNat % 16 := by
+  cases v <;> exact ⟨Nat.shiftRight_eq_div_pow _ 4,Nat.and_two_pow_sub_one_eq_mod _ 4⟩
+
+theorem little (v : Bool) (a b : UInt8) :
+    offset v a b = a.toNat + b.toNat * 256 := by
+  have bound : a.toNat < 2^8 := a.toNat_lt
+  change a.toNat ||| (b.toNat <<< (if v then 8 else 8)) = _
+  rw [ite_self,Nat.or_comm,← Nat.shiftLeft_add_eq_or_of_lt bound,Nat.shiftLeft_eq,Nat.add_comm]
+
+-- Logical output of one match. The reference repeats the last d bytes.
+def repeatSuffix (out : Data) (d n : Nat) : Data :=
+  List.ofFn fun i : Fin n => out[out.length-d+i.val%d]?.getD 0
+
+def materialize (v : Bool) (out : Data) (d n room : Nat) : Option Data := do
+  let seed := fun j => out[out.length-d+j]?.getD 0
+  let m := mode v d n (padded .lane n room)
+  let buf ← loop v m d (d+room+(if v then 15 else 0)) n 0 n seed
+  return List.ofFn fun i : Fin n => buf (d+i.val)
+
+theorem materialized (v : Bool) (out : Data) (d n room : Nat)
+    (pos : 0 < d) (fit : n ≤ room) :
+    materialize v out d n room = some (repeatSuffix out d n) := by
+  let seed := fun j => out[out.length-d+j]?.getD 0
+  let m := mode v d n (padded .lane n room)
+  have enough : d+n+slack m ≤ d+room+(if v then 15 else 0) := by
+    cases v
+    · simpa [m] using (capacity false d n (d+room) (by omega) (by simp)).2
+    · have : slack m ≤ 15 := by cases m <;> decide
+      simp; omega
+  obtain ⟨buf,eq,h,_⟩ := progress v m d (d+room+(if v then 15 else 0)) n 0 n
+    seed seed pos (dispatch v _ d n).1 (.inr (by simp))
+    (by intro i hi; rw [Nat.mod_eq_of_lt (by omega : i < d)]) (by omega) (by simpa using enough)
+  unfold materialize
+  dsimp only [m,seed] at eq
+  simp [eq,repeatSuffix]
+  congr 2
+  funext i
+  rw [h _ (by omega),Nat.add_mod_left]
+
+-- A terminal literal sequence must consume the entire input. A match
+-- always requires another token, even if there are no bytes left.
+abbrev Packet := Data × Option Data
+def pairSpec (out : Data) (cap n : Nat) : Data → Option Packet
+  | [] => some (out,none)
+  | [_] => none
+  | a::b::xs => do
+    let d := a.toNat + 256*b.toNat
+    guard (0 < d ∧ d ≤ out.length)
+    let (k,rest) ← sizeSpec n xs
+    guard (4+k ≤ cap-out.length)
+    return (out ++ repeatSuffix out d (4+k),some rest)
+
+def packetSpec (out : Data) (cap : Nat) (t : UInt8) (xs : Data) : Option Packet := do
+  let (n,ys) ← sizeSpec (t.toNat/16) xs
+  guard (n ≤ ys.length ∧ n ≤ cap-out.length)
+  pairSpec (out ++ ys.take n) cap (t.toNat%16) (ys.drop n)
+
+def pairStep (v : Bool) (out : Data) (cap n : Nat) (xs : Data) : Option Packet := do
+  let d := offset v (xs[0]?.getD 0) (xs[1]?.getD 0)
+  match dist v xs.isEmpty (shortPair v xs.length) (d == 0) (decide (out.length < d)) with
+  | .done => return (out,none)
+  | .length =>
+    let (k,rest) ← field v false n (xs.drop 2)
+    let count := base v+k
+    let room := cap-out.length
+    guard (fits v (decide (room < count)))
+    let m ← materialize v out d count room
+    return (out ++ m,some rest)
+  | _ => none
+
+def packet (v : Bool) (out : Data) (cap : Nat) (t : UInt8) (xs : Data) : Option Packet := do
+  let (n,ys) ← field v true (high v t) xs
+  let room := cap-out.length
+  match lit v (decide (0 < n)) (decide (ys.length < n)) (decide (room < n))
+        (decide (n ≤ 16)) (decide (16 ≤ ys.length)) (decide (16 ≤ room)) with
+  | .skip | .fast | .exact => pairStep v (out ++ ys.take n) cap (low v t) (ys.drop n)
+  | _ => none
+
+theorem pairCorrect (v : Bool) (out : Data) (cap n : Nat) (xs : Data) :
+    pairStep v out cap n xs = pairSpec out cap n xs := by
+  match xs with
+  | [] => simp [pairStep,pairSpec,blockAppend]
+  | [_] => simp [pairStep,pairSpec,blockAppend,shortPair]
+  | a::b::xs =>
+    let d := a.toNat + 256*b.toNat
+    have e : offset v a b = d := by rw [little,Nat.mul_comm]
+    simp [pairStep,pairSpec,blockAppend,shortPair,e,sizeField,(blockInto v false).2,show ¬xs.length+1+1 < 2 by omega]
+    by_cases h : 0 < d ∧ d ≤ out.length
+    · have good : ¬(d = 0 ∨ out.length < d) := by omega
+      simp only [good,ite_false,show a.toNat+256*b.toNat = d from rfl,guard,h]
+      cases sizeSpec n xs with
+      | none => rfl
+      | some p =>
+        obtain ⟨k,rest⟩ := p
+        by_cases fit : 4+k ≤ cap-out.length
+        · simp [fits,fit,materialized v out d _ _ h.1 fit]
+        · simp [fits,fit]; rfl
+    · have bad : d = 0 ∨ out.length < d := by omega
+      simp [bad,guard,show a.toNat+256*b.toNat = d from rfl,h]; rfl
+
+theorem tokenCorrect (v : Bool) (out : Data) (cap : Nat) (t : UInt8) (xs : Data) :
+    packet v out cap t xs = packetSpec out cap t xs := by
+  simp only [packet,packetSpec,sizeField,(nibbles v t).1,(nibbles v t).2,pairCorrect]
+  cases sizeSpec (t.toNat/16) xs with
+  | none => rfl
+  | some p =>
+    obtain ⟨n,ys⟩ := p
+    cases v <;> simp [lzCopy,copyWithin,guard,failure] <;> grind
+
+theorem remainder (n k : Nat) (xs ys : Data) (h : sizeSpec n xs = some (k,ys)) :
+    ys.length ≤ xs.length := by
+  unfold sizeSpec at h
+  split at h
+  · exact Nat.le_of_lt (sumBounds _ _ _ _ h).1
+  · simp_all
+
+-- Budget, initialized history and a decreasing input measure at the
+-- boundary between consecutive sequences.
+def Bounded (out : Data) (cap : Nat) (xs : Data) (p : Packet) : Prop :=
+  (out <+: p.1) ∧ p.1.length ≤ cap ∧ ∀ ys, p.2 = some ys → ys.length ≤ xs.length
+
+theorem pairBounds (out : Data) (cap n : Nat) (xs : Data) (p : Packet)
+    (room : out.length ≤ cap) (h : pairSpec out cap n xs = some p) :
+    Bounded out cap xs p := by
+  match xs with
+  | [] => simp [pairSpec] at h; subst p; simp [Bounded,room]
+  | [_] => contradiction
+  | a::b::xs =>
+    simp [pairSpec,guard,failure] at h
+    split at h <;> simp_all
+    cases e : sizeSpec n xs with
+    | none => simp [e] at h
+    | some k =>
+      obtain ⟨k,ys⟩ := k
+      have := remainder _ _ _ _ e
+      simp [e] at h
+      split at h <;> simp at h
+      subst p
+      simp [Bounded,repeatSuffix]
+      omega
+
+theorem packetBounds (out : Data) (cap : Nat) (t : UInt8) (xs : Data) (p : Packet)
+    (room : out.length ≤ cap) (h : packetSpec out cap t xs = some p) :
+    Bounded out cap xs p := by
+  cases e : sizeSpec (t.toNat/16) xs with
+  | none => simp [packetSpec,e] at h
+  | some k =>
+    obtain ⟨k,ys⟩ := k
+    have := remainder _ _ _ _ e
+    simp [packetSpec,e,guard,failure] at h
+    split at h <;> simp at h
+    obtain ⟨pre,bound,smaller⟩ := pairBounds _ _ _ _ _ (by simp; omega) h
+    refine ⟨List.IsPrefix.trans ⟨_,rfl⟩ pre,bound,fun zs hz => ?_⟩
+    have := smaller zs hz
+    simp at this
+    omega
+
+-- Independent grammar for a nonempty block. An empty top-level input
+-- is a separate early return, never a valid suffix after a match.
+inductive Block (cap : Nat) : Data → Data → Data → Prop where
+  | last {out t xs result} : packetSpec out cap t xs = some (result,none) →
+      Block cap out (t::xs) result
+  | next {out t xs mid ys result} : packetSpec out cap t xs = some (mid,some ys) →
+      Block cap mid ys result → Block cap out (t::xs) result
+
+def tokens (v : Bool) (cap : Nat) : Nat → Data → Data → Option Data
+  | fuel+1, out, t::xs => do
+    let (mid,rest) ← packet v out cap t xs
+    match rest with
+    | none => some mid
+    | some ys => tokens v cap fuel mid ys
+  | _, _, _ => none
+
+theorem accepts (v : Bool) (cap fuel : Nat) (out xs result : Data)
+    (room : out.length ≤ cap) (h : Block cap out xs result) (budget : xs.length ≤ fuel) :
+    tokens v cap fuel out xs = some result ∧ (out <+: result) ∧ result.length ≤ cap := by
+  induction h generalizing fuel with
+  | @last o t tail z step =>
+    obtain ⟨pre,bound,_⟩ := packetBounds _ _ _ _ _ room step
+    cases fuel with
+    | zero => simp at budget
+    | succ f => exact ⟨by simp [tokens,tokenCorrect,step],pre,bound⟩
+  | @next o t tail mid ys z step _ ih =>
+    obtain ⟨pre,bound,smaller⟩ := packetBounds _ _ _ _ _ room step
+    cases fuel with
+    | zero => simp at budget
+    | succ f =>
+      have len := smaller ys rfl
+      obtain ⟨eq,p,b⟩ := ih f bound (by simp at budget; omega)
+      exact ⟨by simp [tokens,tokenCorrect,step,eq],pre.trans p,b⟩
+
+theorem sound (v : Bool) (cap fuel : Nat) (out xs result : Data)
+    (h : tokens v cap fuel out xs = some result) : Block cap out xs result := by
+  induction fuel generalizing out xs with
+  | zero => contradiction
+  | succ fuel ih =>
+    cases xs with
+    | nil => contradiction
+    | cons t tail =>
+      rw [tokens,tokenCorrect] at h
+      cases e : packetSpec out cap t tail with
+      | none => simp [e] at h
+      | some p =>
+        obtain ⟨mid,_|ys⟩ := p
+        · simp [e] at h
+          subst mid
+          exact .last e
+        · simp [e] at h
+          exact .next e (ih _ _ h)
+
+def decoded (v : Bool) (cap : Nat) (out xs : Data) :=
+  if early v xs.isEmpty then some out else tokens v cap xs.length out xs
+
+theorem blockCorrect (v : Bool) (cap : Nat) (out xs result : Data) (room : out.length ≤ cap) :
+    decoded v cap out xs = some result ↔
+      ((xs = [] ∧ result = out) ∨ Block cap out xs result) ∧
+      (out <+: result) ∧ result.length ≤ cap := by
+  have e : ∀ empty, early v empty = empty := by cases v <;> decide +kernel
+  cases xs with
+  | nil =>
+    have no : ¬ Block cap out [] result := by intro h; cases h
+    simp [decoded,e,no]
+    exact ⟨fun h => by subst result; simp [room],fun h => h.1.symm⟩
+  | cons t xs =>
+    simp [decoded,e]
+    constructor
+    · intro ok
+      have h := sound _ _ _ _ _ _ ok
+      exact ⟨h,(accepts v cap _ _ _ _ room h (Nat.le_refl _)).2⟩
+    · exact fun h => (accepts v cap _ _ _ _ room h.1 (Nat.le_refl _)).1
+
+-- The unchecked addition of MIN_MATCH follows the checked extension.
+-- Even if every input byte contributes 255, a 2^56-byte block fits.
+theorem matchBound (v : Bool) (t : UInt8) (xs ys : Data) (k : Nat)
+    (size : xs.length ≤ 2^56) (h : field v false (low v t) xs = some (k,ys)) :
+    base v + k < 2^64 := by
+  have upper (bytes : Data) (acc : Nat) (ok : sumRun acc bytes = some (k,ys)) :
+      k ≤ acc + 255 * bytes.length := by
+    induction bytes generalizing acc with
+    | nil => contradiction
+    | cons b tail ih =>
+      simp only [sumRun] at ok
+      split at ok
+      · have := ih _ ok
+        simp only [List.length_cons]
+        omega
+      · have := b.toNat_lt
+        split at ok <;> simp at ok
+        simp only [List.length_cons]
+        omega
+  rw [sizeField,(nibbles v t).2,sizeSpec] at h
+  rw [(blockInto v true).2]
+  split at h
+  · have := upper _ _ h
+    omega
+  · simp at h
+    omega
+
+theorem suffixRead (out : Data) (d n j : Nat) (h : 0 < d ∧ d ≤ out.length) (inside : j < n) :
+    ∃ byte, out[out.length-d+j%d]? = some byte ∧ (repeatSuffix out d n)[j]? = some byte := by
+  have idx : out.length-d+j%d < out.length := by have := Nat.mod_lt j h.1; omega
+  exact ⟨_,List.getElem?_eq_getElem idx,by simp [repeatSuffix,inside,List.getElem?_eq_getElem idx]⟩
+
+theorem decoderAgreement (cap : Nat) (xs : Data) :
+    decoded true cap [] xs = decoded false cap [] xs := by
+  have same (z : Data) : decoded true cap [] xs = some z ↔ decoded false cap [] xs = some z := by
+    rw [blockCorrect _ _ _ _ _ (by simp),blockCorrect _ _ _ _ _ (by simp)]
+  cases a : decoded true cap [] xs with
+  | none =>
+    cases b : decoded false cap [] xs with
+    | none => rfl
+    | some z => have := (same z).mpr b; simp_all
+  | some z => exact ((same z).mp a).symm

@@ -1,5 +1,7 @@
 """Project the Vec and slice LZ4 block decoders and their match strategies."""
 import re
+import subprocess
+from values import here
 from compose import require
 from launch_path import group, project, verify
 
@@ -42,7 +44,29 @@ def extract(c):
         fits = choose([check],["full"],check,{fail:"false",copy:"true"})
         extra, = re.findall(r"Add\(const (\d+)_usize,",b[r][0])
         return {name+"Lit":literals,name+"Dist":distance,name+"Fits":fits,name+"Base":extra}
+    def fields(name,token,dist,match,copy,restart):
+        b = c[name]
+        def constant(pc,index,op):
+            n, = re.findall(rf"{op}\(.*?, const (\d+)_",b[pc][index])
+            return n
+        require("is_empty(copy _1)" in b[0][-1] and "::Ok(" in b[2][0],True)
+        require("UnexpectedEnd" in b[token+1][0],True)
+        require(project(b,{token-1:"present"},{},restart,{token:"true",token+1:"false"}),
+                "(if present then true else false)")
+        require(b[copy+1][-1],f"goto -> bb{restart};")
+        require("copy_match" in b[copy][-1] and f"bb{copy+1}," in b[copy][-1],True)
+        require("BitOr(" in b[dist][3],True)
+        require((constant(token,2,"Add"),constant(dist,4,"Add")),("1","2"))
+        def threshold(pc,entry,skip):
+            tag, = re.findall(r"\[(\d+): bb",b[pc][-1])
+            return project(b,{pc:(f"(n = {tag})",int(tag),0)},{},pc,{entry:"true",skip:"false"})
+        return {name+"Early":project(b,{1:"empty"},{},0,{2:"true",3:"false"}),
+                name+"High":constant(token,3,"Shr"),name+"Low":constant(match,0,"BitAnd"),
+                name+"Shift":constant(dist,2,"Shl"),name+"Pair":constant(dist-4,2,"Lt"),
+                name+"Literal":threshold(token,token+2,token+16),
+                name+"Match":threshold(match,match+1,match+2)}
     return dict(
+        **fields("blockAppend",12,56,61,79,10),**fields("blockInto",7,51,55,72,5),
         vl=ext(c["blockAppend"],16,21,23,27),vm=ext(c["blockAppend"],65,70,71,75),
         sl=ext(c["blockInto"],11,16,18,22),sm=ext(c["blockInto"],59,64,65,69),
         vec=project(v,{2:"wide",3:"small",13:"separate",16:("one",1,0),20:"narrow"},{},2,
@@ -62,6 +86,20 @@ def extract(c):
 def validate(arch,files,out):
     c,hits = group(files,None,"Compcol",4,__name__,KEYS.__contains__)
     verify(arch,out,"LzMatch",c,hits,extract,"lzCopy",(
+        ("blockAppend",1,"bb2","bb3","early true true = true"),
+        ("blockInto",1,"bb3","bb2","early false false = false"),
+        ("blockAppend",(12,3),"4_i32","3_i32","high true 32 = 2"),
+        ("blockInto",(7,3),"4_i32","5_i32","high false 32 = 2"),
+        ("blockAppend",(61,0),"15_u8","7_u8","low true 31 = 15"),
+        ("blockInto",(55,0),"15_u8","7_u8","low false 31 = 15"),
+        ("blockAppend",(56,2),"8_i32","7_i32","offset true 1 2 = 513"),
+        ("blockInto",(51,2),"8_i32","9_i32","offset false 1 2 = 513"),
+        ("blockAppend",(52,2),"2_usize","1_usize","shortPair true 1 = true"),
+        ("blockInto",(47,2),"2_usize","3_usize","shortPair false 2 = false"),
+        ("blockAppend",12,"15:","14:","needs true true 15 = true"),
+        ("blockInto",7,"15:","14:","needs false true 15 = true"),
+        ("blockAppend",61,"15:","14:","needs true false 15 = true"),
+        ("blockInto",55,"15:","14:","needs false false 15 = true"),
         ("lzCopy",2,"bb13","bb3","mode true 5 24 false = .tile"),
         ("lzCopy",16,"bb17","bb20","mode true 1 20 false = .fill"),
         ("lzCopy",45,"::min(","::max(","advance true .grow 16 0 128 = 16"),
@@ -85,4 +123,9 @@ def validate(arch,files,out):
         ("blockInto",32,"bb37","bb33","lit false true false false true true false = .exact"),
         ("blockInto",52,"bb53","bb55","dist false false false false true = .reject"),
         ("blockInto",70,"bb71","bb72","fits false true = false")))
+    source = (out/(arch+"-lzmatch.lean")).read_text().split("#print axioms",1)[0]
+    driver = out/(arch+"-lzvectors.lean")
+    driver.write_text(source+(here/"LzVectors.lean.in").read_text())
+    with driver.with_suffix(".cases").open("w") as cases:
+        subprocess.run(["lean","--run",driver],stdout=cases,check=True,timeout=120)
     return hits

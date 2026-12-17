@@ -9,7 +9,43 @@ mod block;
 #[path = "../../engines/compcol/src/error.rs"]
 mod error;
 
+// Compare exact successful bytes and acceptance for the entire Lean corpus.
+// Only vector decoding admits a preexisting history.
+fn vectors(cases: &str) {
+    let (mut valid, mut rejected, mut slices) = (0, 0, 0);
+    for (i, line) in cases.lines().enumerate() {
+        let mut fields = line.split_ascii_whitespace();
+        let [h, n, limit, ok] =
+            std::array::from_fn(|_| fields.next().unwrap().parse::<usize>().unwrap());
+        let bytes: Vec<u8> = fields.map(|x| x.parse().unwrap()).collect();
+        let (history, rest) = bytes.split_at(h);
+        let (src, want) = rest.split_at(n);
+        let mut out = history.to_vec();
+        let result = block::decode_block_append(src, &mut out, limit);
+        assert_eq!(result.is_ok() as usize, ok, "append {i}");
+        assert!(out.starts_with(history));
+        if ok == 1 {
+            assert_eq!(out, want, "append {i}");
+            valid += 1;
+        } else {
+            rejected += 1;
+        }
+        if h == 0 {
+            let mut dst = vec![0xa5; limit];
+            let got = block::decode_block_into(src, &mut dst, limit)
+                .ok()
+                .map(|len| &dst[..len]);
+            assert_eq!(got, (ok == 1).then_some(want), "slice {i}");
+            slices += 1;
+        }
+    }
+    println!("LZ_VECTORS {valid} {rejected} {slices}");
+}
+
 fn main() {
+    if std::path::Path::new("vectors").exists() {
+        vectors(&std::fs::read_to_string("vectors").unwrap());
+    }
     let blocks = std::fs::read("legacy").unwrap();
     let bytes = std::fs::read("a").unwrap();
     let mut input = &blocks[4..];
