@@ -17,6 +17,9 @@ literals = {b"/dev/null\0": "devnull", b"/\0": "root", b"\0": "empty", b"0 trybo
 
 def extract(arch, path, text):
     folder = Path(__file__).parent
+    # The two checks in send and the normal CRT return share one zeroed bit.
+    flags = re.findall(r"^alloc2 \(static: STDOUT_FAILED, size: 1, align: 1\) \{\n +([0-9a-f]+) +│ .\n}", text, re.M)
+    check(flags == ["00", "00"] and text.count("{alloc2: &Atomic<bool>}") == 3, "stdout error flag")
     arm = arch == "aarch64"
     decl = (path.parent.parent/"declarations"/(path.stem+".rs")).read_text()
     for record in ("struct FdWriter { fd: i32, buf: [u8; 512], len: usize, }",
@@ -61,7 +64,7 @@ def extract(arch, path, text):
         check(fields is not None and fields.keys().isdisjoint(params), (sig, raw))
         params.update(fields)
         hits[path.name, text.count("\n", 0, pos)+1, sig] = "linux_io", "linux_"+key
-    check(len(hits) == len(set(hits.values())) == 57, hits)
+    check(len(hits) == len(set(hits.values())) == 58, hits)
     return params, hits
 
 

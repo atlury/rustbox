@@ -1,7 +1,15 @@
 
--- Buffered output records requests to write_all. A returning error is
--- discarded by the formatter, so this is not a delivery guarantee.
+-- A normal CLI return observes the sticky stdout error bit. PID 1 and
+-- the formatter never exit inside a write, even on console failure.
 abbrev Bytes := List UInt8
+
+def send (fd : Int) (prior failed : Bool) : Bool × Bool :=
+  if fd = @skipFd@ ∧ prior.toNat ≠ @skipValue@ then (true, prior)
+  else (false, if failed ∧ fd = @markFd@ then true else prior)
+
+theorem linux_send (fd : Int) (prior failed : Bool) :
+    send fd prior failed = (prior && fd == 1, prior || (failed && fd == 1)) := by
+  cases prior <;> cases failed <;> by_cases h : fd = 1 <;> simp [send, h]
 
 def flush (buf : Bytes) : List Bytes × Bytes :=
   (if buf.length > 0 then [buf] else [], [])

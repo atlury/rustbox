@@ -168,6 +168,66 @@ image contains the Rust standard-library client. The [package probe](../rootfs/z
 failed partial local upgrade between two signed versions. The external
 provider is outside the Rustbox release MIR inventory.
 
+### From output requests to process status
+
+[Eight composition theorems](Output.lean.in) reuse the generated
+dispatch, CRT, Linux adapter and file proofs. Replay them with
+`lean "$out/aarch64-output.lean"` and the x86_64 equivalent.
+[The reader](output_path.py) also binds the errno load, the forwarding
+of both write_fd arguments, the rust-init version branch and the
+normal return from the init CRT. The Linux reader checks that the
+formatter reads and sets the same zero-initialized flag the CRT reads.
+Changing the descriptor that records failure, retrying after failure
+or skipping the first request must each make Lean reject a concrete
+claim, even when the mutated graph still translates.
+
+* The write loop is checked on arbitrary finite reply prefixes. Pairing
+  each request with its reply recovers exactly the accepted bytes. A
+  terminal error leaves a proper prefix. A pending write retains the
+  exact unaccepted suffix and has seen fewer non-EINTR replies than the
+  original byte length. An invalid outcome requires a count greater than
+  the corresponding request. Infinite interruption need never terminate.
+* The init formatter preserves bytes for any segmentation into fragments.
+  After a failed stdout request it suppresses later stdout fragments.
+  Normal return reports 1. Diagnostics preserve the prior flag. The
+  writer never exits the process, so a failed progress message can
+  return control to the caller. The version proof checks the exact bytes
+  and status for a non-PID-1 invocation with a valid two-argument vector.
+* For the 12 executables using enter_with_policy, returning setup and
+  handler errors request the diagnostic plus one newline on descriptor 2.
+  With any finite stream of replies, a completed diagnostic attempt
+  preserves status 1 even if the write itself failed. Explicit exits and
+  panic handlers take separate paths. For true and false help and version
+  output, the checker follows both stdout and any subsequent diagnostic.
+  Formatting and the setup result are inputs to that proof.
+
+The model assumes serialized calls, a normal return from formatting,
+standard library and allocation contracts, stable errno and Linux write
+semantics. It counts bytes accepted by the kernel. Durability, other
+writers, signal termination and command-specific computation of output
+remain outside the claim.
+
+Run [the guest checks](output_cases.py) on each staged profile with the
+corresponding Cargo target directory as the last argument.
+
+```sh
+python3 tests/release-mir/output_cases.py "$stage" "$packages" "$logs" "$build"
+```
+
+Each guest exercises invalid invocations of every installed ELF with
+working stderr and with stderr directed to /dev/full. The version checks
+include all seven rust-init links. A [test-only program](output.rs)
+links the same init ABI and exercises 0, 1, 511, 512, 513 and 4,097 byte
+writes. It replaces stdout with a writable file after the first print,
+checks whether a later fragment reached that file and independently
+records that cleanup ran. It checks diagnostic failure in a separate run.
+
+The full and compact images on both targets each passed 17 offline
+suites, including this output driver, the PID 1 restart test and the
+fetch and account driver. The 68 runs count each suite once per image.
+Only the output driver links the extra writer fixture. The fetch driver
+uses a separate test build for its 14 library vectors.
+
 ## Control flow
 
 The full run joins every emitted `fn` by artifact, line and signature to
@@ -190,10 +250,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,314 | 14,314 |
-| Blocks | 275,603 | 275,585 |
-| Blocks in bodies with local checks | 275,603 | 275,585 |
-| Acyclic bodies | 12,450 | 12,451 |
+| Function bodies | 14,315 | 14,315 |
+| Blocks | 275,614 | 275,596 |
+| Blocks in bodies with local checks | 275,614 | 275,596 |
+| Acyclic bodies | 12,451 | 12,452 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -5746,14 +5806,13 @@ ordered local addresses. The tests used no external DNS service.
 
 ## PID 1 Linux calls
 
-The [reader](linux_io.py) reuses the ABI graph matcher for 57 release
-bodies including five cyclic bodies. It checks [367 blocks](Linux.mir.in),
+The [reader](linux_io.py) reuses the ABI graph matcher for 58 release
+bodies including five cyclic bodies. It checks [377 blocks](Linux.mir.in),
 target-specific pointer casts, declaration layouts, C string allocations
 and unit callbacks. The [Linux](Linux.lean.in) and [buffer](Buffered.lean.in)
-contracts use 99 extracted values. Fixed operand paths and branches are
-reviewed against their models. Each of 99 individual changes failed
-its intended theorem per target, including the owner and group slots,
-signal list, buffer size, flags and call targets.
+contracts use 102 extracted values. The original 99 mutation checks
+covered the owner and group slots, signal list, buffer size, flags
+and call targets. Three new mutations cover the stdout failure flag.
 
 The checks include errno access, descriptor-pair ordering and conversion
 of a returned minus one to an error, the zero-terminated argument vector,
@@ -5769,9 +5828,8 @@ The buffer proof compares the byte accumulator with a remaining-budget
 reader on finite traces. It assumes the reported bytes are initialized,
 the allocator reports its result and UTF-8 decoding is correct. It
 covers interruptions, EOF, a full 65,536-byte line, and preservation of
-the caller's string on failure. Output is the sequence of attempted
-writes plus residual bytes. The formatter ignores write errors, so
-delivery is a separate property.
+the caller's string on failure. The [delivery proof](#from-output-requests-to-process-status)
+connects the formatter to the status returned after stdout failure.
 
 The smaller formatter saved 128 bytes on ARM64 and 64 on x86_64. In
 each guest and mode, the old and new writers matched on 526,338 length

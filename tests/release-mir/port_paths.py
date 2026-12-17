@@ -41,6 +41,9 @@ class Mismatch:
 
 
 NONZERO = ExceptKey(0)
+# A write errno must be forwarded unchanged. No branch on its value is
+# justified by this projection.
+WRITE_ERRNO = object()
 
 
 def load(path):
@@ -163,6 +166,7 @@ class Machine:
                 if m := re.fullmatch(r"switchInt\((.*?)\) -> \[(.*), otherwise: bb(\d+)\];", stmt):
                     options = dict((int(a),int(b)) for a,b in re.findall(r"(\d+): bb(\d+)", m[2]))
                     x = value(m[1])
+                    require(x is WRITE_ERRNO, False)
                     if isinstance(x, ExceptKey):
                         require(set(options) <= set(x.key if isinstance(x.key, tuple) else (x.key,)), True)
                     pc = options.get(x, int(m[3]))
@@ -195,6 +199,7 @@ class Machine:
                 return ExceptKey((0,1,2))
             return len(a)
         if op in ("Eq", "eq", "Lt"):
+            require(WRITE_ERRNO in args, False)
             if isinstance(a, ExceptKey):
                 require((op, args[1]), ("Eq", a.key))
                 return False
@@ -252,13 +257,13 @@ class Machine:
         if op == "rustbox_sys::primitives::Sys::write_stdout":
             require(a, "sys")
             self.calls.append(("stdout", args[1]))
-            return (int(self.fail_write), 5)
+            return (int(self.fail_write), WRITE_ERRNO)
         if op == "format_error":
             return args
         if op == "rustbox_sys::primitives::Sys::write_stderr":
             require(a, "sys")
             self.calls.append(("stderr", args[1]))
-            return (1, 5)
+            return (int(self.diag_failed), WRITE_ERRNO)
         if op == "rustbox_sys::write_fd":
             self.calls.append((op, *args))
             return (int(self.status is NONZERO), "error")
@@ -279,7 +284,8 @@ class Machine:
             return self.status
         return (int(self.status is NONZERO), "error")
 
-    def replay(self, argv, status=0, denied=False, fail_write=False):
+    def replay(self, argv, status=0, denied=False, fail_write=False, diag_failed=True):
+        self.diag_failed = diag_failed
         self.calls, self.status, self.denied, self.fail_write = [], status, denied, fail_write
         try:
             tag, _ = self.run("primitives", argv)
@@ -380,7 +386,7 @@ def scenarios(member, family, access, fn):
                                        else ("format_version", ('"'+member+'"', ('"Jim Meyering"',))))
                             extra.append(("stdout", payload))
                             if mode:
-                                extra.append(("stderr", (name, (1, 5), b"write error")))
+                                extra.append(("stderr", (name, (1, WRITE_ERRNO), b"write error")))
                     yield argv, mode, case, calls[:1] if mode == 2 else calls + extra, policy(member, bool(args))
 
 
@@ -434,6 +440,8 @@ def observations(m):
                     require((member, m.run("primitives_startup", argv)), (member, expected))
                 events, outcome = m.replay(argv, NONZERO if mode else 0, mode == 2, mode == 1)
                 require(events, calls)
+                if events and events[-1][0] == "stderr":
+                    require(m.replay(argv, NONZERO, False, True, False), (events, outcome))
                 require(outcomes.setdefault(case, outcome), outcome)
                 count += 1
     require(sorted(names+["rustbox-"+x for x in "fs text env hash encode".split()]), sorted(installed()))

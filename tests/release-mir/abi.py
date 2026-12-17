@@ -55,8 +55,10 @@ def translate(arch, inputs):
         path, text = inputs[crate]
         rows = list(bodies(text))
         init = crate == "rustbox_init_abi"
-        subs = {"char": char, "void": "libc::c_void" if init else "c_void",
-                "allocator": "alloc2" if init else "alloc1"}
+        subs = {"char": char, "void": "libc::c_void" if init else "c_void"}
+        if crate != "libc":
+            subs["allocator"], = set(re.findall(
+                r"^(alloc\d+) \(static: ALLOCATOR, size: 0, align: 1\) \{\}$", text, re.M))
         if crate == "rustbox_generator_abi":
             for key, fn in (("policy", "enter::{closure#0}"), ("convert", "enter_with_policy::{closure#0}"),
                             ("invoke", "enter_with_policy::{closure#1}")):

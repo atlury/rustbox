@@ -146,10 +146,19 @@ struct FdWriter {
     len: usize,
 }
 impl FdWriter {
+    fn send(&self, bytes: &[u8]) {
+        use core::sync::atomic::Ordering::Relaxed;
+        if self.fd == 1 && STDOUT_FAILED.load(Relaxed) {
+            return;
+        }
+        let file = core::mem::ManuallyDrop::new(File(self.fd));
+        if file.write_all(bytes).is_err() && self.fd == 1 {
+            STDOUT_FAILED.store(true, Relaxed);
+        }
+    }
     fn flush(&mut self) {
         if self.len > 0 {
-            let file = core::mem::ManuallyDrop::new(File(self.fd));
-            let _ = file.write_all(&self.buf[..self.len]);
+            self.send(&self.buf[..self.len]);
             self.len = 0;
         }
     }
@@ -159,8 +168,7 @@ impl fmt::Write for FdWriter {
         if s.len() > self.buf.len() - self.len {
             self.flush();
             if s.len() >= self.buf.len() {
-                let file = core::mem::ManuallyDrop::new(File(self.fd));
-                let _ = file.write_all(s.as_bytes());
+                self.send(s.as_bytes());
                 return Ok(());
             }
         }
@@ -170,6 +178,9 @@ impl fmt::Write for FdWriter {
         Ok(())
     }
 }
+// Preserve the first error until normal CLI return, even across separate prints.
+// Exiting from a progress message could interrupt installation or cleanup.
+pub(crate) static STDOUT_FAILED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 pub fn print(fd: i32, args: fmt::Arguments<'_>) {
     let mut w = FdWriter {
         fd,

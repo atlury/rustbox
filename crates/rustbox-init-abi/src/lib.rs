@@ -57,7 +57,7 @@ pub unsafe fn start(argc: i32, argv: *const *const c_char, run: fn(Vec<String>))
         }
     }
     run(args);
-    0
+    io::STDOUT_FAILED.load(core::sync::atomic::Ordering::Relaxed) as i32
 }
 
 #[macro_export]

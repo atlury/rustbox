@@ -79,7 +79,7 @@ import system_io
 import vectors
 import flow
 import compose
-import copy_status, port_paths, restart_path, archive_path
+import copy_status, port_paths, output_path, restart_path, archive_path
 import fs_ops
 import help_text
 import numeric
@@ -823,6 +823,7 @@ if __name__ == "__main__":
             compose.validate(arch, out)
             copy_status.validate(arch, out)
             port_paths.validate(arch, out)
+            output_path.validate(arch, out)
             restart_path.validate(arch, out)
             archive_path.validate(arch, out)
         altered = regression(arch, *texts)

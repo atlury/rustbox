@@ -99,7 +99,7 @@ _4 = [const 0_u8; @printArg0@]; _3 = FdWriter { fd: copy _1, buf: move _4, len: 
 _8 = &mut _3; _7 = FdWriter::flush(move _8) =>
 return;
 
-read_line_error io::read_line::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/io.rs:202:56: 202:59}, _2: Utf8Error) -> io::ErrorKind
+read_line_error io::read_line::{closure#0}(_1: {closure@crates/rustbox-init-abi/src/io.rs:213:56: 213:59}, _2: Utf8Error) -> io::ErrorKind
 _0 = const io::ErrorKind::@lineCall@; return;
 
 socketpair net::<impl at crates/rustbox-init-abi/src/net.rs:43:1: 43:18>::pair() -> core::result::Result<(UnixDatagram, UnixDatagram), io::Error>
@@ -411,36 +411,48 @@ goto -> bb54;
 return;
 unreachable;
 
-flush io::<impl at crates/rustbox-init-abi/src/io.rs:148:1: 148:14>::flush(_1: &mut FdWriter) -> ()
-_3 = copy ((*_1).2: usize); _2 = Gt(move _3, const 0_usize); switchInt(move _2) -> [0: bb7, otherwise: bb1];
-_6 = copy ((*_1).0: i32); _5 = File(move _6); _4 = ManuallyDrop::<File>::new(move _5) =>
-_9 = &_4; _8 = <ManuallyDrop<File> as Deref>::deref(move _9) =>
-_11 = &((*_1).1: [u8; 512]); _13 = copy ((*_1).2: usize); _12 = RangeTo::<usize> { end: move _13 }; _10 = <[u8; 512] as Index<RangeTo<usize>>>::index(move _11, move _12) =>
-_7 = File::write_all(move _8, move _10) =>
-drop(_7) =>
-((*_1).2: usize) = const 0_usize; goto -> bb8;
-goto -> bb8;
+send io::<impl at crates/rustbox-init-abi/src/io.rs:148:1: 148:14>::send(_1: &FdWriter, _2: &[u8]) -> ()
+_4 = copy ((*_1).0: i32); _3 = Eq(copy _4, const @markFd@_i32); switchInt(copy _4) -> [@skipFd@: bb1, otherwise: bb4];
+_5 = Atomic::<bool>::load(const {alloc2: &Atomic<bool>}, const core::sync::atomic::Ordering::Relaxed) =>
+switchInt(move _5) -> [@skipValue@: bb4, otherwise: bb3];
+goto -> bb15;
+_7 = File(copy _4); _6 = ManuallyDrop::<File>::new(move _7) =>
+_12 = &_6; _11 = <ManuallyDrop<File> as Deref>::deref(move _12) =>
+_10 = File::write_all(move _11, move _2) =>
+_9 = &_10; _8 = core::result::Result::<(), io::Error>::is_err(move _9) =>
+switchInt(move _8) -> [0: bb12, otherwise: bb9];
+drop(_10) =>
+switchInt(copy _3) -> [0: bb14, otherwise: bb11];
+_13 = Atomic::<bool>::store(const {alloc2: &Atomic<bool>}, const true, const core::sync::atomic::Ordering::Relaxed) -> [return: bb14, unwind unreachable];
+drop(_10) =>
+goto -> bb14;
+goto -> bb15;
 return;
 
-write_str io::<impl at crates/rustbox-init-abi/src/io.rs:157:1: 157:29>::write_str(_1: &mut FdWriter, _2: &str) -> core::result::Result<(), core::fmt::Error>
+flush io::<impl at crates/rustbox-init-abi/src/io.rs:148:1: 148:14>::flush(_1: &mut FdWriter) -> ()
+_3 = copy ((*_1).2: usize); _2 = Gt(move _3, const 0_usize); switchInt(move _2) -> [0: bb4, otherwise: bb1];
+_5 = &(*_1); _7 = &((*_1).1: [u8; 512]); _9 = copy ((*_1).2: usize); _8 = RangeTo::<usize> { end: move _9 }; _6 = <[u8; 512] as Index<RangeTo<usize>>>::index(move _7, move _8) =>
+_4 = FdWriter::send(move _5, move _6) =>
+((*_1).2: usize) = const 0_usize; goto -> bb5;
+goto -> bb5;
+return;
+
+write_str io::<impl at crates/rustbox-init-abi/src/io.rs:166:1: 166:29>::write_str(_1: &mut FdWriter, _2: &str) -> core::result::Result<(), core::fmt::Error>
 _4 = core::str::<impl str>::len(copy _2) =>
-_6 = copy ((*_1).2: usize); _5 = Sub(const @capacity@_usize, move _6); _3 = Gt(move _4, move _5); switchInt(move _3) -> [0: bb12, otherwise: bb2];
+_6 = copy ((*_1).2: usize); _5 = Sub(const @capacity@_usize, move _6); _3 = Gt(move _4, move _5); switchInt(move _3) -> [0: bb9, otherwise: bb2];
 _7 = FdWriter::flush(copy _1) =>
 _9 = core::str::<impl str>::len(copy _2) =>
-_8 = Ge(move _9, const @direct@_usize); switchInt(move _8) -> [0: bb11, otherwise: bb5];
-_12 = copy ((*_1).0: i32); _11 = File(move _12); _10 = ManuallyDrop::<File>::new(move _11) =>
-_15 = &_10; _14 = <ManuallyDrop<File> as Deref>::deref(move _15) =>
-_16 = core::str::<impl str>::as_bytes(move _2) =>
-_13 = File::write_all(move _14, move _16) =>
-drop(_13) =>
-_0 = const core::result::Result::<(), core::fmt::Error>::Ok(()); goto -> bb18;
-goto -> bb13;
-goto -> bb13;
-_18 = copy ((*_1).2: usize); _19 = core::str::<impl str>::len(copy _2) =>
-_17 = Add(move _18, move _19); _22 = &mut ((*_1).1: [u8; 512]); _24 = copy ((*_1).2: usize); _23 = core::ops::Range::<usize> { start: move _24, end: copy _17 }; _21 = <[u8; 512] as IndexMut<core::ops::Range<usize>>>::index_mut(move _22, move _23) =>
-_25 = core::str::<impl str>::as_bytes(move _2) =>
-_20 = core::slice::<impl [u8]>::copy_from_slice(move _21, move _25) =>
-((*_1).2: usize) = copy _17; _0 = const core::result::Result::<(), core::fmt::Error>::Ok(()); goto -> bb18;
+_8 = Ge(move _9, const @direct@_usize); switchInt(move _8) -> [0: bb8, otherwise: bb5];
+_11 = &(*_1); _12 = core::str::<impl str>::as_bytes(move _2) =>
+_10 = FdWriter::send(move _11, move _12) =>
+_0 = const core::result::Result::<(), core::fmt::Error>::Ok(()); goto -> bb15;
+goto -> bb10;
+goto -> bb10;
+_14 = copy ((*_1).2: usize); _15 = core::str::<impl str>::len(copy _2) =>
+_13 = Add(move _14, move _15); _18 = &mut ((*_1).1: [u8; 512]); _20 = copy ((*_1).2: usize); _19 = core::ops::Range::<usize> { start: move _20, end: copy _13 }; _17 = <[u8; 512] as IndexMut<core::ops::Range<usize>>>::index_mut(move _18, move _19) =>
+_21 = core::str::<impl str>::as_bytes(move _2) =>
+_16 = core::slice::<impl [u8]>::copy_from_slice(move _17, move _21) =>
+((*_1).2: usize) = copy _13; _0 = const core::result::Result::<(), core::fmt::Error>::Ok(()); goto -> bb15;
 return;
 
 read_line io::read_line(_1: &mut String) -> core::result::Result<(), io::Error>
@@ -465,7 +477,7 @@ _21 = move ((_4 as Err).0: io::Error); _0 = core::result::Result::<(), io::Error
 _27 = &_3; _26 = <Vec<u8> as Deref>::deref(move _27) -> [return: bb20, unwind unreachable];
 goto -> bb1;
 _25 = from_utf8(move _26) =>
-_24 = core::result::Result::<&str, Utf8Error>::map_err::<io::ErrorKind, {closure@crates/rustbox-init-abi/src/io.rs:202:56: 202:59}>(move _25, const ZeroSized: {closure@crates/rustbox-init-abi/src/io.rs:202:56: 202:59}) =>
+_24 = core::result::Result::<&str, Utf8Error>::map_err::<io::ErrorKind, {closure@crates/rustbox-init-abi/src/io.rs:213:56: 213:59}>(move _25, const ZeroSized: {closure@crates/rustbox-init-abi/src/io.rs:213:56: 213:59}) =>
 _23 = <core::result::Result<&str, io::ErrorKind> as Try>::branch(move _24) =>
 _28 = discriminant(_23); switchInt(move _28) -> [0: bb24, 1: bb25, otherwise: bb3];
 _30 = copy ((_23 as Continue).0: &str); _22 = String::push_str(move _1, move _30) -> [return: bb27, unwind unreachable];

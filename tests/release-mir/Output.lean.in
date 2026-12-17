@@ -1,0 +1,236 @@
+namespace Checked
+set_option autoImplicit false
+
+-- Pair each request with the reply it received. Only a positive count
+-- accepts bytes. Excess replies after a return have no corresponding request.
+def accepted : List Bytes → List Reply → Bytes
+  | b :: bs, .count n :: rs => b.take n ++ accepted bs rs
+  | _ :: bs, .error _ :: rs => accepted bs rs
+  | _, _ => []
+
+def progress : List Reply → Nat
+  | [] => 0
+  | .error e :: rs => if e = 4 then progress rs else 1 + progress rs
+  | .count _ :: rs => 1 + progress rs
+
+-- An invalid result must identify a count larger than its own request.
+def oversized : List Bytes → List Reply → Prop
+  | b :: bs, .count n :: rs => b.length < n ∨ oversized bs rs
+  | _ :: bs, .error _ :: rs => oversized bs rs
+  | _, _ => False
+
+def delivered (b : Bytes) (rs : List Reply) (r : Report) : Prop :=
+  let sent := accepted r.1 rs
+  match r.2 with
+  | .done => sent = b
+  | .pending rest => sent ++ rest = b ∧ rest ≠ [] ∧ progress rs < b.length
+  | .outOfRange => oversized r.1 rs
+  | .failed _ => ∃ rest, sent ++ rest = b ∧ rest ≠ []
+
+theorem writeDelivery (zero : Failure) (b : Bytes) (rs : List Reply) :
+    delivered b rs (writeLoop 4 zero rs b) := by
+  induction rs generalizing b with
+  | nil => cases b <;> simp [writeLoop, delivered, accepted, progress]
+  | cons r rs ih =>
+    cases b with
+    | nil => simp [writeLoop, delivered, accepted]
+    | cons x xs =>
+      let b := x :: xs
+      have nonempty : b ≠ [] := by simp [b]
+      have nz : b.isEmpty = false := rfl
+      change delivered b (r :: rs) (writeLoop 4 zero (r :: rs) b)
+      cases r with
+      | error e =>
+        by_cases h : e = 4
+        · simpa [writeLoop, nz, h, attempt, delivered, accepted, progress, oversized] using ih b
+        · simp [writeLoop, nz, h, attempt, delivered, accepted, nonempty]
+      | count n =>
+        cases n with
+        | zero => simp [writeLoop, nz, attempt, delivered, accepted, nonempty]
+        | succ n =>
+          by_cases hn : n+1 ≤ b.length
+          · have same : writeLoop 4 zero (.count (n+1) :: rs) b =
+                attempt b (writeLoop 4 zero rs (b.drop (n+1))) := by simp [writeLoop, nz, hn]
+            rw [same]
+            generalize he : writeLoop 4 zero rs (b.drop (n+1)) = r'
+            have hyp := ih (b.drop (n+1))
+            rw [he] at hyp
+            have eq := List.take_append_drop (n+1) b
+            cases st : r'.2 <;> simp only [delivered, st, attempt, accepted, progress] at hyp ⊢
+            · obtain ⟨hh, ne, lt⟩ := hyp
+              rw [List.length_drop] at lt
+              exact ⟨by rw [List.append_assoc, hh, eq], ne, by omega⟩
+            · rw [hyp, eq]
+            · obtain ⟨rest, hh, ne⟩ := hyp
+              exact ⟨rest, by rw [List.append_assoc, hh, eq], ne⟩
+            · exact Or.inr hyp
+          · simp [writeLoop, nz, hn, attempt, delivered, oversized, Nat.lt_of_not_ge hn]
+
+def chunks (buf : Bytes) : List Bytes → List Bytes
+  | [] => (Buf.Checked.flush buf).1
+  | x :: xs =>
+    let r := Buf.Checked.put buf x
+    r.1 ++ chunks r.2 xs
+
+theorem formattedBytes (xs : List Bytes) (buf : Bytes) (fits : buf.length ≤ 512) :
+    (chunks buf xs).flatten = buf ++ xs.flatten := by
+  induction xs generalizing buf with
+  | nil => simp [chunks, (Buf.Checked.linux_flush buf).1]
+  | cons x xs ih =>
+    obtain ⟨conserve, bound, _⟩ := Buf.Checked.linux_write_str buf x fits
+    simp only [chunks, List.flatten_append, ih _ bound, List.flatten_cons]
+    rw [← List.append_assoc, conserve, List.append_assoc]
+
+inductive Status where
+  | exit (code : Nat) | waiting | invalid
+  deriving DecidableEq
+
+def initWrite := writeLoop 4 (.other "short write")
+
+-- One reply stream per attempted chunk. Exit is observed only at normal
+-- CRT return. Failed stdout suppresses later requests, not later work.
+def emitChunks (fd : Int) (prior : Bool) : List Bytes → List (List Reply) → Bytes × Status
+  | [], _ => ([], .exit prior.toNat)
+  | b :: bs, traces =>
+    if (Buf.Checked.send fd prior false).1 then emitChunks fd prior bs traces else
+    let rs := traces.headD []
+    let w := initWrite rs b
+    let sent := accepted w.1 rs
+    let next := fun failed =>
+      let after := emitChunks fd (Buf.Checked.send fd prior failed).2 bs traces.tail
+      (sent ++ after.1, after.2)
+    match w.2 with
+    | .pending _ => (sent, .waiting)
+    | .outOfRange => (sent, .invalid)
+    | .done => next false
+    | .failed _ => next true
+
+theorem bestEffort (fd : Int) (diag : fd ≠ 1) (prior : Bool) (bs : List Bytes)
+    (traces : List (List Reply)) (n : Nat) :
+    (emitChunks fd prior bs traces).2 = .exit n → n = prior.toNat := by
+  induction bs generalizing traces with
+  | nil => simp [emitChunks, eq_comm]
+  | cons b bs ih =>
+    simp only [emitChunks, Buf.Checked.linux_send, beq_eq_false_iff_ne.mpr diag]
+    cases (initWrite (traces.headD []) b).2 <;> simp <;> exact ih _
+
+private theorem suppress (bs : List Bytes) (traces : List (List Reply)) :
+    emitChunks 1 true bs traces = ([], .exit 1) := by
+  induction bs <;> simp_all [emitChunks, Buf.Checked.linux_send]
+
+def invalidReply (bs : List Bytes) (ts : List (List Reply)) : Prop :=
+  ∃ b rs, (b, rs) ∈ bs.zip ts ∧ oversized (initWrite rs b).1 rs
+
+theorem cliDelivery (bs : List Bytes) (traces : List (List Reply)) :
+    let r := emitChunks 1 false bs traces
+    match r.2 with
+    | .exit n => if n = 0 then r.1 = bs.flatten else
+        n = 1 ∧ ∃ rest, r.1 ++ rest = bs.flatten ∧ rest ≠ []
+    | .waiting => ∃ rest, r.1 ++ rest = bs.flatten ∧ rest ≠ []
+    | .invalid => invalidReply bs traces := by
+  induction bs generalizing traces with
+  | nil => rfl
+  | cons b bs ih =>
+    have h : delivered b (traces.headD []) (initWrite (traces.headD []) b) := writeDelivery _ _ _
+    have next := ih traces.tail
+    simp only [emitChunks, List.flatten_cons, Buf.Checked.linux_send]
+    generalize e : initWrite (traces.headD []) b = w at h ⊢
+    cases st : w.2 <;> simp [delivered, st, suppress] at h ⊢
+    · exact ⟨_ ++ bs.flatten, by rw [← List.append_assoc, h.1], by simp [h.2.1]⟩
+    · rw [h]
+      cases ht : (emitChunks 1 false bs traces.tail).2 <;> simp [ht] at next ⊢ <;> try exact next
+      obtain ⟨chunk, rs, mem, bad⟩ := next
+      exact ⟨chunk, rs, by cases traces <;> simp_all, bad⟩
+    · obtain ⟨rest, hh, ne⟩ := h
+      exact ⟨rest ++ bs.flatten, by rw [← List.append_assoc, hh], by simp [ne]⟩
+
+    · cases traces with
+      | nil => simp [oversized] at h
+      | cons rs ts => exact ⟨b, rs, by simp, by simpa [← e] using h⟩
+
+-- Any formatter segmentation, including empty and oversized fragments.
+theorem formattedSuccess (xs : List Bytes)
+    (traces : List (List Reply))
+    (ok : (emitChunks 1 false (chunks [] xs) traces).2 = .exit 0) :
+    (emitChunks 1 false (chunks [] xs) traces).1 = xs.flatten := by
+  have h := cliDelivery (chunks [] xs) traces
+  simpa [ok, formattedBytes xs [] (by simp)] using h
+
+def completed (rc : Nat) : Stop → Status
+  | .pending _ => .waiting
+  | .outOfRange => .invalid
+  | _ => .exit rc
+
+-- One constant format argument, then the final flush and the CRT return.
+def version (rs : List Reply) : Bytes × Status :=
+  emitChunks @fd@ false (chunks [] ["@version@\n".toUTF8.data.toList]) [rs]
+
+theorem versionResult (rs : List Reply) :
+    let text := "rust-init 1.0.2\n".toUTF8.data.toList
+    let w := writeSpec (.other "short write") text rs 0
+    version rs = (accepted w.1 rs, match w.2 with
+      | .done => .exit 0
+      | .failed _ => .exit 1
+      | .pending _ => .waiting
+      | .outOfRange => .invalid) := by
+  have chunk : chunks [] ["rust-init 1.0.2\n".toUTF8.data.toList] =
+      ["rust-init 1.0.2\n".toUTF8.data.toList] := by decide +kernel
+  let b := "rust-init 1.0.2\n".toUTF8.data.toList
+  simp only [version, chunk, emitChunks, List.headD, initWrite, write_all_init]
+  cases (writeSpec (.other "short write") b rs 0).2 <;>
+    simp [Buf.Checked.linux_send]
+
+-- A CRT error appends exactly one newline and waits for the diagnostic
+-- before returning, even if the diagnostic itself fails.
+open CRT.Checked (Args Step)
+def diagnostic (trace : List Step × Nat) (rs : List Reply) :
+    List (Nat × Bytes) × Status :=
+  match trace.1.getLast? with
+  | some (.write fd b) =>
+    let w := writeLoop 4 (.os 5) rs b
+    (w.1.map (fd, ·), completed trace.2 w.2)
+  | _ => ([], .exit trace.2)
+
+theorem crtOutput (n : Int) (null : Bool) (args : Args) (valid : ∀ x ∈ args, 0 ∉ x)
+    (mode setup command) (rs : List Reply) :
+    diagnostic (CRT.Checked.launch CRT.Checked.actual n null args mode setup command) rs =
+      if null ∨ n ≤ 0 then ([], .exit 2) else
+      match (setup (mode args) args.tail).bind (fun _ => command args) with
+      | .ok _ => ([], .exit 0)
+      | .error msg =>
+        let w := writeSpec (.os 5) (msg ++ [10]) rs 0
+        (w.1.map (2, ·), completed 1 w.2) := by
+  rw [CRT.Checked.abi_enter_with_policy _ _ _ valid]
+  simp only [CRT.Checked.contract]
+  split
+  · rfl
+  cases setup (mode args) args.tail with
+  | error e => simp [diagnostic, Except.bind, write_all_sys]
+  | ok u => cases u; cases command args <;> simp [diagnostic, Except.bind, write_all_sys]
+
+-- The true and false stdout handler uses the error code when formatting
+-- its diagnostic. A failed diagnostic cannot restore success.
+def booleanOutput (truth : Bool) (stdout : Bytes) (format : Failure → Bytes)
+    (out err : List Reply) (finish : Termination → Nat) : Status :=
+  match (writeLoop 4 (.os 5) out stdout).2 with
+  | .done => .exit (finish (boolean truth true false))
+  | .failed e => completed (finish (boolean truth true true))
+      (writeLoop 4 (.os 5) err (format e)).2
+  | .pending _ => .waiting
+  | .outOfRange => .invalid
+
+theorem booleanResult (truth : Bool) (stdout : Bytes) (format : Failure → Bytes)
+    (out err : List Reply) (n : Int) (args : Args)
+    (policy : Args → String) (msg : Bytes) (present : 0 < n)
+    (valid : ∀ x ∈ args, 0 ∉ x) :
+    booleanOutput truth stdout format out err (finishPort n args policy msg 0) =
+      match (writeSpec (.os 5) stdout out 0).2 with
+      | .done => .exit (if truth then 0 else 1)
+      | .failed e => completed 1 (writeSpec (.os 5) (format e) err 0).2
+      | .pending _ => .waiting
+      | .outOfRange => .invalid := by
+  have ok := normalExit n args policy msg present valid 0 false
+  simp only [normal, Bool.false_eq_true, ↓reduceIte, Bool.toNat] at ok
+  simp only [booleanOutput, write_all_sys, boolExit]
+  cases (writeSpec (.os 5) stdout out 0).2 <;> cases truth <;>
+    first | rfl | exact congrArg Status.exit ok
