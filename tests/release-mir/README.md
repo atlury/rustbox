@@ -2297,6 +2297,54 @@ with block rounding, permissions, pruning and formatting, parallel NUL
 input and exit handling in xargs, and locate on a tree with long prefix
 changes. An update from a missing root preserved the entire prior index.
 
+### Xargs dispatch and child outcomes
+
+The [independent policy](Xargs.lean.in) uses the order in which the parent
+observes child results. Ordinary failure sets status 123. The first exit
+255 or death by signal stops new submissions with 124 or 125 respectively.
+Already admitted jobs must finish. A later ordinary failure cannot erase
+the reason for stopping.
+
+The [reader](xargs_path.py) projects decisions from five Predicates graphs
+and checks the fatal-return helper. It checks the five normal submission
+sites and the separate malformed-input path. Ten Lean theorems per
+architecture include induction on arbitrary finite child lists, the
+positive worker limit and argument byte accounting including the NUL.
+Fourteen altered paths or values per target each failed a concrete claim.
+
+Run `python3 tests/release-mir/xargs_cases.py STAGE PACKAGES LOGS PROOFS`
+after the full release check. The guest driver requires each installed
+executable to match the proof build. Lean checked 267 observations per
+installation on ARM64 and x86_64, full and compact. These include all
+256 child exit codes with a second job queued, nine dispatch cases and
+two command size boundaries. The guest also compares output bytes,
+diagnostics and completion markers. A 32,895-byte argument contains
+every nonzero byte. The table links selected obligations to the archived
+XCU identifiers in [rows.csv](../qualification/README.md#reproduce).
+
+| XCU xargs source lines | Observable requirement | Evidence |
+| --- | --- | --- |
+| 23–27, 29, 60 | Wait for children, report failures and stop dispatch | Serial and drain proofs, exit sweep, signals, failed exec, malformed input |
+| 9, 35, 37, 59 | Empty input, adjacent NULs and non-text bytes | Compiled final submission decision and guest byte comparisons |
+| 7, 10, 12, 38 | Argument counts, byte budget and rejection before launch | Compiled size decisions and 8 versus 9 bytes for `echo a b` |
+| 4–6, 11, 57 | EOF marker, insertion, line batching, trace and default command | Selected guest examples only |
+
+GNU findutils 4.9.0 matched 265 of the 267 observations per installation.
+In both parallel cases it returned 123 after a later ordinary child
+failure. Substituting these results failed both Rustbox claims. A separate
+empty replacement string check returned 0 under GNU and 2 under Rustbox.
+These status choices are Rustbox policy within the tested profile.
+
+The [TLC model](../../proofs/Xargs.tla) explored 479 states for four jobs
+and two worker slots. It checks the worker bound, job partition, sticky
+failure, no admission after a fatal result, draining and eventual finish.
+The suite requires counterexamples for early return, excess workers and
+a blocked drain. Progress assumes weak fairness and returning child waits.
+The Lean composition assumes valid outcome classification, tracked child
+PIDs, successful blocking waits, representable byte sums and the stated
+collection contracts. It does not cover every parser combination, terminal
+prompts, arbitrary wait failures or children that never exit.
+
 ## M4 streams
 
 The [reader](macros.py) binds 73 functions to 4,771 blocks and 83 promoted

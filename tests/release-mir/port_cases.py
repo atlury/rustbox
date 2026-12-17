@@ -13,6 +13,22 @@ check() {
     test "$want" = "$got"
     test ! -s err
 }
+i=grep-aliases
+printf 'ab\na+b\naaab\n' >input
+check 0 /rb/egrep '^a+b$' input
+printf 'ab\naaab\n' >wanted
+$B cmp out wanted
+check 0 /rb/fgrep 'a+b' input
+test "$($B cat out)" = 'a+b'
+check 1 /rb/fgrep '^a+b$' input
+test ! -s out
+i=pkg-config
+export PKG_CONFIG_LIBDIR=/tmp
+printf 'Name: local\nDescription: fixture\nVersion: 2.10\nLibs: -llocal\n' >local.pc
+check 0 /rb/pkg-config --modversion local
+test "$($B cat out)" = 2.10
+check 0 /rb/pkg-config --exists 'local >= 2.9'
+check 1 /rb/pkg-config --exists 'local >= 2.11'
 for prefix in '' 'rustbox-primitives ' 'rustbox-env ' 'rustbox-primitives rustbox-env '; do
     for cmd in true false; do
         i="$prefix$cmd"
@@ -57,4 +73,4 @@ done
 """
 
 
-run("ports", "true false cp mv install ginstall rustbox-env rustbox-fs", prepare)
+run("ports", "true false cp mv install ginstall rustbox-env rustbox-fs egrep fgrep pkg-config", prepare)

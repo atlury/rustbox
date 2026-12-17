@@ -1,5 +1,5 @@
 """Release compression operand policy, dictionary validation and publication order."""
-import re, subprocess
+import re
 from abi import graph
 from values import bodies
 from compose import require
@@ -221,14 +221,3 @@ def operands(r):
                     {},590,{599:"true",604:"false"}),
         accept=project(r,{623:"explicit",624:"stdout",626:"named",630:("single",1,0)},
                        {},623,{632:"false",636:"true"}))
-
-def observations(proofs,log,claims,count):
-    """Recheck guest observations against the release-specific Lean definitions."""
-    require(len(claims),count)
-    arch = log.name.split("-")[0]
-    source = proofs/arch/(arch+"-compressionjob.lean")
-    path = log.with_suffix(".lean")
-    path.write_text(source.read_text()+"\nopen Checked\n"+"\n".join(claims)+"\n")
-    with log.with_suffix(".proof").open("w") as output:
-        subprocess.run(["lean","-j2",path],check=True,stdout=output)
-    print(log.name,count,"observations checked by Lean")

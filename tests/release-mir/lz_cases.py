@@ -207,7 +207,7 @@ exec $B sleep 100
 
 def batches(log, lines):
     # Guest parent identities and exit codes, with independent gzip name rules.
-    from compression_job import observations
+    from launch_path import observations
     parents,claims = [],[]
     for line in lines:
         if line.startswith("PARENT "):
@@ -226,7 +226,7 @@ def batches(log, lines):
             parents.clear()
     if parents:
         raise ValueError((log,"extra parents"))
-    observations(proofs,log,claims,3)
+    observations("compressionjob",proofs,log,claims,3)
 
 
 def verify(log):

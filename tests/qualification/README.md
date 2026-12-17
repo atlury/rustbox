@@ -6,6 +6,26 @@ Generated rows can repeat the same invocation thousands of times. A matching
 invocation carries no automatic credit for the associated prose or an entire
 standard.
 
+## Exact names and behavior
+
+The full installation at `f84ca178` had 310 executable names including
+links and dispatchers. The compact installation had 309. The archived
+index contains 26,901 rows for 241 of those names on either target.
+A missing exact name can still have tests under the engine or alias.
+
+Eight names from the bootstrap overlay had no exact rows. In all four
+Linux guest installations, [dispatch checks](../release-mir/port_cases.py)
+distinguished egrep from fgrep and checked pkg-config version ordering.
+[Stream checks](../release-mir/stream_cases.py) ran gunzip, unxz, unzstd,
+xzcat and zstdcat against complete and truncated input. The same checks
+cover bunzip2, bzcat, unlz4 and lz4cat. These checks exercise the installed
+links and leave the archived counts unchanged.
+
+For a worked example of matching obligations to compiled decisions and
+guest observations, see [xargs](../release-mir/README.md#xargs-dispatch-and-child-outcomes).
+Its 62 XCU, 101 GNU and 110 HTML rows include overlapping material.
+The checks claim only the specific behaviors listed there.
+
 ## Results against 94cc1a45
 
 Both full and compact on ARM64 and x86_64 gave the same results in disposable

@@ -36,7 +36,8 @@ def verify(log):
 def prepare(root, arch, stage, packages):
     fixture(packages, root, arch)
     shutil.copy(stage/"rustbox-archive",root/"rb")
-    for cmd in ("tar","zip","unzip","gzip","bzip2","xz","zstd","lz4"):
+    for cmd in ("tar zip unzip gzip bzip2 xz zstd lz4 gunzip bunzip2 unxz unzstd unlz4 "
+                "bzcat xzcat zstdcat lz4cat").split():
         (root/"rb"/cmd).symlink_to(os.readlink(stage/cmd))
     data = DATA
     (root/"original").write_bytes(data)
@@ -95,6 +96,14 @@ for cmd in gzip bzip2 xz zstd lz4; do
     /rb/"$cmd" -dfk -o dst "packed-$cmd"
     $B cmp dst archive
     echo STREAM_OK "$cmd"
+done
+for pair in gzip:gunzip bzip2:bunzip2 xz:unxz zstd:unzstd lz4:unlz4 bzip2:bzcat xz:xzcat zstd:zstdcat lz4:lz4cat; do
+    fmt=${pair%:*}
+    cmd=${pair#*:}
+    case "$cmd" in *cat) set -- ;; *) set -- -c ;; esac
+    /rb/"$cmd" "$@" <"packed-$fmt" >out
+    $B cmp archive out
+    if /rb/"$cmd" "$@" <"bad-$fmt" >/dev/null; then exit 1; fi
 done
 /rb/zstd -T2 -c <parallel >packed
 /rb/zstd -dc <packed >out

@@ -1,0 +1,116 @@
+import Std
+namespace Checked
+
+-- Policy over the order in which the parent observes completed children.
+inductive Child where
+  | exit (code : UInt8)
+  | signal
+  deriving DecidableEq
+def abortCode : Child → Option Nat
+  | .exit n => if n = 255 then some 124 else none
+  | .signal => some 125
+def clean (c : Child) := c == .exit 0
+def expected (prior : Nat) (xs : List Child) :=
+  (xs.findSome? abortCode).getD (if xs.all clean then prior else 123)
+
+inductive Op where
+  | wait | remove | classify | clear | stop | pass | idle | error | remember
+  | again | spawn | register | poll | drain | done | submit | report | append
+  deriving DecidableEq
+abbrev Trace := List Op
+def childStep (prior : Nat) : Child → Nat × Option Nat
+  | .exit n => @exit@
+  | .signal => @signal@
+def launchError (missing : Bool) : Nat := @launch@
+def joined (waitError available unknown fatal : Bool) : Trace := @joined@
+def finishStep (empty fatal : Bool) : Trace := @finish@
+def poll (empty fatal ready : Bool) : Trace := @poll@
+def capacity (limited full fatal ready : Bool) : Trace := @capacity@
+def spawn (failed serial : Bool) : Trace := @spawn@
+def sizeStep (over strict byCount byLine line fatal tooBig : Bool) : Trace := @size@
+def admit (used bytes limit : Nat) :=
+  (sizeStep false false false false false false (decide (used + bytes + @nul@ > limit))).contains .append
+def tailJobs (items ran skip fatal : Bool) : Trace := @tail@
+def malformed (text items strict : Bool) : Trace := @malformed@
+def fatalEdges : List Trace := @edges@
+
+-- Serial submission waits immediately. Draining observes every already
+-- admitted child, even after choosing the status to return.
+def serial (prior : Nat) : List Child → Nat × Nat
+  | [] => (0,prior)
+  | x::xs =>
+    let (s,e) := childStep prior x
+    if (joined false true false e.isSome).contains .stop then (1,e.getD s)
+    else let rest := serial s xs; (rest.1+1,rest.2)
+def drain (first : Option Nat) (prior : Nat) : List Child → Nat × Nat
+  | [] => (0,first.getD prior)
+  | x::xs =>
+    let (s,e) := childStep prior x
+    let saved := if (finishStep false e.isSome).contains .remember then first.or e else first
+    let rest := drain saved s xs
+    (rest.1+1,rest.2)
+
+theorem outcome (prior : Nat) (c : Child) :
+    childStep prior c = (if clean c || (abortCode c).isSome then prior else 123, abortCode c) := by
+  cases c with
+  | signal => rfl
+  | exit n =>
+    by_cases z : n = 0 <;> by_cases f : n = 255 <;> simp_all [childStep,clean,abortCode,beq_iff_eq]
+
+theorem reap : ∀ w a u f, joined w a u f =
+    if w then [.wait,.clear,.error] else if !a then [.wait,.idle] else if u then [.wait,.error]
+    else [.wait,.remove,.classify,if f then .stop else .pass] := by decide +kernel
+theorem finish : ∀ empty f, finishStep empty f =
+    if empty then [.done] else if f then [.wait,.remember,.again] else [.wait,.again] := by decide +kernel
+theorem submit : (∀ l b f r, capacity l b f r =
+    if !(l && b) then [.pass] else [.wait,if f then .stop else if r then .again else .pass]) ∧
+    (∀ e f r, poll e f r = if e then [.pass] else [.poll,if f then .stop else if r then .again else .pass]) ∧
+    (∀ f s, spawn f s = if f then [.spawn,.report,.stop] else
+      [.spawn,.register] ++ (if s then [.wait] else [])) ∧
+    (∀ m, launchError m = if m then 127 else 126) := by decide +kernel
+theorem xargs : (∀ i r s f, tailJobs i r s f =
+    if i || !(r || s) then [.submit, if f then .stop else .drain] else [.drain]) ∧
+    (∀ t i x, malformed t i x =
+      (if t && i && !x then [.submit] else []) ++ [.report,.stop]) ∧
+    fatalEdges = List.replicate 5 [.stop] := by decide +kernel
+
+theorem serialStatus (xs : List Child) (p : Nat) :
+    serial p xs = (min xs.length ((xs.takeWhile (fun x => (abortCode x).isNone)).length + 1),expected p xs) := by
+  induction xs generalizing p with
+  | nil => simp [serial,expected]
+  | cons x xs ih =>
+    rw [serial,outcome]
+    cases h : abortCode x with
+    | some n => simp [h,joined,expected,List.findSome?]
+    | none =>
+      cases c : clean x <;>
+        simp [h,c,joined,ih,expected,List.findSome?]
+
+theorem drainStatus (xs : List Child) (saved : Option Nat) (p : Nat) :
+    drain saved p xs = (xs.length,saved.getD (expected p xs)) := by
+  induction xs generalizing p saved with
+  | nil => simp [drain,expected]
+  | cons x xs ih =>
+    rw [drain,outcome]
+    cases h : abortCode x <;> cases saved <;> cases c : clean x <;>
+      simp [h,c,finishStep,ih,expected,List.findSome?,Option.or]
+
+-- A positive worker limit and a blocking wait that returns a child.
+theorem capacityBound (running limit : Nat) (positive : limit > 0) (fatal : Bool) :
+    let ops := capacity (decide (limit > 0)) (decide (running ≥ limit)) fatal true
+    (.pass ∈ ops ↔ running+1 ≤ limit) ∧
+    (.again ∈ ops → running-1 < running) := by
+  by_cases full : running ≥ limit <;> cases fatal <;> simp [capacity,positive,full] <;> omega
+
+-- Test the batch before flushing and then the item against the reset
+-- byte count. 'over' already excludes a line boundary and an empty batch.
+theorem sizePolicy : ∀ over strict count lines line fatal big,
+    sizeStep over strict count lines line fatal big =
+      if over && strict && (count || lines) then [.report,.stop] else
+      (if line || over then [.submit] else []) ++
+        (if (line || over) && fatal then [.stop] else if big then [.report,.stop] else [.append]) := by
+  decide +kernel
+
+theorem byteBudget (used bytes limit : Nat) :
+    admit used bytes limit = true ↔ bytes < limit - used := by
+  by_cases h : used + bytes + 1 > limit <;> simp [admit,sizeStep,h] <;> omega

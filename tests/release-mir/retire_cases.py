@@ -243,7 +243,7 @@ fn main() {
 
 
 def trials(proofs,log):
-    from compression_job import observations
+    from launch_path import observations
     def name(n):
         return f"(some {int(n)})" if int(n) else "none"
     claims,seen = [],set()
@@ -268,7 +268,7 @@ def trials(proofs,log):
     live = {k[2] for k in seen if k[1]=="Live"}
     if len(seen)!=135 or live!={"delete","edit","overwrite","conflict","restore"}:
         raise ValueError((log,"distinct schedules",len(seen)))
-    observations(proofs,log,claims,135)
+    observations("compressionjob",proofs,log,claims,135)
 
 
 def linux(build, packages, logs, proofs=None):

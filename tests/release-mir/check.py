@@ -139,6 +139,7 @@ import initboot
 import initadmin
 import macros
 import predicates
+import xargs_path
 import textstreams
 import operands
 import fileops
@@ -834,6 +835,7 @@ if __name__ == "__main__":
             port_paths.validate(arch, out)
             output_path.validate(arch, out)
             restart_path.validate(arch, out)
+            xargs_path.validate(arch, files, out)
             archive_path.validate(arch, out)
             archive_io.validate(arch, files, out)
             workers = worker_path.validate(arch, files, out)

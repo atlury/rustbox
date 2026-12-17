@@ -228,3 +228,15 @@ def verify(arch,out,title,c,hits,extract,first,changes):
     errors = re.findall(r"\.lean:(\d+):\d+: error: Tactic .decide.",p.stdout)
     require((p.returncode,p.stderr,p.stdout.count("error:"),errors),(1,"",len(lines),lines))
     print(arch,len(names),title,"theorems and",len(lines),"changed paths rejected")
+
+
+def observations(title,proofs,log,claims,count):
+    """Recheck guest observations against the release-specific Lean definitions."""
+    require(len(claims),count)
+    arch = log.name.split("-")[0]
+    source = proofs/arch/(arch+"-"+title+".lean")
+    path = log.with_suffix(".lean")
+    path.write_text(source.read_text()+"\nopen Checked\n"+"\n".join(claims)+"\n")
+    with log.with_suffix(".proof").open("w") as output:
+        subprocess.run(["lean","-j2",path],check=True,stdout=output,timeout=180)
+    print(log.name,count,"observations checked by Lean")

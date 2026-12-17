@@ -60,6 +60,19 @@ def tlc(name):
     if "Model checking completed. No error has been found." not in text or not match:
         raise RuntimeError(f"incomplete model check in {log}")
     print(name, "TLC passed", match[1], "states", flush=True)
+    if name == "Xargs":
+        spec = (work / "Xargs.tla").read_text()
+        for label, old, new, status, error in (
+            ("Early", r"running = {} /\ done'", r"TRUE /\ done'", 12, "Invariant AllJoined is violated"),
+            ("Excess", "Cardinality(running) < 2", "Cardinality(running) <= 2", 12, "Invariant Bounded is violated"),
+            ("Stuck", r"j \in running", r"j \in running /\ status \notin Fatal", 11, "Deadlock reached"),
+        ):
+            mutant = spec.replace(old,new).replace("MODULE Xargs", "MODULE "+label)
+            (work / (label+".tla")).write_text(mutant)
+            trace = run(work, [*command,"-config","Xargs.cfg",label],
+                        out / ("Xargs."+label+".log"), expected=status)
+            if error not in trace:
+                raise RuntimeError("missing Xargs counterexample "+label)
     if name == "ModuleLifetime":
         spec = (work / (name+".tla")).read_text()
         for label, old, new, status, error in (
