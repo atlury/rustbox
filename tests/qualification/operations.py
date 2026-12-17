@@ -17,7 +17,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import output_path, port_paths, primitive_bytes, startup
 import boolean_messages
-import accounts, check, file_ops, identity, link_trace, removal_path, slot_reader, standard_path
+import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
 
 def implementation(arch):
@@ -30,7 +30,7 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (standard_path,identity,accounts,link_trace,removal_path):
+    for reader in (standard_path,identity,accounts,link_trace,link_parents,removal_path):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
     # PortPaths includes unrelated copy theorems. Lean rechecks this
@@ -123,15 +123,10 @@ def contracts(name,covered):
                        {'arch':'archResult','uname':'kernelResult','whoami':'accountResult'}[name])
         if name in ('link','unlink'):
             logic = 'linktrace.'+name+' untouched roundTrip '
-            logic += 'hardLink' if name=='link' else 'removalpath.unlink directoryOnly'
+            logic += ('hardLink linkparents.prepare slotMiss firstError originalErrno unmatched'
+                      if name=='link' else 'removalpath.unlink directoryOnly')
             for op in ('ordinary entry','symlink entry','literal operand','refused request'):
-                if name=='link' and op=='refused request':
-                    # A failed parent lookup is currently reported as EACCES.
-                    # Keep both the diagnostic and the error path open.
-                    _,_,(_,race,_,advance) = decision(op,logic,ordinary=True)
-                    yield op,scope,(('open',''),race,('open',''),advance)
-                else:
-                    yield decision(op,logic,ordinary=True)
+                yield decision(op,logic,ordinary=True)
         elif name=='arch':
             yield decision('machine','kernel decoded archResult',output=True,ordinary=True)
         elif name=='whoami':
@@ -154,7 +149,7 @@ def write_reports(names,surfaces,covered):
     for arch in arches:
         verified[arch] = set()
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
-                     'standardpath','identity','accounts','linktrace','removalpath'):
+                     'standardpath','identity','accounts','linktrace','linkparents','removalpath'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
             claims = re.findall(r"^'Checked\.(\w+)' ",log,re.M)

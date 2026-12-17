@@ -310,12 +310,50 @@ on each architecture. All 107 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `2f3e3d14` executable set, 63 contracts pass all four checks.
+On the `d9644a94` executable set, 64 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
-commands account for 17. The table below covers the other 40 and
-one partial result. The 302 names still requiring work include `link`.
-There are 31 families with incomplete inventories. Historical fixture
-results remain separate.
+commands account for 17. The entry and identity table covers the other
+41. There are 301 names in 31 families with incomplete inventories.
+Historical fixture results remain separate.
+
+### Help and version replays
+
+Run both campaigns in disposable guests with fresh output directories.
+Use the same staged installations, packages, guest roots and sweep results
+as above.
+
+```sh
+python3 tests/qualification/versions.py "$stage" "$packages" "$guests" "$versions"
+python3 tests/qualification/version_cases.py "$versions" "$out" "$stage"
+python3 tests/qualification/help_replay.py "$stage" "$packages" "$guests" "$help"
+python3 tests/qualification/help_cases.py "$help" "$out" "$stage"
+```
+
+The [version checks](versions.py) follow the 79 names that print the
+literal option `--version` in response to `--help`. This misses unlisted
+operations. Check the banner format and cross-installation byte agreement,
+including the separate formats for `getopt`, pkgconf and ACL and attribute
+tools. The author list is not independently verified. Require the normal
+status (one for `false`, zero otherwise), then the selected failure code
+(1, 2, 3 or 125) and exact diagnostic for each injected error. The four
+installations passed 316 cases with 1,264 paired schedules and 316
+one-byte limits. The checker rejected 14 damaged reports.
+
+The [help checks](help_replay.py) reconcile all 1,238 statuses, streams
+and output hashes with the sweep, including the original `m4` path.
+The four silent `test --help` calls evaluate a nonempty operand. For the
+remaining 1,234 calls, check an unaffected peer while the other writer
+faces a full sink, a broken pipe in either release order or a nonblocking
+full pipe. Check one-byte prefixes separately. This gives 4,936 paired
+schedules and 1,234 prefix checks. Require an unchanged working directory
+and match executable hashes before accepting either report. These checks
+cannot establish the accuracy of help text or general progress.
+
+At `d9644a94` the help checker rejected 12 damaged reports and exited
+nonzero for `rust-init` on all four installations. It returned zero after
+losing required help on stderr. The same five failures occurred for each
+of `--help`, `-h` and `help`. The other 16 stderr writers retained their
+original rejection statuses.
 
 ### Entry and identity commands
 
@@ -346,7 +384,7 @@ installation against the compiled request traces.
 
 | Applet | Passed | Partial | Ordinary results |
 | --- | ---: | ---: | --- |
-| `link` | 6 | 1 | Create one hard link to the entry, preserving symlinks. Refusal diagnostics remain open. |
+| `link` | 7 | 0 | Create one hard link to the entry, preserving symlinks. Report the original parent lookup error. |
 | `unlink` | 7 | 0 | Remove one entry. Preserve other links, referents and refused entries. |
 | `arch` | 4 | 0 | Write the machine field and newline. |
 | `uname` | 18 | 0 | Print the requested fields in system order. |
@@ -380,7 +418,8 @@ regular file used as a directory. Verify status, both streams and the
 whole tree. A symbolic link may hold either unresolved source verbatim.
 Hard linking a directory must fail, whether rejected by the access policy
 or by the filesystem. Create a missing parent during a blocked diagnostic
-and require no retry after draining or closing the pipe.
+and require no retry after draining or closing the pipe. All 15 cases
+passed on each installation at `d9644a94`.
 
 The [compiled checks](../release-mir/README.md#directory-resolution)
 verify the error choice after grant lookup. Independent probes of `cp`,

@@ -62,6 +62,7 @@ def paired(cmd, data, env, fault, emits, order):
     with deadline((cmd,order)) as stack:
         full = stack.enter_context(open('/dev/full','wb'))
         name = cmd[0].name
+        locking = name=='flock' and cmd[1:]!=['--help']
         calls = []
         for broken in ([True,False] if order=='close-first' else [False,True]):
             streams = [None]+[stack.enter_context(tempfile.TemporaryFile()) for _ in range(2)]
@@ -84,12 +85,12 @@ def paired(cmd, data, env, fault, emits, order):
             stack.callback(task.kill)
             if reader:
                 writer.close()
-                if broken and order=='nonblock' and name!='flock':
+                if broken and order=='nonblock' and not locking:
                     # A full nonblocking pipe has a live reader but no space.
                     # The failing caller must exit before its peer can resume.
                     task.wait()
                 else:
-                    stalled(task,name,fault,lock=bool(calls) and name=='flock')
+                    stalled(task,name,fault,lock=bool(calls) and locking)
             calls.append((task,streams,broken,reader))
 
         if emits and order!='pair':
@@ -103,7 +104,7 @@ def paired(cmd, data, env, fault, emits, order):
                     task.wait()
                     captured = drain(reader,pad)
                 else:
-                    if name=='flock' and task!=calls[0][0]:
+                    if locking and task!=calls[0][0]:
                         stalled(task,name,fault)
                     if broken:
                         reader.close()
@@ -136,7 +137,7 @@ def partial(cmd,data,env,fault,reference):
         target.seek(65535)
         prefix = target.read()
     valid = prefix==reference[:1]
-    if cmd[0].name in ('mcookie','uuidgen') and fault==1:
+    if len(cmd)==1 and cmd[0].name in ('mcookie','uuidgen') and fault==1:
         valid = len(prefix)==1 and prefix[0] in b'0123456789abcdef'
     return valid,p.returncode,p.stdout or b'',p.stderr or b'',prefix
 

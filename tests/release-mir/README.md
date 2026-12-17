@@ -612,9 +612,9 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,317 | 14,317 |
-| Block and flag combinations | 291,482 | 291,464 |
-| Explicit non-consuming uses including value returns | 234,197 | 234,009 |
-| Consuming uses including whole drops | 225,759 | 225,749 |
+| Block and flag combinations | 291,499 | 291,481 |
+| Explicit non-consuming uses including value returns | 234,221 | 234,033 |
+| Consuming uses including whole drops | 225,781 | 225,771 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
 | Blocks in the 1,763-body subset | 69,702 | 69,689 |
 | Independently rejected mutations in that subset | 1,763 | 1,763 |

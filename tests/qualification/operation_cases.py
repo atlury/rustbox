@@ -55,14 +55,13 @@ for name,ordinary in {
 passed = {(n,'invalid arguments' if op=='invalid' else op) for n,op in passed}
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
         or len(keys)!=len(cases) or len(keys)!=365 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=63 or counts(families,'partial')!=1
+        or counts(families,'passed')!=64 or counts(families,'partial')!=0
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
     for dimension in ('correctness','races','faults','deadlocks'):
         key = row['applet'],row['operation']
-        incomplete = key==('link','refused request') and dimension in ('correctness','faults')
-        if row[dimension]!=('pass' if key in passed and not incomplete else 'open'):
+        if row[dimension]!=('pass' if key in passed else 'open'):
             sys.exit('unexpected scope decision '+row['applet']+' '+dimension)
 reject('unaccounted family names',operations.families,names-{'objdump'})
 with TemporaryDirectory() as tmp:
@@ -83,6 +82,8 @@ with TemporaryDirectory() as tmp:
                 ('identity','kernel'),('identity','field'),('accounts','byId'),
                 ('linktrace','link'),('linktrace','unlink'),('removalpath','unlink'),
                 ('removalpath','directoryOnly')]
+    controls.extend(('linkparents',claim) for claim in
+                    ('prepare','slotMiss','firstError','originalErrno','unmatched'))
     controls.extend(('standardpath',claim) for claim in (
         'standardScan equalsByte startsWith nameField lookupUid getopt longSelection longFlag shortFlag '
         'scanProgress diagnose parse send emit linkInfo unlinkInfo archInfo whoamiInfo unameInfo '
