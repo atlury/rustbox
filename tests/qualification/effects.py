@@ -102,6 +102,15 @@ if sys.argv[2:]==['--stage-open']:
     sys.exit(int(failed!=0))
 
 
+if sys.argv[2:] in (['--move-entries'],['--move-batches']):
+    batches = sys.argv[2]=='--move-batches'
+    standard_cli.move_entries(stage,workspace,files,snapshot,record,env,batches=batches)
+    if len(seen)!=(5 if batches else 8):
+        raise ValueError(('incomplete move review',len(seen)))
+    print('MOVE_ENTRIES',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:] in (['--stage-pairs'],['--move-identity']):
     cross = sys.argv[2]=='--move-identity'
     standard_cli.stage_pairs(stage,workspace,files,snapshot,record,env,cross_parent=cross)
@@ -630,6 +639,9 @@ standard_cli.entries(stage, workspace, files, snapshot, record, env)
 standard_cli.parent_errors(stage, workspace, files, snapshot, record, env)
 standard_cli.copy_parent_errors(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_pairs(stage, workspace, files, snapshot, record, env)
+standard_cli.stage_pairs(stage, workspace, files, snapshot, record, env, cross_parent=True)
+standard_cli.move_entries(stage, workspace, files, snapshot, record, env)
+standard_cli.stage_peer(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_open(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_clone(stage, workspace, files, snapshot, record, env)
 standard_cli.stage_write(stage, workspace, files, snapshot, record, env)

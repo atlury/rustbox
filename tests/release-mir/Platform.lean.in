@@ -203,6 +203,9 @@ theorem addRule (fd : Int) (h : fd = -1) : fd < 0 := by omega
 
 theorem sealRules (rc : Int) (h : rc < 0) : rc ≠ 0 := by omega
 
+theorem parentMount (mask : UInt32) :
+    ((mask &&& 4096) == 0) = false ↔ (mask &&& 4096) ≠ 0 := by simp
+
 theorem forFiles (a b : Bool) : (a || b) = false ↔ ¬a ∧ ¬b := by cases a <;> cases b <;> decide
 
 theorem tree (root path : List Nat) : (root ++ path).take root.length = root := by simp

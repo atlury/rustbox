@@ -36,6 +36,7 @@ rustbox_sys sandbox::<impl at crates/rustbox-sys/src/sandbox.rs:74:1: 74:25>::si
 rustbox_sys restrict::promoted[0] _1 = []; _0 = &_1; return;
 rustbox_sys for_files::promoted[0] _1 = []; _0 = &_1; return;
 rustbox_sys for_files::promoted[1] _1 = []; _0 = &_1; return;
+rustbox_sys for_files::promoted[2] _1 = Job::Move; _0 = &_1; return;
 rustbox_sys sandbox::filter::promoted[0] _1 = []; _0 = &_1; return;
 rustbox_sys sandbox::filter::promoted[1] _3 = BitOr(const libc::O_PATH, const libc::O_NOFOLLOW); _2 = BitOr(move _3, const libc::O_CLOEXEC); _1 = [move _2]; _0 = &_1; return;
 rustbox_sys sandbox::filter::promoted[2] _1 = [const primitives::entries::EXCLUSIVE]; _0 = &_1; return;

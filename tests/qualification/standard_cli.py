@@ -508,6 +508,77 @@ def stage_open(stage,workspace,files,snapshot,record,env):
                    and before==snapshot(),(p.returncode,p.stdout,p.stderr,before==snapshot()))
 
 
+def move_entries(stage,workspace,files,snapshot,record,env,*,batches=False):
+    """Track moved directory entries by inode, including non-regular files."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    def call(*args):
+        return subprocess.run([stage/'mv',*args],env=env,input=b'',capture_output=True,timeout=8)
+
+    cases = (('tree','empty','exchange','mix','tree-mix') if batches else
+             ('fifo','sym','dirsym','dangling','backup','multi'))
+    for case in cases:
+        with workspace(),TemporaryDirectory(dir='/dev') as other:
+            files()
+            os.mkfifo('fifo')
+            os.symlink('empty','dirsym')
+            os.symlink('absent','dangling')
+            Path('tree').mkdir()
+            Path('tree/file').write_bytes(b'leaf')
+            before = snapshot()
+            expected = dict(before)
+            out = b''
+            ext = True
+            if case=='backup':
+                p = call('-vb','src','dir/file')
+                expected['dir/file~'] = expected['dir/file']
+                expected['dir/file'] = expected.pop('src')
+                out = b"renamed 'src' -> 'dir/file' (backup: 'dir/file~')\n"
+            elif case=='exchange':
+                p = call('--exchange','src','dir/file')
+                expected['src'],expected['dir/file'] = before['dir/file'],before['src']
+            elif case=='mix':
+                remote = stage_source('mv',other)
+                p = call('src',remote,'dir')
+                expected['dir/src'] = expected.pop('src')
+                ext = not remote.exists() and Path('dir/input').is_file() and Path('dir/input').read_bytes()==b'new'
+            else:
+                sources = {'multi':['src','dst'],'tree-mix':['src','tree']}.get(case,[case])
+                p = call('-v',*sources,'dir')
+                for src in sources:
+                    expected['dir/'+src] = expected.pop(src)
+                    if src=='tree':
+                        expected['dir/tree/file'] = expected.pop('tree/file')
+                    out += f"renamed '{src}' -> 'dir/{src}'\n".encode()
+            after = snapshot()
+            if case=='mix':
+                after.pop('dir/input',None)
+            intact = ext and stage_intact(b'dir/',expected,after)
+            record('mv','entry-'+case,p.returncode==0 and p.stdout==out and not p.stderr and intact,
+                   (p.returncode,p.stdout,p.stderr,intact))
+
+    if batches:
+        return
+    for flag in ('-v','--no-copy'):
+        with workspace(),TemporaryDirectory(dir='/dev') as other:
+            files()
+            src = stage_source('mv',other)
+            original = source_state(src)
+            before = snapshot()
+            p = call(flag,src,'dir/new')
+            after = snapshot()
+            if flag=='-v':
+                out = f"copied '{src}' -> 'dir/new'\n".encode()
+                intact = (not src.exists() and after.pop('dir/new',(None,))[-1]==b'new'
+                          and stage_intact(b'dir/new',before,after))
+                ok = p.returncode==0 and p.stdout==out and not p.stderr
+            else:
+                err = f"mv: cannot move '{src}' to 'dir/new': Invalid cross-device link\n".encode()
+                intact = src.exists() and source_state(src)==original and after==before
+                ok = p.returncode==1 and not p.stdout and p.stderr==err
+            record('mv','entry-foreign'+flag,ok and intact,(p.returncode,p.stdout,p.stderr,intact))
+
+
 def stage_pairs(stage,workspace,files,snapshot,record,env,*,cross_parent=False):
     """Literal outputs, target directories, descriptor pressure and renaming."""
     import boundary
@@ -576,7 +647,7 @@ def stage_pairs(stage,workspace,files,snapshot,record,env,*,cross_parent=False):
                           else dst in after and after[dst][0]==before[src][0])
                 ok = (not p.returncode and not p.stdout and not p.stderr and set(after)==expected
                       and unchanged and source and after[dst][-1]==b'new' and after['dir'][0]==before['dir'][0])
-                record(name,'stage-'+case,ok,(p.returncode,p.stdout,p.stderr,sorted(after),unchanged,source))
+                record(name,('identity-' if cross_parent else 'stage-')+case,ok,(p.returncode,p.stdout,p.stderr,sorted(after),unchanged,source))
 
         if cross_parent:
             layouts = [('same','src','new'),('down','src','dir/new'),

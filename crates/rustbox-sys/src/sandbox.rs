@@ -230,8 +230,10 @@ pub(super) fn for_files(
     proc_fd: i32,
 ) -> Result<(), String> {
     let rules = ruleset()?;
+    let mut tree = false;
     for f in reads {
         let dir = super::stat(f.0)?.st_mode & libc::S_IFMT == libc::S_IFDIR;
+        tree |= dir;
         add_rule(&rules, f.0, READ_FILE | if dir { READ_DIR } else { 0 }, "confine file operand")?;
     }
     let src_access = match job {
@@ -242,6 +244,24 @@ pub(super) fn for_files(
     for f in src {
         add_rule(&rules, f.0, src_access, "confine file operand")?;
     }
+    // A reparented file must not acquire extra access at the destination.
+    // Keep writable output files for batches that may need a copy.
+    // The IDs refer to the already pinned parents, not the operand strings.
+    let mut rename_only = job == Job::Move && !tree;
+    if rename_only {
+        let mut mount = None;
+        for dir in src.iter().chain(dst) {
+            let id = parent_mount_id(dir)?;
+            if let Some(first) = mount {
+                if first != id {
+                    rename_only = false;
+                    break;
+                }
+            } else {
+                mount = Some(id);
+            }
+        }
+    }
     for f in dst {
         let access = match job {
             Job::Inspect | Job::Insert | Job::Unload => return Err("read-only job has outputs".into()),
@@ -250,6 +270,12 @@ pub(super) fn for_files(
                 READ_DIR | READ_FILE | WRITE | MAKE_REG | TRUNCATE | REMOVE | (1 << 7) | REFER
             }
             Job::Extract => READ_DIR | READ_FILE | WRITE | MAKE_REG | REMOVE | (1 << 7) | (1 << 12) | REFER,
+            Job::Move if rename_only => {
+                // Entry creation rights for char, regular, socket, FIFO, block
+                // and symlink. Retain directory reads for numbered backups.
+                const MAKE_NON_DIR: u64 = (1 << 6) | MAKE_REG | (0xf << 9);
+                READ_DIR | REFER | REMOVE | MAKE_NON_DIR
+            }
             Job::Copy | Job::Move => ((TRUNCATE << 1) - 1) & !1,
         };
         add_rule(&rules, f.0, access, "confine file operand")?;
@@ -1497,4 +1523,28 @@ pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
         return Err(failure("capset"));
     }
     Ok(())
+}
+
+// Compare the pinned parent mounts, including bind mounts of the same device.
+fn parent_mount_id(dir: &Fd) -> Result<u64, String> {
+    let mut st = core::mem::MaybeUninit::<libc::statx>::zeroed();
+    // AT_EMPTY_PATH requests the already open directory. The kernel fills
+    // the statx buffer on success and identifies valid fields in stx_mask.
+    if unsafe {
+        libc::syscall(
+            libc::SYS_statx,
+            dir.0,
+            c"".as_ptr(),
+            libc::AT_EMPTY_PATH,
+            libc::STATX_MNT_ID,
+            st.as_mut_ptr(),
+        )
+    } != 0 {
+        return Err(failure("statx move parent"));
+    }
+    let st = unsafe { st.assume_init() };
+    if st.stx_mask & libc::STATX_MNT_ID == 0 {
+        return Err("missing move parent mount ID".into());
+    }
+    Ok(st.stx_mnt_id)
 }

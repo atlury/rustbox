@@ -290,7 +290,8 @@ impl<'a> Files<'a> {
 
         if self.job != Job::Link {
             for p in src {
-                if let Ok(pin) = self.paths().pin(p, true) {
+                // Move the link itself, even when its target is a directory.
+                if let Ok(pin) = self.paths().pin(p, !matches!(self.job, Job::Move)) {
                     let st = pin.metadata().map_err(|_| "cannot inspect file operand")?;
                     if matches!(st.st_mode & libc::S_IFMT, libc::S_IFDIR | libc::S_IFREG) || null_device(&st) {
                         self.source_pins.push((p.to_vec(), clean(p), pin))

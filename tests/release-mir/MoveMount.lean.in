@@ -1,0 +1,73 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+inductive Action where
+  | narrow | copy | error | remember | again
+  deriving DecidableEq
+
+def query : Bool := @query@
+def mask : Nat := @mask@
+def lookup (failed present : Bool) : Bool := @lookup@
+def follow (job : Nat) : Bool := if @follow@ then job != @tag@ else true
+def bothParents : Bool := @parents@
+def comparesIDs : Bool := @compare@
+def tracksTree : Bool := @tree@
+def gate (moveJob tree : Bool) : Bool := @gate@
+def step (more failed saved different : Bool) : Action := @step@
+def source : Nat := @src@
+def rights (narrow : Bool) : Nat := @dst@
+
+-- A missing mount ID represents a failed lookup. Each back edge consumes
+-- one parent. The first differing ID ends the scan before the next lookup.
+def scan (first : Option Nat) : List (Option Nat) → Action
+  | [] => step false false first.isSome false
+  | id :: rest =>
+    match step true id.isNone first.isSome (first != id) with
+    | .remember => scan id rest
+    | .again => scan first rest
+    | done => done
+
+theorem parentMount : query ∧ mask = 4096 ∧
+    ∀ failed present : Bool, lookup failed present = (!failed && present) := by decide
+
+theorem prepare (job : Nat) : follow job = false ↔ job = 3 := by simp [follow]
+
+theorem forFiles : bothParents ∧ comparesIDs ∧ tracksTree ∧ source = 8240 ∧
+    (∀ moveJob tree : Bool, gate moveJob tree = (moveJob && !tree)) ∧
+    rights false = 32766 ∧ rights true = 16248 ∧
+    (rights true &&& rights false) = rights true ∧ (rights true &&& 16390) = 0 := by decide
+
+theorem nextParent : ∀ more failed saved different : Bool,
+    step more failed saved different =
+      if !more then .narrow else if failed then .error else if !saved then .remember
+      else if different then .copy else .again := by decide
+
+theorem prefixScan (id count : Nat) (rest : List (Option Nat)) :
+    scan (some id) (List.replicate count (some id) ++ rest) = scan (some id) rest := by
+  induction count with
+  | zero => rfl
+  | succ n ih => simp [List.replicate_succ, scan, step, ih]
+
+theorem sameMount (id n : Nat) :
+    scan none (List.replicate (n+1) (some id)) = .narrow := by
+  rw [List.replicate_succ, scan]
+  change scan (some id) (List.replicate n (some id)) = .narrow
+  simpa [scan, step] using prefixScan id n []
+
+theorem failedParent (id n : Nat) (rest : List (Option Nat)) :
+    scan none (none :: rest) = .error ∧
+    scan none (some id :: (List.replicate n (some id) ++ none :: rest)) = .error := by
+  constructor
+  · rfl
+  · rw [scan]
+    change scan (some id) _ = .error
+    rw [prefixScan]
+    rfl
+
+theorem otherMount (id other n : Nat) (rest : List (Option Nat)) (h : id ≠ other) :
+    scan none (some id :: (List.replicate n (some id) ++ some other :: rest)) = .copy := by
+  rw [scan]
+  change scan (some id) _ = .copy
+  rw [prefixScan]
+  simp [scan, step, h]

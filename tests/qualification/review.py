@@ -36,7 +36,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3700),('compact',3688)]:
+    for mode,count in [('full',3728),('compact',3716)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -180,7 +180,13 @@ for name,group in sorted(rows.items()):
             required.update(('stage-rebind-accept','stage-rebind-decline'))
         else:
             required.add('stage-leading')
-        required.add('stage-open')
+        required.update(('stage-open','stage-peer-close','stage-peer-drain'))
+        if name=='mv':
+            required.update('identity-'+label for label in ('dots','absolute','symlink','directory'))
+            required.update('identity-'+layout+flag for layout in ('same','down','up','across')
+                            for flag in ('-v','--no-copy'))
+            required.update('entry-'+label for label in ('fifo','sym','dirsym','dangling',
+                            'backup','multi','foreign-v','foreign--no-copy'))
         for label in ('new','existing','linked','raw'):
             required.add('stage-write-'+label)
             if name=='cp':
@@ -247,10 +253,12 @@ for name,group in sorted(rows.items()):
         fault += ' + exact output failures and unchanged workspace'
         progress += ' + four dispatch routes with stdin held open'
     if name in ('cp','mv','install','ginstall'):
-        race += ' + pinned destination parent and private staging model'
+        race += ' + pinned destination parent and replacement during blocked diagnostic'
         fault += ' + destination lookup, descriptor limit and short write'
         if name=='cp':
             fault += ' + forced clone failure'
+        if name=='mv':
+            fault += ' + cross-device refusal with --no-copy'
         progress += ' + fair StageFailure model'
     if name=='rm':
         required = {'slash'+option+'-'+kind for option in ('-i','-di','-ri')
