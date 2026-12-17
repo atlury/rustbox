@@ -1,0 +1,34 @@
+family	installed names
+Boolean status	true false
+Path components	basename dirname
+File and directory operations	cp dir find ginstall install link ln locate ls mkdir mkfifo mknod mktemp mv pathchk pwd readlink realpath rm rmdir stat touch unlink updatedb vdir
+File contents	file hexdump od shred split csplit truncate xxd
+File permissions and attributes	attr chacl chgrp chmod chown getfacl getfattr setfacl setfattr
+Accounts and sessions	groups id logname passwd pinky useradd users who whoami su sudo
+Terminal and environment	agetty clear dircolors env getty printenv reset script stty tty which
+Text processing	cat column comm cut echo expand fmt fold head join nl numfmt paste pr printf ptx rev shuf sort tac tail tee tr tsort unexpand uniq wc
+Search and scripting	awk gawk grep egrep fgrep sed jq
+Expressions and arithmetic	[ test expr bc dc factor seq getopt yes
+Editing and display	ed less man more nroff vi
+Comparisons and patches	cmp diff diff3 patch sdiff
+Process inspection	fuser lsns lsof pgrep pidof pmap ps pstree top
+Process execution and coordination	chroot chrt flock ionice kill nice nohup nsenter pkill prlimit renice run-parts setpriv setsid sleep taskset time timeout unshare watch xargs
+Hardware	dmidecode iostat lscpu lsmem lspci lsusb mdev nproc rfkill wdctl
+System information and configuration	arch dmesg free getconf hostid hostname sysctl uname uptime utmpdump vmstat
+Time and scheduling	cal crontab date hwclock ncal ntpdig
+Logging	klogd logger syslogd
+Kernel modules	depmod insmod kmod lsmod modinfo modprobe rmmod
+Archives	cpio tar unzip zip zipinfo
+Compression	bunzip2 bzcat bzip2 gunzip gzip lz4 lz4c lz4cat unlz4 unxz unzstd xz xzcat zcat zstd zstdcat
+Networking	bridge ethtool ip nc nft ping ss tc udhcpc
+Name resolution	dig host nslookup
+Remote sessions and transfer	curl rsync ssh wget
+Boot and service management	efibootmgr efivar lsinitramfs mkinitramfs pivot_root rust-init switch_root unmkinitramfs
+Capabilities and keys	capsh getcap gpgv keyctl setcap ssh-keygen
+Identifiers	mcookie uuidgen uuidparse
+Encoding and checksums	b2sum base32 base64 basenc cksum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum sum
+Storage devices	blkdiscard blkid blockdev dd fallocate fdisk findfs losetup lsblk mkswap partx sfdisk swapoff swapon wipefs zramctl
+File systems	df du dumpe2fs e2label findmnt fsfreeze fstrim mount mountpoint sync umount
+Build utilities	bison flex m4 pkg-config pkgconf
+Object files and linking	addr2line ar ldconfig ldd nm objcopy objdump ranlib readelf size strings strip
+Multicall dispatch	rustbox-accounts rustbox-archive rustbox-compress rustbox-elf rustbox-encode rustbox-env rustbox-fs rustbox-hash rustbox-kmod rustbox-primitives rustbox-text

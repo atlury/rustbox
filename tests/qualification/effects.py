@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import boundary, booleans
+import boundary, booleans, json, lexical
 import hashlib, os, re, shlex, stat, subprocess, sys, tarfile, time, zipfile
 
 stage = Path(sys.argv[1]).resolve(strict=True)
@@ -560,6 +560,14 @@ with workspace() as tmp:
     p=run(['rustbox-accounts','passwd','-S','rb-missing'])
     record('rustbox-accounts','missing-account',p.returncode==1 and b'passwd' in p.stderr and not p.stdout,
            (p.returncode,p.stderr))
+# Inventory only. Several names have shared usage, no help, or parse this
+# token as an ordinary argument. Never credit these calls as positive tests.
+for path in sorted(stage.iterdir()):
+    with workspace():
+        p = subprocess.run([path,'--help'],input=b'',capture_output=True,env=env,timeout=6)
+        print('ADVERTISE',json.dumps([path.name,p.returncode,p.stdout.decode(),p.stderr.decode()]))
+
+lexical.exercise(stage, workspace, files, snapshot, run, record, env)
 booleans.exercise(stage, workspace, files, snapshot, record, env)
 boundary.exercise(stage, workspace, files, snapshot, run, record, env)
 print('EFFECTS',len(seen),'failed',failed)

@@ -30,6 +30,9 @@ with TemporaryDirectory() as tmp:
     table = (sweep/'effects.csv').read_bytes()
     (root/'effects.csv').write_bytes(table)
     for key,reason in (
+            ('DIAGNOSTIC false --help 45','incomplete Boolean diagnostic limits'),
+            ('EFFECT basename lexical-repeated-limit pass','missing guest case'),
+            ('EFFECT dirname batch1 pass','missing guest case'),
             ('LIMITS true --version 299','incomplete Boolean output limits'),
             ('EFFECT rm slash-ri-symlink pass','missing guest case'),
             ('EFFECT rm late-di pass','missing guest case'),
@@ -44,6 +47,18 @@ with TemporaryDirectory() as tmp:
         i = next(i for i,line in enumerate(lines) if line.strip()==key)
         (root/log).write_text(''.join(lines[:i]+lines[i+1:]))
         check(root,reason)
+    for old,new,reason in (
+            ('ADVERTISE ["jq", 3,','ADVERTISE ["jq", 0,','inconsistent advertisement'),
+            ('ADVERTISE ["true", 0,','ADVERTISE ["true", 1,','incorrect installed help'),
+            ('ADVERTISE ["test",','LOST ["test",','incomplete advertisement inventory')):
+        if old not in source:
+            sys.exit('missing advertisement control '+old)
+        (root/log).write_text(source.replace(old,new,1))
+        check(root,reason)
+    # Even a consistent false status across all release orders must fail.
+    (root/log).write_text(source.replace('info--help-stdout 0 1 true --help',
+                                         'info--help-stdout 1 1 true --help'))
+    check(root,'incorrect Boolean replay')
     (root/log).write_text(source)
     rows = list(csv.DictReader(StringIO(table.decode())))
     for name,field,change,reason in (
@@ -60,4 +75,4 @@ with TemporaryDirectory() as tmp:
             writer.writerows(rows)
         check(root,reason)
         target[field] = old
-print('310 rows verified and 11 incomplete or misattributed reports rejected')
+print('310 rows verified and 18 incomplete or misattributed reports rejected')

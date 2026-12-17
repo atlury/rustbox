@@ -80,3 +80,16 @@ def exercise(stage, workspace, files, snapshot, record, env):
                             raise ValueError((p.args,n,p.returncode,p.stderr))
                     record(name,'limits'+flag,snapshot()==before,(name,flag))
                     print('LIMITS',name,flag,len(data)+1)
+
+                    # Full stdout triggers ENOSPC. Interrupt the resulting
+                    # diagnostic at every byte, including the final newline.
+                    message = f'{name}: write error: No space left on device\n'.encode()
+                    for n in range(len(message)+1):
+                        sink.seek(0)
+                        sink.truncate()
+                        p = run([name,flag],full,sink,limit=n)
+                        sink.seek(0)
+                        if (p.returncode,sink.read())!=(1,message[:n]):
+                            raise ValueError((p.args,'diagnostic',n,p.returncode))
+                    record(name,'diagnostic'+flag,snapshot()==before,(name,flag))
+                    print('DIAGNOSTIC',name,flag,len(message)+1)

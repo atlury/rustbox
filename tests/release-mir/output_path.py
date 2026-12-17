@@ -21,6 +21,13 @@ _0 = copy (*_1); return;""")
 _0 = Result::<(), i32>::map_err::<alloc::string::String, C>(move _3, const ZeroSized: C) =>
 return;""", write.replace(closure, "C")), {})
 
+    require(abi.capture(r"""_5 = &_2; _7 = core::fmt::rt::Argument::<'_>::new_display::<i32>(move _5) =>
+_6 = [move _7]; _8 = &_6; _4 = Arguments::<'_>::new::<22, 1>(const b"\x13write: Linux errno \xc0\x00", move _8) =>
+_3 = alloc::fmt::format(move _4) =>
+_0 = must_use::<alloc::string::String>(move _3) =>
+return;""",
+                        function(system, "write_fd::{closure#0}")), {})
+
     # Startup checks the complete CRT graph. Bind the callback return
     # here and require the exact route from run through version and drop.
     start = function(init, "start").splitlines()
@@ -130,7 +137,7 @@ def validate(arch, out):
     for key, value in fields.items():
         source = source.replace("@"+key+"@", value)
     names = re.findall(r"^theorem (\w+)", source, re.M)
-    require(len(names), 13)
+    require(len(names), 15)
     path = out/(arch+"-output.lean")
     path.write_text("import Std"+proof("ports")+"\nnamespace Buf\n"+proof("linux")+"\nend Buf\n"
                     +"\nnamespace CLI\n"+proof("startup")+"\nend CLI\n"

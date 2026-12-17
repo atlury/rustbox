@@ -1,0 +1,75 @@
+"""Check operation accounting and rejection of missing scope evidence."""
+import csv
+import json
+from pathlib import Path
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+
+import operations
+
+if len(sys.argv)!=2:
+    sys.exit('operation_cases.py DECISIONS')
+source = Path(sys.argv[1]).resolve(strict=True)
+
+
+def rows(name):
+    with (source/name).open() as f:
+        return list(csv.DictReader(f))
+
+
+def reject(reason,call,*args):
+    try:
+        call(*args)
+    except SystemExit as exc:
+        if str(exc).startswith(reason):
+            return
+        raise
+    sys.exit('failed to reject '+reason)
+
+
+def counts(data,key):
+    return sum(int(r[key]) for r in data)
+
+
+surfaces = json.loads((source/'advertisements.json').read_text())
+names = set(surfaces)
+families = rows('families.csv')
+cases = rows('operations.csv')
+keys = {(r['applet'],r['operation']) for r in cases}
+covered = {(name,op) for name in ('true','false') for op in ('silent','--help','--version')}
+if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
+        or len(keys)!=len(cases) or len(keys)!=329 or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=6 or counts(families,'partial')!=17
+        or sum(r['total']=='unknown' for r in families)!=32):
+    sys.exit('incorrect operation accounting')
+for row in cases:
+    for dimension in ('correctness','races','faults','deadlocks'):
+        if (row[dimension]=='pass')!=((row['applet'],row['operation']) in covered):
+            sys.exit('unexpected scope decision '+row['applet']+' '+dimension)
+reject('unaccounted family names',operations.families,names-{'objdump'})
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    operations.dest = root
+    for arch in operations.arches:
+        (root/arch).mkdir()
+        for log in (source/arch).glob('*.log'):
+            shutil.copy(log,root/arch)
+    for key in covered:
+        reject('missing compiled Boolean operation',operations.write_reports,names,surfaces,covered-{key})
+    for arch in operations.arches:
+        for part,claim in [('ports','boolStatus'),('diagnosticstatus','boolRun'),
+                           ('output','booleanIsolation'),('output','booleanStreams'),
+                           ('file-results','write_all_sys_bound'),('components','ordered')]:
+            path = root/arch/(arch+'-'+part+'.log')
+            data = path.read_text()
+            path.write_text(data.replace("'Checked."+claim+"'", "'Checked.other'"))
+            reject('missing implementation claims',operations.write_reports,names,surfaces,covered)
+            path.write_text(data)
+    if list(root.glob('*.csv')):
+        sys.exit('published decisions from incomplete evidence')
+    operations.write_reports(names,surfaces,covered)
+    for name in ('families.csv','operations.csv','advertisements.json'):
+        if (source/name).read_bytes()!=(root/name).read_bytes():
+            sys.exit('inconsistent report '+name)
+print('33 families verified and 19 incomplete operation reviews rejected')

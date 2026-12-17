@@ -275,6 +275,37 @@ theorem booleanDelivery (truth : Bool) (b : Bytes) (format : Failure → Bytes)
     · simp only [failed,ok,completed]
     · simp only [failed,bad,completed]
 
+-- Include exactly the bytes consumed on the diagnostic descriptor. No
+-- diagnostic is attempted when stdout succeeds, even if stderr is blocked.
+def diagnosticBytes (b : Bytes) (format : Failure → Bytes) (out err : List Reply) : Bytes :=
+  match (writeLoop 4 (.os 5) out b).2 with
+  | .failed e => accepted (writeLoop 4 (.os 5) err (format e)).1 err
+  | _ => []
+
+theorem booleanStreams (truth : Bool) (b : Bytes) (format : Failure → Bytes)
+    (out err : List Reply) (n : Int) (args : Args)
+    (policy : Args → String) (msg : Bytes) (present : 0 < n)
+    (valid : ∀ x ∈ args, 0 ∉ x) (service : serves b out)
+    (diagnose : ∀ e, (writeSpec (.os 5) b out 0).2 = .failed e → serves (format e) err) :
+    let sent := accepted (writeLoop 4 (.os 5) out b).1 out
+    let diag := diagnosticBytes b format out err
+    let result := booleanOutput truth b format out err (finishPort n args policy msg 0)
+    (sent = b ∧ diag = [] ∧ result = .exit (if truth then 0 else 1)) ∨
+      ∃ e rest, (writeSpec (.os 5) b out 0).2 = .failed e ∧
+        sent ++ rest = b ∧ rest ≠ [] ∧ result = .exit 1 ∧
+        ((diag = format e ∧ (writeSpec (.os 5) (format e) err 0).2 = .done) ∨
+          ∃ why tail, (writeSpec (.os 5) (format e) err 0).2 = .failed why ∧
+            diag ++ tail = format e ∧ tail ≠ []) := by
+  simp only [diagnosticBytes, booleanResult truth b format out err n args policy msg present valid,
+             write_all_sys]
+  rcases servicedWrite b out service with ⟨ok,bytes⟩ | ⟨e,rest,failed,bytes,ne⟩
+  · exact .inl ⟨bytes, by simp [ok], by simp [ok]⟩
+  · refine .inr ⟨e,rest,failed,bytes,ne,?_⟩
+    rcases servicedWrite (format e) err (diagnose e failed) with ⟨ok,d⟩ | ⟨why,tail,bad,d,nt⟩
+    · exact ⟨by simp [failed,ok,completed], .inl ⟨by simpa [failed,write_all_sys] using d,ok⟩⟩
+    · exact ⟨by simp [failed,bad,completed],
+             .inr ⟨why,tail,bad,by simpa [failed,write_all_sys] using d,nt⟩⟩
+
 -- A scheduler orders returning writes. Each isolated process has a separate
 -- stdout and stderr. Inserting any replies to its peer preserves its own
 -- per-descriptor replies, including where a diagnostic fails.
@@ -302,7 +333,7 @@ theorem booleanIsolation (who truth : Bool) (b : Bytes) (format : Failure → By
       let out := replies who false events
       let err := replies who true events
       (accepted (writeLoop 4 (.os 5) out b).1 out,
-       booleanOutput truth b format out err finish)
+       diagnosticBytes b format out err, booleanOutput truth b format out err finish)
     observe allEvents = observe localEvents := by
   have same (diag : Bool) : replies who diag allEvents = replies who diag localEvents := by
     induction h with
@@ -312,6 +343,29 @@ theorem booleanIsolation (who truth : Bool) (b : Bytes) (format : Failure → By
       rw [ih]
     | peer he _ ih => simp_all [replies]
   simp only [same]
+
+-- A command returning the result of write_fd reports errors through
+-- the CRT. Compare both terminal and unfinished outcomes with the
+-- existing prefix and isolation theorems, including stderr failure.
+def returningWrite (n : Int) (args : Args) (policy : Args → String)
+    (b : Bytes) (format : Failure → Bytes) (out err : List Reply) : Status :=
+  let finish := fun result => (diagnostic (CRT.Checked.launch CRT.Checked.actual n false args
+    policy (fun _ _ => .ok ()) (fun _ => result)) err).2
+  match (writeLoop 4 (.os 5) out b).2 with
+  | .done => finish (.ok ())
+  | .failed e => finish (.error (format e))
+  | .pending _ => .waiting
+  | .outOfRange => .invalid
+
+theorem returnedWrite (n : Int) (args : Args) (policy : Args → String)
+    (b : Bytes) (format : Failure → Bytes) (out err : List Reply)
+    (present : 0 < n) (valid : ∀ x ∈ args, 0 ∉ x) :
+    returningWrite n args policy b format out err =
+      booleanOutput true b (fun e => format e ++ [10]) out err (finishPort n args policy [] 0) := by
+  have h : ¬n ≤ 0 := by omega
+  rw [booleanResult true b _ out err n args policy [] present valid]
+  simp only [returningWrite, write_all_sys, crtOutput n false args valid]
+  cases (writeSpec (.os 5) b out 0).2 <;> simp [h,Except.bind]
 
 -- PID 1 enters the supervisor without issuing a CLI request. Otherwise,
 -- test the actual argv before permitting the version write.

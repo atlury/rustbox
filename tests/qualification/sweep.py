@@ -29,7 +29,7 @@ def prepare(root,arch,binaries,pkgs):
         shutil.copytree(stage/arch/mode/'usr/bin',root/mode/'usr/bin',symlinks=True)
     shutil.copy('tests/rootfs/dns.py',root)
     shutil.copy(dns,root/'reference.json')
-    for script in ('effects.py','boundary.py','booleans.py'):
+    for script in ('effects.py','boundary.py','booleans.py','lexical.py'):
         shutil.copy(Path(__file__).with_name(script),root)
     (root/'init').write_text("""#!/bin/sh
 set -eu
@@ -81,7 +81,7 @@ def direct(arch):
         section = lines[lines.index(begin)+1:lines.index(end)]
         cases = [s.split()[1:] for s in section if s.startswith('EFFECT ')]
         checks = {(n,k) for n,k,status in cases if status=='pass'}
-        count, writes = (3419,156) if mode=='full' else (3407,155)
+        count, writes = (3532,156) if mode=='full' else (3520,155)
         if {n for n,k in checks if k=='boundary'}!={p.name for p in (stage/arch/mode/'usr/bin').iterdir()}:
             raise ValueError((log,mode,'missing command boundary'))
         stalled = {n for n,k in checks if k.startswith('pair-') and k.endswith(('-stdout','-stderr'))}

@@ -15,7 +15,7 @@ Use the [per-applet review](tests/qualification/README.md#per-applet-review) for
 3. The applicable fault, concurrency, differential and implementation checks pass. Record proof assumptions, model bounds and the exact campaigns run. Any unproved guarantee stays open. In particular, test preservation after failed writes and progress after worker or service failure.
 4. Both architectures pass the installed checks and required boot and [toolchain workloads](tests/toolchain/README.md#production-qualification) from clean builds. Tie results to executable hashes and identify external providers. Repeat affected checks after any change.
 
-**Current decision — blocked.** The name sweep passed. The complete operation inventory and end-to-end proofs remain open. The historical suite has 28 differences per installation, tracked separately from confirmed defects. Close individual defects as evidence arrives, without waiting for unrelated release work.
+**Current decision — blocked.** The [operation review](tests/qualification/README.md#operation-decisions) groups all 310 names into 33 families. Six scoped contracts pass for `true` and `false`. The other 32 families still have incomplete inventories, including 17 partial cases for `basename` and `dirname`. The historical suite has 28 differences per installation, tracked separately from confirmed defects. Close individual defects as evidence arrives, without waiting for unrelated release work.
 
 ## Delivery order
 

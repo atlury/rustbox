@@ -1,0 +1,55 @@
+rustbox_primitive_core short fn short_program_name(_1: &[u8]) -> &[u8] {
+_4 = core::slice::<impl [u8]>::rsplit::<{closure@engines/primitive-core/src/diag.rs:11:17: 11:21}>(copy _1, const ZeroSized: {closure@engines/primitive-core/src/diag.rs:11:17: 11:21}) -> [return: bb1, unwind unreachable];
+_3 = &mut _4; _2 = <core::slice::RSplit<'_, u8, {closure@engines/primitive-core/src/diag.rs:11:17: 11:21}> as Iterator>::next(move _3) -> [return: bb2, unwind unreachable];
+_0 = Option::<&[u8]>::unwrap_or(move _2, move _1) -> [return: bb3, unwind unreachable];
+return;
+
+rustbox_primitive_core separator fn short_program_name::{closure#0}(_1: &mut {closure@engines/primitive-core/src/diag.rs:11:17: 11:21}, _2: &u8) -> bool {
+_3 = copy (*_2); _0 = Eq(copy _3, const 47_u8); return;
+
+rustbox_primitive_core diagnostic fn format_error(_1: &[u8], _2: Option<i32>, _3: &[u8]) -> Vec<u8> {
+_4 = short_program_name(move _1) -> [return: bb1, unwind unreachable];
+_8 = PtrMetadata(copy _4); _9 = PtrMetadata(copy _3); _7 = Add(move _8, move _9); _6 = Add(move _7, const 32_usize); _5 = Vec::<u8>::with_capacity(move _6) -> [return: bb2, unwind unreachable];
+_11 = &mut _5; _10 = Vec::<u8>::extend_from_slice(move _11, move _4) -> [return: bb3, unwind unreachable];
+_13 = &mut _5; _14 = const b": " as &[u8] (PointerCoercion(Unsize, Implicit)); _12 = Vec::<u8>::extend_from_slice(move _13, copy _14) -> [return: bb4, unwind unreachable];
+_16 = &mut _5; _15 = Vec::<u8>::extend_from_slice(move _16, move _3) -> [return: bb5, unwind unreachable];
+_17 = discriminant(_2); switchInt(move _17) -> [1: bb6, 0: bb11, otherwise: bb13];
+_18 = copy ((_2 as Some).0: i32); switchInt(copy _18) -> [0: bb10, otherwise: bb7];
+_20 = &mut _5; _19 = Vec::<u8>::extend_from_slice(move _20, move _14) -> [return: bb8, unwind unreachable];
+_22 = &mut _5; _21 = append_strerror(move _22, move _18) -> [return: bb9, unwind unreachable];
+goto -> bb10;
+goto -> bb11;
+_24 = &mut _5; _23 = Vec::<u8>::push(move _24, const 10_u8) -> [return: bb12, unwind unreachable];
+_0 = move _5; return;
+unreachable;
+
+rustbox_primitive_core versionText fn format_version(_1: &str, _2: &[&str]) -> Vec<u8> {
+_3 = Vec::<u8>::new() -> [return: bb1, unwind unreachable];
+_5 = &mut _3; _6 = core::str::<impl str>::as_bytes(move _1) -> [return: bb2, unwind unreachable];
+_4 = Vec::<u8>::extend_from_slice(move _5, move _6) -> [return: bb3, unwind unreachable];
+_8 = &mut _3; _9 = const b" (Rustbox) 0.1.0\nCopyright (C) 2026 Free Software Foundation, Inc.\nLicense GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.\nThis is free software: you are free to change and redistribute it.\nThere is NO WARRANTY, to the extent permitted by law.\n\nWritten by " as &[u8] (PointerCoercion(Unsize, Implicit)); _7 = Vec::<u8>::extend_from_slice(move _8, move _9) -> [return: bb4, unwind unreachable];
+_12 = core::slice::<impl [&str]>::iter(move _2) -> [return: bb5, unwind unreachable];
+_11 = <core::slice::Iter<'_, &str> as Iterator>::map::<&[u8], {closure@engines/primitive-core/src/diag.rs:149:48: 149:51}>(move _12, const ZeroSized: {closure@engines/primitive-core/src/diag.rs:149:48: 149:51}) -> [return: bb6, unwind unreachable];
+_10 = <Map<core::slice::Iter<'_, &str>, {closure@engines/primitive-core/src/diag.rs:149:48: 149:51}> as Iterator>::collect::<Vec<&[u8]>>(move _11) -> [return: bb7, unwind unreachable];
+_14 = &mut _3; _16 = &_10; _15 = <Vec<&[u8]> as Deref>::deref(move _16) -> [return: bb8, unwind unreachable];
+_13 = append_authors(move _14, move _15) -> [return: bb9, unwind unreachable];
+_0 = move _3; drop(_10) -> [return: bb10, unwind unreachable];
+return;
+
+rustbox_primitive_core asBytes fn format_version::{closure#0}(_1: &mut {closure@engines/primitive-core/src/diag.rs:149:48: 149:51}, _2: &&str) -> &[u8] {
+_3 = no_retag copy (*_2); _0 = core::str::<impl str>::as_bytes(move _3) -> [return: bb1, unwind unreachable];
+return;
+
+rustbox_primitive_core report fn append_ancillary_info(_1: &mut Vec<u8>, _2: &str) -> () {
+_4 = const b"\nReport Rustbox " as &[u8] (PointerCoercion(Unsize, Implicit)); _3 = Vec::<u8>::extend_from_slice(copy _1, move _4) -> [return: bb1, unwind unreachable];
+_6 = core::str::<impl str>::as_bytes(move _2) -> [return: bb2, unwind unreachable];
+_5 = Vec::<u8>::extend_from_slice(copy _1, move _6) -> [return: bb3, unwind unreachable];
+_8 = const b" issues at https://github.com/atlury/rustbox/issues\n" as &[u8] (PointerCoercion(Unsize, Implicit)); _7 = Vec::<u8>::extend_from_slice(move _1, move _8) -> [return: bb4, unwind unreachable];
+return;
+
+rustbox_primitive_core warning fn append_usage_builtin_warning(_1: &mut Vec<u8>, _2: &str) -> () {
+_4 = const b"\nYour shell may have its own version of " as &[u8] (PointerCoercion(Unsize, Implicit)); _3 = Vec::<u8>::extend_from_slice(copy _1, move _4) -> [return: bb1, unwind unreachable];
+_6 = core::str::<impl str>::as_bytes(move _2) -> [return: bb2, unwind unreachable];
+_5 = Vec::<u8>::extend_from_slice(copy _1, move _6) -> [return: bb3, unwind unreachable];
+_8 = const b", which usually supersedes\nthe version described here.  Please refer to your shell\'s documentation\nfor details about the options it supports.\n" as &[u8] (PointerCoercion(Unsize, Implicit)); _7 = Vec::<u8>::extend_from_slice(move _1, move _8) -> [return: bb4, unwind unreachable];
+return;

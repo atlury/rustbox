@@ -1,0 +1,146 @@
+import Std
+namespace Checked
+
+abbrev Path := List UInt8
+
+def byte (p : Path) (i : Nat) := p[i]?.getD 0
+
+-- Count down the end index. The guard precedes the indexed load.
+def scan (p : Path) (floor : Nat) (test : UInt8 → Bool) : Nat → Nat
+  | 0 => 0
+  | n+1 => if floor < n+1 ∧ test (byte p n) then scan p floor test n else n+1
+
+-- The maximal run in [0,stop) above the floor. Every byte of the run
+-- matches, and extending it to the left either crosses the floor or fails.
+def Run (p : Path) (floor : Nat) (test : UInt8 → Bool) (start stop : Nat) : Prop :=
+  start ≤ stop ∧ stop ≤ p.length ∧ min floor stop ≤ start ∧
+  (∀ k, start ≤ k → k < stop → test (byte p k) = true) ∧
+  (start ≤ floor ∨ test (byte p (start-1)) = false)
+
+def leaf (p : Path) : Path :=
+  if p.isEmpty then [] else
+  let stop := @baseEnd@ p.length
+  if stop = 0 then @root@ else
+  let start := @baseStart@ stop
+  (p.take stop).drop start
+
+def parent (p : Path) : Path :=
+  let stop := @dirEnd@ p.length
+  let start := @dirStart@ stop
+  let n := @dirParent@ start
+  if n = 0 then @dot@ else p.take n
+
+def trim (name : Path) (suffix : Option Path) : Path :=
+  if name = [47] then name else
+  match suffix with
+  | none => name
+  | some s =>
+    if s.isEmpty || decide (@short@) then name else
+    let n := name.length - s.length
+    if @match@ then name.take n else name
+
+def slash (b : UInt8) := b == 47
+def other (b : UInt8) := b != 47
+
+inductive Plan | missing | extra | pop | all deriving DecidableEq
+
+def plan (base absent multiple : Bool) (n : Nat) : Plan :=
+  let empty := n == 0
+  if n = 1 then @one@ else if n = 2 then @two@ else @many@
+
+def delimiter (zero : Bool) : UInt8 := @ending@
+def part (base : Bool) (suffix : Option Path) (x : Path) : Path := @emit@
+
+def build (base zero : Bool) (suffix : Option Path) (out : Path) : List Path → Path
+  | [] => out
+  | x :: xs => build base zero suffix ((out ++ part base suffix x) ++ [delimiter zero]) xs
+
+def send (base zero : Bool) (suffix : Option Path) (xs : List Path) : Nat × Path :=
+  (@fd@,build base zero suffix [] xs)
+
+theorem maximal (p : Path) (floor : Nat) (test : UInt8 → Bool)
+    (i : Nat) (bound : i ≤ p.length) : Run p floor test (scan p floor test i) i := by
+  induction i with
+  | zero => simp [Run, scan]
+  | succ i ih =>
+    rw [scan]
+    split
+    · rename_i h
+      obtain ⟨le,_,lo,all,_last⟩ := ih (by omega)
+      refine ⟨by omega,bound,by omega,?_,_last⟩
+      intro k lk hi
+      by_cases e : k = i
+      · exact e.symm ▸ h.2
+      exact all k lk (by omega)
+    · rename_i h
+      exact ⟨by omega,bound,by omega,by intros; omega,by grind⟩
+
+theorem baseName (p : Path) :
+    ∃ stop start, Run p 0 slash stop p.length ∧ Run p 0 other start stop ∧
+      leaf p = if p = [] then [] else if stop = 0 then [47] else (p.take stop).drop start := by
+  have a := maximal p 0 slash p.length (by omega)
+  have b := maximal p 0 other _ a.1
+  refine ⟨_,_,a,b,?_⟩
+  simp only [leaf,List.isEmpty_iff]
+  rfl
+
+theorem dirName (p : Path) :
+    ∃ stop start n, Run p 1 slash stop p.length ∧ Run p 0 other start stop ∧
+      Run p 1 slash n start ∧ parent p = if n = 0 then [46] else p.take n := by
+  have a := maximal p 1 slash p.length (by omega)
+  have b := maximal p 0 other _ a.1
+  have c := maximal p 1 slash _ (Nat.le_trans b.1 a.1)
+  exact ⟨_,_,_,a,b,c,rfl⟩
+
+theorem removeEnding (stem s : Path) (left : stem ≠ []) (right : s ≠ [])
+    (root : stem ++ s ≠ [47]) : trim (stem ++ s) (some s) = stem := by
+  have pos := List.length_pos_iff.mpr left
+  simp [trim,root,right,List.length_append,show ¬ stem.length + s.length ≤ s.length by omega]
+
+theorem withSuffix (name : Path) (s : Path) :
+    trim name (some s) ≠ name ↔
+      name ≠ [47] ∧ s ≠ [] ∧ ∃ stem, stem ≠ [] ∧ name = stem ++ s := by
+  constructor
+  · intro changed
+    unfold trim at changed
+    split at changed
+    · contradiction
+    rename_i root
+    simp only [List.isEmpty_iff, Bool.or_eq_true, decide_eq_true_eq] at changed
+    split at changed
+    · contradiction
+    rename_i guard
+    split at changed
+    · rename_i suffix
+      refine ⟨root,by grind,name.take (name.length-s.length),?_,?_⟩
+      · have : s.length < name.length := by omega
+        apply List.length_pos_iff.mp
+        rw [List.length_take]
+        omega
+      · conv => rhs; rhs; rw [← suffix]
+        exact (List.take_append_drop _ _).symm
+    contradiction
+  · rintro ⟨root,ne,stem,left,rfl⟩
+    rw [removeEnding stem s left ne root]
+    simp [ne]
+
+theorem pathPart (base absent multiple : Bool) (n : Nat) :
+    plan base absent multiple n =
+      if n = 0 then .missing else
+      if base && absent && !multiple then
+        if n = 2 then .pop else if n > 2 then .extra else .all
+      else .all := by
+  unfold plan
+  simp only [beq_iff_eq, Bool.and_eq_true, Bool.not_eq_true']
+  grind
+
+theorem ordered (base zero : Bool) (suffix : Option Path) (xs : List Path) :
+    send base zero suffix xs =
+      (1, xs.flatMap (fun x =>
+        (if base then trim (leaf x) suffix else parent x) ++ [if zero then 0 else 10])) := by
+  have h (out : Path) : build base zero suffix out xs =
+      out ++ xs.flatMap (fun x => part base suffix x ++ [delimiter zero]) := by
+    induction xs generalizing out with
+    | nil => simp [build]
+    | cons x xs ih => simp [build,ih]
+  simp [send,h,part,delimiter]

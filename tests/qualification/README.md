@@ -156,10 +156,11 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,419 | 3,407 |
+| Direct checks in [effects.py](effects.py) | 3,532 | 3,520 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
-| One-byte short-write cases | 507 | 505 |
+| Extra lexical outputs replayed in four pairs each | 15 | 15 |
+| One-byte short-write cases including lexical outputs | 522 | 520 |
 | Permission failures overlapping successful changes | 44 | 44 |
 | Names with successful output replays | 154 | 153 |
 | Names with rejected stdout including paired checks | 159 | 158 |
@@ -243,7 +244,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of eleven incomplete or misattributed reports.
+to check rejection of 18 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -272,6 +273,46 @@ remaining workspace against either serial order. Each pair contributes
 two applet results. The [model](../../proofs/EntryRace.tla) assumes an
 atomic operation. Concurrent parent replacement and nonreturning kernel
 calls remain open.
+
+### Operation decisions
+
+Run the [operation review](operations.py) with a fresh destination after
+the installed command sweep. Use the same full proof and compact build
+directories as the sweep. This requires Lean, the full compiler outputs,
+the checked copy-status prerequisite, and the source tree for those builds.
+
+```sh
+python3 tests/qualification/operations.py "$out" "$models" "$stage" "$proofs" "$compact" "$decisions"
+python3 tests/qualification/operation_cases.py "$decisions"
+```
+
+The second command checks the accounting, removes a family member, drops
+each compiled Boolean operation in turn and suppresses six proof results
+on each architecture. All 19 incomplete reviews must be rejected.
+
+* `review.csv` lists the observed command checks. The [family assignments](families.tsv)
+  partition the 310 installed names by function. Each spelling must occur
+  exactly once. The 11 multicall entry names have their own obligations.
+* `advertisements.json` records the status, stdout and stderr of a direct
+  `--help` in a fresh directory. Require agreement at all installed locations,
+  normalizing only the profile directory in the invocation path printed by
+  `m4`. This captures shared usage, rejections and silent calls. It cannot
+  enumerate every option, combination or operation performed by a dispatcher.
+* `operations.csv` separates the four decisions with their required Lean
+  claims and a scope section below. The driver rechecks the installed bytes,
+  compiler inputs and relevant projections on each architecture. A decision
+  also requires the guest observations for that spelling. An open inventory
+  has no operation-level claim, even when the name sweep passes.
+* `families.csv` counts passes only when all four dimensions pass. It counts
+  partial reviews separately. A failed prerequisite aborts publication of
+  the decisions. An incomplete inventory leaves the denominator, untested
+  count and failure count unknown. No unknown is treated as zero.
+
+On the `10a24448` executable set, the two Boolean commands have six scoped
+passes. Path components have 17 partial cases. The remaining 306 names
+have open operation inventories. All 32 families outside Boolean status
+still need complete contract counts. The installed results and requested
+claims are separate from the historical fixture results.
 
 ### Directory-only removal
 
@@ -315,14 +356,62 @@ For each flag on the direct route, set the file limit in the child to
 every value from zero to the exact message size. Verify the full prefix,
 diagnostic and exit status for every limit. Per installation that gives
 478 and 299 limits for `true`, 482 and 300 for `false`. These are four
-grouped checks in the direct total. The [dispatch](../release-mir/port_paths.py)
-and [write](../release-mir/Output.lean.in) checks assume the formatter
-and system call contracts. The two writers have independent sinks.
+grouped checks in the direct total. Also force ENOSPC on stdout and
+limit the diagnostic at every byte boundary. These four additional checks
+cover 44 capacities per flag for `true` and 45 per flag for `false`.
+Across the installations there are 6,236 stdout capacities and 712 stderr
+capacities. Each case checks the accepted bytes, status and workspace.
+
+The operating model starts with a successful launch and policy setup,
+a valid Linux argument vector, enough memory, a single thread per process,
+stable descriptors and errno, and ordinary Rust library semantics. The
+[dispatch projection](../release-mir/port_paths.py) checks all argument
+classes and the selected calls. Silent calls have no service dependency or
+shared mutation after setup. The [message reader](boolean_messages.py)
+checks all 32 combinations of name, flag, dispatch route and stdout result
+on each architecture. It checks both outcomes of the diagnostic, all 39
+named positive [errno messages](errno.tsv) and the numeric fallback.
+The named messages agree with C-locale `os.strerror` on the four Linux
+guests. EINTR causes retry. A zero-byte write on a nonempty request
+produces EIO. Ten changed messages must be rejected per architecture.
+
 [Lean](../release-mir/README.md#from-output-requests-to-process-status)
-checks accepted stdout bytes and status under arbitrary interleavings
-of the two callers' separate reply streams.
-Progress requires a reader or a reported failure and finitely many
-interruptions. Shared output interleaving remains outside this claim.
+checks accepted bytes on both streams and status under arbitrary
+interleavings of independent reply streams. Fair scheduling, returning
+calls, finitely many interruptions and readers that drain or report an
+error are required. The guarantee ends at kernel acceptance. Shared
+sinks, durability, forced signal termination, exhausted memory and
+nonreturning services remain outside these six decisions.
+
+### Lexical paths
+
+[The independent oracle](lexical.py) locates maximal non-slash runs.
+For `basename` take the last run, preserving an empty operand or one slash
+for an all-slash operand. Strip one nonempty matching suffix only when a
+nonempty stem remains. For `dirname` end after the penultimate run,
+preserving interior separators. Return a single slash for a root parent,
+or a dot when there is no directory. Dot components remain literal.
+The result is independent of filesystem state. Preserve input order and
+end each record with newline or NUL as requested.
+
+Each batch includes 5,461 words of length zero through six over slash,
+dot, `a` and byte 255, plus nine operands covering option-like names, all
+non-NUL bytes and long paths. Both delimiters and eight suffix modes
+produce 16 batches for `basename` and two delimiter batches for `dirname`.
+Check nine and seven invalid argument lists respectively. For nine and
+six valid commands, check exact bytes, status, unchanged workspace and
+the diagnostic for a full sink, both reader release orders, a nonblocking
+sink and a one-byte limit. This gives 70 and 39 checks per installation.
+
+The [release projections](../release-mir/components.py) and
+[Lean checks](../release-mir/Components.lean.in) cover the five countdown
+loops, proper suffix removal, the operand count decision, delimiter, order
+and descriptor after parsing and confinement succeed. Seven theorems and
+16 negative witnesses run per architecture. The [returned write](../release-mir/Output.lean.in)
+check covers passing the result through the runtime. The same service
+and allocation assumptions as for Boolean output apply. Keep the complete
+option grammar, interaction coverage, failure before output and composition
+from raw arguments open.
 
 ### Blocked and failed writes
 
@@ -357,8 +446,8 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 13,652 direct checks,
-including 8,096 writer pairs and 2,024 one-byte failures. The
+The two architectures and two profiles contribute 14,104 direct checks,
+including 8,336 writer pairs and 2,084 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the
 two extracted loops. They assume returning calls.

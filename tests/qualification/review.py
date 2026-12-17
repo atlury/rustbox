@@ -1,5 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
+import advertised, lexical
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -33,7 +34,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3419),('compact',3407)]:
+    for mode,count in [('full',3532),('compact',3520)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -46,6 +47,10 @@ for arch in ('aarch64','x86_64'):
         if sorted(limits)!=['LIMITS false --help 482','LIMITS false --version 300',
                             'LIMITS true --help 478','LIMITS true --version 299']:
             sys.exit('incomplete Boolean output limits '+arch+' '+mode)
+        diagnostics = [line for line in section if line.startswith('DIAGNOSTIC ')]
+        if sorted(diagnostics)!=['DIAGNOSTIC false --help 45','DIAGNOSTIC false --version 45',
+                                 'DIAGNOSTIC true --help 44','DIAGNOSTIC true --version 44']:
+            sys.exit('incomplete Boolean diagnostic limits '+arch+' '+mode)
         for suite in ('nine','wave','kernel','archive','interface'):
             path = (sweep/mode/f'{arch}-interface.log' if suite=='interface'
                     else sweep/f'{arch}-{mode}-{suite}.log')
@@ -92,6 +97,10 @@ def outcome(arch,mode,name,label):
         sys.exit('malformed command '+cmd)
     if not args or args[0]!=name or int(broken)==0:
         sys.exit('invalid writer result '+cmd)
+    if name in ('true','false'):
+        if (label not in ('pair-info--help-stdout','pair-info--version-stdout')
+                or args!=[name,label[len('pair-info'):-len('-stdout')]] or int(normal)!=int(name=='false')):
+            sys.exit('incorrect Boolean replay '+cmd)
     if label.startswith('pair-label'):
         flag = label[len('pair-label'):-len('-stderr')]
         operands = {'id':[],'ls':['src'],'dir':['src'],'vdir':['src'],'mkdir':['new'],'mkfifo':['new'],'mknod':['new','p']}
@@ -139,6 +148,7 @@ with (sweep/'effects.csv').open() as f:
 
 if installed or len(binaries)!=54 or len(rows)!=310 or not {'objdump','link','unlink'} <= rows.keys():
     sys.exit('incomplete command inventory')
+advertised.collect(sweep,rows)
 pairs = {f'mixed-{p}-{d}-{i}' for p in range(2) for d in range(4) for i in range(2)}
 pairs.update(f'contend{i}' for i in range(8))
 report = []
@@ -177,11 +187,16 @@ for name,group in sorted(rows.items()):
     if name in ('true','false'):
         dispatch = {'dispatch-'+route for route in
                     ('direct','rustbox-env','rustbox-primitives','rustbox-primitives-rustbox-env')}
-        if not dispatch <= cases:
+        if not dispatch | {'pair-silent'} <= cases:
             sys.exit('missing Boolean dispatch cases for '+name)
         for flag in ('--help','--version'):
-            if not {'pair-info'+flag+'-stdout','pair-ignored'+flag+'-silent','limits'+flag} <= cases:
+            required = {'info'+flag,'ignored'+flag,'pair-ignored'+flag+'-silent','limits'+flag,'diagnostic'+flag}
+            required.update(order+'-info'+flag+'-stdout' for order in
+                            ('pair','close-first','drain-first','nonblock','prefix'))
+            if not required <= cases:
                 sys.exit('missing argument class for '+name)
+    if name in lexical.usage and not lexical.labels(name)<=cases:
+        sys.exit('incomplete lexical cases for '+name)
     if name=='time' and not {'pair-child-failure-stderr','pair-child-success-stderr'} <= cases:
         sys.exit('missing timing result')
     if name=='blkid' and 'pair-ambiguous-stderr' not in cases:
@@ -195,8 +210,11 @@ for name,group in sorted(rows.items()):
         fault += ', full stdout'
     progress = 'partial: both release orders and nonblocking pair exited within 8 s'
     if name in ('true','false'):
-        fault += ' + all help and version byte limits and simultaneous output and diagnostic failures'
+        fault += ' + all help, version and ENOSPC diagnostic byte limits and simultaneous failures'
         progress += ' + four invocation forms with stdin held open'
+    if name in lexical.usage:
+        race += ' + all lexical modes with a blocked peer'
+        fault += ' + exact diagnostics and unchanged workspace for lexical modes'
     if name=='rm':
         required = {'slash'+option+'-'+kind for option in ('-i','-di','-ri')
                     for kind in ('file','hardlink','symlink','missing','directory')}
@@ -228,6 +246,8 @@ for name,group in sorted(rows.items()):
         fault += ' and denied directory writes'
         progress += ' + fair EntryRace model'
     regular = sorted(k for k in cases if not k.startswith(('pair-','mixed-','contend','write-','close-first-','drain-first-','nonblock-','prefix-')))
+    if name in lexical.usage:
+        regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
     report.append((name,' '.join(profiles),'partial: '+' '.join(regular),race,fault,progress,
                    ' | '.join(positive),' | '.join(outcomes)))
 
