@@ -154,6 +154,28 @@ def completed (rc : Nat) : Stop → Status
   | .outOfRange => .invalid
   | _ => .exit rc
 
+-- The help caller starts with a clear stdout flag. A diagnostic caller
+-- exits with its own failure code even when usage returns normally.
+def helpWrite (b : Bytes) (rs : List Reply) : Int × Bytes × Status :=
+  let w := initWrite rs b
+  (@helpFd@, accepted w.1 rs, match w.2 with
+    | .done => .exit 0
+    | .failed _ => .exit @helpError@
+    | .pending _ => .waiting
+    | .outOfRange => .invalid)
+
+theorem helpResult (b : Bytes) (rs : List Reply) :
+    let w := writeSpec (.other "short write") b rs 0
+    delivered b rs w ∧
+    helpWrite b rs = (2, accepted w.1 rs, match w.2 with
+      | .done => .exit 0
+      | .failed _ => .exit 1
+      | .pending _ => .waiting
+      | .outOfRange => .invalid) := by
+  constructor
+  · simpa only [write_all_init] using writeDelivery (.other "short write") b rs
+  · simp only [helpWrite, initWrite, write_all_init]
+
 -- One constant format argument, then the final flush and the CRT return.
 def version (rs : List Reply) : Bytes × Status :=
   emitChunks @fd@ false (chunks [] ["@version@\n".toUTF8.data.toList]) [rs]

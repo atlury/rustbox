@@ -1,0 +1,26 @@
+rust-init — minimal init system
+
+As PID 1: automatically runs init sequence
+
+As CLI tool:
+  rust-init setup [-f file]     First-boot configuration wizard
+  rust-init install-disk <dev> [--data]  Install to disk (sys/data mode)
+  rust-init commit [-d] [-v]   Save overlay state to boot media
+  rust-init snapshot <name>     Create named snapshot
+  rust-init rollback [<name>]   Restore snapshot or wipe overlay
+  rust-init diff                Show changed files in overlay
+  rust-init start <name>        Start a service
+  rust-init stop <name>         Stop a service
+  rust-init restart <name>      Restart a service (stop + start)
+  rust-init enable <name>       Enable a package/admin service
+  rust-init disable <name>      Disable a package/admin service
+  rust-init services            List package/admin services and enablement
+  rust-init reload              Reload configuration (apply changes)
+  rust-init ps                  List services with PID and state
+  rust-init top                 Show services with cgroup resource usage
+  rust-init cond set <name>     Assert a user-defined condition
+  rust-init cond clear <name>   Deassert a user-defined condition
+  rust-init cond status         Show all user-defined conditions
+  rust-init status              Show boot mode, uptime, services
+  rust-init shutdown            Graceful shutdown
+  rust-init reboot [--tryboot]  Graceful reboot; Pi one-shot trial boot

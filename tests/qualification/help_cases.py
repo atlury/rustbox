@@ -57,6 +57,16 @@ rejected = 0
 for arch in arches:
     src = logs[arch]
     i, = [i for i,s in enumerate(src) if s.startswith('HELPCASE compact link ')]
+    j, = [j for j,s in enumerate(src) if s.startswith('INITUSAGE compact -h ')]
+    k, = [k for k,s in enumerate(src) if s.startswith('HELPCASE full rust-init ')]
+    for offset in (j,k):
+        bad = src[:offset]+[src[offset][:-1]+'0']+src[offset+1:]
+        try:
+            collect({**logs,arch:bad},installed)
+        except ValueError:
+            rejected += 1
+        else:
+            sys.exit('accepted silent help failure '+arch)
     line = src[i]
     for replacements in ([],[line,line],[line.replace('compact','full')],[line[:-1]+'0'],
                          [line.rsplit(' ',1)[0]],[line,'WAVE_FAIL']):

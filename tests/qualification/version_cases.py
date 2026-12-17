@@ -30,7 +30,7 @@ if installed:
     sys.exit('incomplete sweep')
 installed = inventory(stage)
 surface = advertised.collect(sweep,{name for _,_,name in installed})
-if {name for name,(_,out,err) in surface.items() if '--version' in out+err}!=versions.expected.keys():
+if {name for name,(_,out,err) in surface.items() if '--version' in out+err}!=versions.advertised.keys():
     sys.exit('inconsistent version advertisements')
 
 count = 0

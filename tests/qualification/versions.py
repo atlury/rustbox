@@ -1,4 +1,4 @@
-"""Exercise the installed names that advertise --version in the Linux guest."""
+"""Exercise advertised --version and the shared version route in rust-init."""
 from pathlib import Path
 import csv, hashlib, json, os, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -16,13 +16,21 @@ statuses = {
     3: 'expr getopt tty',
     125: 'chroot env nice nohup timeout',
 }
-expected = {name:rc for rc,names in statuses.items() for name in names.split()}
-if len(expected)!=79 or sum(len(s.split()) for s in statuses.values())!=len(expected):
+advertised = {name:rc for rc,names in statuses.items() for name in names.split()}
+if len(advertised)!=79 or sum(len(s.split()) for s in statuses.values())!=len(advertised):
     raise ValueError('incorrect version inventory')
+
+
+# rust-init checks this option before dispatching any helper. It does
+# not list it in usage, so check every installed route independently.
+init_names = set('rust-init agetty getty logger syslogd klogd crontab udhcpc'.split())
+expected = dict(advertised,**dict.fromkeys(init_names,1))
 
 
 def message(name,output):
     import booleans
+    if name in init_names:
+        return output==b'rust-init 1.0.2\n'
     if name in ('pkg-config','pkgconf'):
         return output==b'1.8.1\n'
     if name in ('getfacl','setfacl','getfattr','setfattr'):
@@ -35,6 +43,8 @@ def message(name,output):
 
 
 def diagnostic(name,number):
+    if name in init_names:
+        return b''
     if name in ('pkg-config','pkgconf'):
         return f'write: Linux errno {number}\n'.encode()
     alias = 'install' if name=='ginstall' else name
@@ -50,9 +60,13 @@ def exercise(stage):
     for path in sorted(stage.iterdir()):
         with tempfile.TemporaryDirectory() as work:
             p = subprocess.run([path,'--help'],cwd=work,env=env,input=b'',capture_output=True,timeout=8)
-        if b'--version' not in p.stdout+p.stderr:
-            continue
         name = path.name
+        if (b'--version' in p.stdout+p.stderr)!=(name in advertised):
+            raise ValueError(('changed version advertisement',name))
+        if (path.resolve().name=='rust-init')!=(name in init_names):
+            raise ValueError(('changed rust-init alias',name))
+        if name not in expected:
+            continue
         names.add(name)
         cmd = [path,'--version']
         with tempfile.TemporaryDirectory() as work:
@@ -150,6 +164,7 @@ def collect(logs,before):
             _,mode,name,rc,failed,size,digest = line.split()
             key = arch,mode,name
             if (key in rows or name not in expected or int(rc)!=int(name=='false') or
+                    (before[key][0]=='rust-init')!=(name in init_names) or
                     int(failed)!=expected[name] or int(size)<2 or len(bytes.fromhex(digest))!=32 or
                     common.setdefault(name,(size,digest))!=(size,digest)):
                 raise ValueError(line)

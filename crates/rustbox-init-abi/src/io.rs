@@ -213,3 +213,6 @@ pub fn read_line(input: &mut String) -> Result<()> {
     input.push_str(core::str::from_utf8(&line).map_err(|_| ErrorKind::InvalidData)?);
     Ok(())
 }
+
+/// Borrow standard error without closing it after a checked write.
+pub static STDERR: File = File(2);

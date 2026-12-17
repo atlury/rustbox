@@ -44,6 +44,7 @@ def extract(c):
             key = "accept" if i<5 and n==2 else "bare" if i==5 and n==1 else "deny"
             require(routes.setdefault(key,row),row)
     return dict(routes,
+        usage=path("usage",{2:"failed"},{0:"write",6:"ok"},0,{4:"[.exit1]"}),
         watchdog=path("watchdog",{3:"off",9:"failed",14:"warn"},
                       {4:"log",8:"openDevice",20:"log",26:"configure",28:"write",29:"health",39:"log",45:"save"}),
         stale=path("stale",{2:"missing",9:"mtime",11:"length",16:"late"},
@@ -113,6 +114,7 @@ def validate(arch,files,out):
     code["emptyFrame"] = [[promoted]]
     tables, changes = certify(code)
     verify(arch,out,"AdminPath",code,hits,tables,"validName",changes+(
+        ("usage",2,"otherwise: bb3","otherwise: bb5","helpOutput true = [.write,.exit1]"),
         ("response",58,"0: bb60","0: bb59","response [69,82,82,32,120] false false = .error"),
         ("server",0,"0: bb15","0: bb1","frame false true false [] = [69,82,82,32,10]"),
         ("run",197,"1: bb198","1: bb202","cmdStart false true = [.validate,.start,.stderr,.exit1]"),
@@ -154,7 +156,7 @@ GATES = {
     "defaults": (1,2,5),  # hostname replacement template
     "enabled": (2,3,4),  # lookup before fallback
     "enabledName": (0,1,1),  # file write before mapping failure
-    "usage": (49,50,51),  # preceding output before final help line
+    "usage": (2,5,6),  # return only on successful help output
     "cgroup": (53,54,61),  # memory size parse succeeds before memory.max write
     "size": (32,34,34),  # conversion before checked multiplication
     "fixed": (39,40,44),  # checked multiplication before addition

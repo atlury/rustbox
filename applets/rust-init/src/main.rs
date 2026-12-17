@@ -167,32 +167,10 @@ fn validate_cli_args(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() {
-    eprintln!("rust-init — minimal init system");
-    eprintln!();
-    eprintln!("As PID 1: automatically runs init sequence");
-    eprintln!();
-    eprintln!("As CLI tool:");
-    eprintln!("  rust-init setup [-f file]     First-boot configuration wizard");
-    eprintln!("  rust-init install-disk <dev> [--data]  Install to disk (sys/data mode)");
-    eprintln!("  rust-init commit [-d] [-v]   Save overlay state to boot media");
-    eprintln!("  rust-init snapshot <name>     Create named snapshot");
-    eprintln!("  rust-init rollback [<name>]   Restore snapshot or wipe overlay");
-    eprintln!("  rust-init diff                Show changed files in overlay");
-    eprintln!("  rust-init start <name>        Start a service");
-    eprintln!("  rust-init stop <name>         Stop a service");
-    eprintln!("  rust-init restart <name>      Restart a service (stop + start)");
-    eprintln!("  rust-init enable <name>       Enable a package/admin service");
-    eprintln!("  rust-init disable <name>      Disable a package/admin service");
-    eprintln!("  rust-init services            List package/admin services and enablement");
-    eprintln!("  rust-init reload              Reload configuration (apply changes)");
-    eprintln!("  rust-init ps                  List services with PID and state");
-    eprintln!("  rust-init top                 Show services with cgroup resource usage");
-    eprintln!("  rust-init cond set <name>     Assert a user-defined condition");
-    eprintln!("  rust-init cond clear <name>   Deassert a user-defined condition");
-    eprintln!("  rust-init cond status         Show all user-defined conditions");
-    eprintln!("  rust-init status              Show boot mode, uptime, services");
-    eprintln!("  rust-init shutdown            Graceful shutdown");
-    eprintln!("  rust-init reboot [--tryboot]  Graceful reboot; Pi one-shot trial boot");
+    // Help is the requested result, even though its destination is stderr.
+    if linux::io::STDERR.write_all(include_bytes!("usage.txt")).is_err() {
+        process::exit(1);
+    }
 }
 
 /// The main init sequence — only runs as PID 1

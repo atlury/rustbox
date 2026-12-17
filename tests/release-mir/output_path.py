@@ -1,4 +1,5 @@
 """Connect checked CRT, dispatch, formatting and write paths to syscall replies."""
+import ast
 import re
 import subprocess
 import abi
@@ -10,6 +11,24 @@ from values import bodies, check_lean, here
 def function(text, name):
     body, = [b for _, sig, b in bodies(text) if sig.startswith("fn "+name+"(")]
     return abi.graph(body)
+
+
+def help_fields(app):
+    # Bind the literal and the actual static File allocation passed to write_all.
+    usage = function(app, "usage")
+    data, = re.findall(r'^_4 = const (b".*?") as &\[u8\]', usage)
+    require(ast.literal_eval(data), (here.parent.parent/"applets/rust-init/src/usage.txt").read_bytes())
+    fields = abi.capture("""_4 = const TEXT as &[u8] (PointerCoercion(Unsize, Implicit)); _3 = rustbox_init_abi::fs::File::write_all(const {alloc@file@: &rustbox_init_abi::fs::File}, move _4) =>
+_2 = &_3; _1 = core::result::Result::<(), rustbox_init_abi::io::Error>::is_err(move _2) =>
+switchInt(move _1) -> [0: bb5, otherwise: bb3];
+drop(_3) =>
+_5 = rustbox_init_abi::process::exit(const @helpError@_i32) -> unwind unreachable;
+drop(_3) =>
+return;""", usage.replace(data, "TEXT"))
+    raw, = re.findall(r"^alloc"+fields.pop("file")+r" \(static: STDERR, size: 4, align: 4\) \{\n +([0-9a-f ]+)│ ....\n}", app, re.M)
+    fd = bytes.fromhex(raw)
+    require(len(fd), 4)
+    return dict(fields, helpFd=str(int.from_bytes(fd,"little",signed=True)))
 
 
 def bridge(system, init, app):
@@ -55,7 +74,7 @@ goto -> bb203;""".replace("VERSION", version), "\n".join(run[:11]))
     require(function(init, "id"), """_1 = libc::getpid() -> [return: bb1, unwind unreachable];
 _0 = move _1 as u32 (IntToInt); return;""")
     rows = function(app, "run_init").splitlines()
-    return dict(route, version=version, warning=boot(rows, True), mounted=boot(rows, False))
+    return dict(route, **help_fields(app), version=version, warning=boot(rows, True), mounted=boot(rows, False))
 
 
 def boot(rows, failed):
@@ -137,17 +156,17 @@ def validate(arch, out):
     for key, value in fields.items():
         source = source.replace("@"+key+"@", value)
     names = re.findall(r"^theorem (\w+)", source, re.M)
-    require(len(names), 20)
+    require(len(names), 21)
     path = out/(arch+"-output.lean")
     path.write_text("import Std"+proof("ports")+"\nnamespace Buf\n"+proof("linux")+"\nend Buf\n"
                     +"\nnamespace CLI\n"+proof("startup")+"\nend CLI\n"
                     +proof("file-results")+source+"".join("#print axioms "+n+"\n" for n in names)+"end Checked\n")
     check_lean(path, names)
     print(arch, len(names), "output composition theorems checked")
-    regression(arch, out, init)
+    regression(arch, out, init, app)
 
 
-def regression(arch, out, init):
+def regression(arch, out, init, app):
     # Change each operand in compiled send, then re-extract it. The graph
     # must still be translatable, and the intended concrete test must fail.
     text = init.read_text()
@@ -167,10 +186,21 @@ def regression(arch, out, init):
         bad += f"namespace Bad{i}\n"+definition
         lines.append(str(bad.count("\n")+1))
         bad += f"example : send {case} := by decide\nend Bad{i}\n"
+    # Keep the exact same allocation reference and call sequence. A silent
+    # failure or a redirected help message must violate the extracted pair.
+    app_text = app.read_text()
+    body, = re.findall(r"^fn usage\(\).*?^}", app_text, re.M | re.S)
+    allocation, = re.findall(r"^alloc\d+ \(static: STDERR, .*?^}", app_text, re.M | re.S)
+    for block,old,new in ((body,"exit(const 1_i32)","exit(const 0_i32)"),
+                          (allocation,"02 00 00 00","01 00 00 00")):
+        require(block.count(old), 1)
+        fields = help_fields(app_text.replace(block,block.replace(old,new)))
+        lines.append(str(bad.count("\n")+1))
+        bad += f"example : ({fields['helpFd']}, {fields['helpError']}) = ((2, 1) : Int × Nat) := by decide\n"
     path = out/(arch+"-output-negative.lean")
     path.write_text(bad)
     p = subprocess.run(["lean", "-j2", str(path)], text=True, capture_output=True, timeout=120)
     path.with_suffix(".log").write_text(p.stdout+p.stderr)
     errors = re.findall(r"\.lean:(\d+):\d+: error: Tactic .decide.", p.stdout)
-    require((p.returncode, p.stderr, p.stdout.count("error:"), errors), (1, "", 3, lines))
-    print(arch, "wrong output descriptor, retry after failure and skipped first write rejected")
+    require((p.returncode, p.stderr, p.stdout.count("error:"), errors), (1, "", 5, lines))
+    print(arch, "five output changes rejected including redirected help and silent write failure")

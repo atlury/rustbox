@@ -11,6 +11,7 @@ inductive Event where
   | validate | stderr | enable | reload | exit1
   deriving DecidableEq
 
+def helpOutput (failed : Bool) : List Event := @usage@
 def accept (named : Bool) : List Event := @accept@
 def bare : List Event := @bare@
 def deny : List Event := @deny@
@@ -324,7 +325,11 @@ theorem sshdLine : ¬ Avoids rule_sshdLine false := guarded (by decide)
 theorem defaults : ¬ Avoids rule_defaults false := guarded (by decide)
 theorem enabled : ¬ Avoids rule_enabled false := guarded (by decide)
 theorem enabledName : ¬ Avoids rule_enabledName false := guarded (by decide)
-theorem usage : ¬ Avoids rule_usage false := guarded (by decide)
+theorem usage : ¬ Avoids rule_usage false ∧
+    (∀ failed, helpOutput failed = [.write, if failed then .exit1 else .ok]) := by
+  refine ⟨guarded (by decide), ?_⟩
+  intro failed
+  cases failed <;> decide
 theorem cgroup : ¬ Avoids rule_cgroup false := guarded (by decide)
 theorem size : ¬ Avoids rule_size false := guarded (by decide)
 theorem fixed : ¬ Avoids rule_fixed false := guarded (by decide)

@@ -444,7 +444,7 @@ boots do not test physical disks, firmware or an uninterruptible helper.
 
 ### From output requests to process status
 
-[Seventeen composition theorems](Output.lean.in) reuse the generated
+[Twenty-one composition theorems](Output.lean.in) reuse the generated
 dispatch, CRT, Linux adapter and file proofs. Replay them with
 `lean "$out/aarch64-output.lean"` and the x86_64 equivalent.
 [The reader](output_path.py) also binds the errno load, the forwarding
@@ -476,6 +476,17 @@ claim, even when the mutated graph still translates.
   writer never exits the process, so a failed progress message can
   return control to the caller. The version proof checks the exact bytes
   and status for a non-PID-1 invocation with a valid two-argument vector.
+* For explicit `rust-init` help, stderr carries the entire requested result.
+  The [reader](output_path.py) binds the literal to [usage.txt](../../applets/rust-init/src/usage.txt),
+  reads the descriptor from the referenced static File and checks the exit
+  argument. The [administration projection](admin_path.py) follows both
+  successors of the write result. A complete write returns to the caller.
+  Failure exits with status 1, including after a proper prefix. The
+  no-argument caller already exits with status 1. Lean rejects redirecting
+  the descriptor, changing the exit status and returning after failure.
+  This assumes the checked Linux write loop, a clear stdout flag at entry,
+  stable descriptors and returning calls. A reader that never drains a
+  blocking pipe can keep the command waiting.
 * For the 12 executables using enter_with_policy, returning setup and
   handler errors request the diagnostic plus one newline on descriptor 2.
   With any finite stream of replies, a completed diagnostic attempt
@@ -554,8 +565,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,317 | 14,317 |
-| Blocks | 275,959 | 275,941 |
-| Blocks in bodies with local checks | 275,959 | 275,941 |
+| Blocks | 275,913 | 275,895 |
+| Blocks in bodies with local checks | 275,913 | 275,895 |
 | Acyclic bodies | 12,449 | 12,450 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
