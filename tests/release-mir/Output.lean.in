@@ -234,3 +234,59 @@ theorem booleanResult (truth : Bool) (stdout : Bytes) (format : Failure → Byte
   simp only [booleanOutput, write_all_sys, boolExit]
   cases (writeSpec (.os 5) stdout out 0).2 <;> cases truth <;>
     first | rfl | exact congrArg Status.exit ok
+
+-- PID 1 enters the supervisor without issuing a CLI request. Otherwise,
+-- test the actual argv before permitting the version write.
+def versionCLI (e : CLI.Checked.Entry) (rs : List Reply) : Option (Bytes × Status) :=
+  match e with
+  | .boot => none
+  | .reject n => some ([], .exit n)
+  | .run xs =>
+    if xs.length = 2 ∧ xs[1]? = some "--version" then some (version rs)
+    else some ([], .invalid)
+
+theorem versionEntry (pid : Nat) (exe : String) (p : CLI.Checked.Probe)
+    (o : CLI.Checked.OpenNull) (rs : List Reply) :
+    versionCLI (CLI.Checked.entry pid 2 false p o [some exe,some "--version"]).2 rs =
+      if pid = 1 then none else
+      if (CLI.Checked.expected p o).2 then
+        let text := "rust-init 1.0.2\n".toUTF8.data.toList
+        let w := writeSpec (.other "short write") text rs 0
+        some (accepted w.1 rs, match w.2 with
+          | .done => .exit 0
+          | .failed _ => .exit 1
+          | .pending _ => .waiting
+          | .outOfRange => .invalid)
+      else some ([], .exit 2) := by
+  rw [CLI.Checked.start]
+  by_cases h : pid = 1
+  · simp [h, versionCLI]
+  · cases ok : (CLI.Checked.expected p o).2 <;>
+      simp [h, ok, versionCLI, List.mapM_cons, versionResult]
+
+inductive BootStep where
+  | mask (bits : Nat)
+  | logging_init | logging_log | mount_proc_early | mount_virtual_fs
+  | stdio (close : Option Nat)
+  | mkdir (path : String) | mode (bits : Nat) | chmod (path : String)
+  | signals
+
+def early (e : CLI.Checked.Entry) (failed : Bool) (replies : List (Option Nat)) : List BootStep :=
+  match e with
+  | .boot => if failed then @warning@ else @mounted@
+  | _ => []
+
+-- Calls return normally. An unsuccessful mount is logged and the
+-- supervisor still attempts descriptor repair before setting up signals.
+theorem earlyBoot (n : Int) (null : Bool) (argv : List (Option String))
+    (p : CLI.Checked.Probe) (o : CLI.Checked.OpenNull) (failed : Bool)
+    (replies : List (Option Nat)) :
+    let entry := CLI.Checked.entry 1 n null p o argv
+    let close := ((replies.takeWhile Option.isSome).filterMap id).find? (fun fd => fd ≥ 3)
+    entry.1 = [] ∧ early entry.2 failed replies =
+      [.mask 0o022, .logging_init, .logging_log, .mount_proc_early, .mount_virtual_fs] ++
+      (if failed then [.logging_log] else []) ++
+      [.logging_init, .stdio close, .mkdir "/run/rust-init", .mkdir "/run/rust-init/log",
+       .mode 0o755, .chmod "/run/rust-init", .mode 0o755, .chmod "/run/rust-init/log", .signals] := by
+  have h := Buf.Checked.linux_ensure_stdio (fun _ _ _ => replies)
+  cases failed <;> simp [CLI.Checked.start, early, h]

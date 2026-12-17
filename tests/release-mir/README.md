@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,353 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,347 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -168,9 +168,54 @@ image contains the Rust standard-library client. The [package probe](../rootfs/z
 failed partial local upgrade between two signed versions. The external
 provider is outside the Rustbox release MIR inventory.
 
+### Startup and PID 1
+
+The [startup reader](startup.py) matches seven bodies against
+[parameterized graphs](Startup.mir.in). It decodes the device literal,
+checks that both CLI runtimes use the same descriptor loop and binds the
+policy rows to the Startup declaration checked by the composition pass.
+The [eight Lean proofs](Startup.lean.in) cover the following behavior.
+
+* PID 1 skips argument conversion and CLI descriptor setup. Other callers
+  return 2 for a missing argument vector, a failed descriptor setup or
+  failed UTF-8 conversion. Successful conversion preserves argument order.
+* A descriptor probe other than EBADF never requests a replacement.
+  A closed stdout gets an unwritable, close-on-exec slot so a later file
+  cannot occupy it. The first failed reservation stops dispatch.
+* The 19 startup profiles agree with an independent table for inherited
+  descriptors, capability masks and limits. Intersection cannot add a
+  capability bit. Clamping preserves ordered soft and hard limits.
+  Given sorted distinct valid pipe descriptors and successful range
+  closes, the intervals cover exactly the other descriptors above 2.
+
+The reader also walks 1,900 guard cases per architecture. Each profile
+gets 36 pairs of credential results and 64 combinations of setup outcomes
+with distinct nonzero user and group IDs. It checks call order and the
+returned result. Some outcomes are injected at callee boundaries. Lean
+rejects six translated changes to the PID, stdout flags, CPU limit,
+ownership mask, first range and descriptor inheritance.
+
+The [entry and boot proofs](Output.lean.in) connect startup to the
+version response and to the first part of run_init. For either virtual
+mount result the reader follows the actual successors through signal
+setup. Lean checks the order of logging, mounts, descriptor repair,
+directory and mode requests and signal setup. It identifies the first
+surplus descriptor selected for close before any open failure.
+The proof assumes a stable PID, valid CRT storage, single-threaded
+descriptor setup and normally returning calls. It does not prove that
+mounts, permissions or signal installation succeed. The graph reader,
+operand translation, allocation, library and Linux contracts are trusted.
+
+Each target has 825 applet, 152 init-core and 367 init ABI bodies with
+local checks. Of these, 353 use the shared graph reader, including
+run_init, whose initial segment also has the composed proof above.
+The rest of the boot sequence, supervisor interleavings and shutdown
+still lack a single proof connecting executable behavior to a PID 1
+specification.
+
 ### From output requests to process status
 
-[Eight composition theorems](Output.lean.in) reuse the generated
+[Ten composition theorems](Output.lean.in) reuse the generated
 dispatch, CRT, Linux adapter and file proofs. Replay them with
 `lean "$out/aarch64-output.lean"` and the x86_64 equivalent.
 [The reader](output_path.py) also binds the errno load, the forwarding
@@ -216,7 +261,9 @@ python3 tests/release-mir/output_cases.py "$stage" "$packages" "$logs" "$build"
 
 Each guest exercises invalid invocations of every installed ELF with
 working stderr and with stderr directed to /dev/full. The version checks
-include all seven rust-init links. A [test-only program](output.rs)
+include all seven rust-init links. Closed descriptor checks include
+version and status output, silent success, diagnostics, invalid UTF-8,
+ordinary writes and the stdout seen by children of env and nice. A [test-only program](output.rs)
 links the same init ABI and exercises 0, 1, 511, 512, 513 and 4,097 byte
 writes. It replaces stdout with a writable file after the first print,
 checks whether a later fragment reached that file and independently
@@ -250,11 +297,11 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,315 | 14,315 |
-| Blocks | 275,614 | 275,596 |
-| Blocks in bodies with local checks | 275,614 | 275,596 |
+| Function bodies | 14,316 | 14,316 |
+| Blocks | 275,641 | 275,623 |
+| Blocks in bodies with local checks | 275,641 | 275,623 |
 | Acyclic bodies | 12,451 | 12,452 |
-| Cyclic bodies | 1,864 | 1,863 |
+| Cyclic bodies | 1,865 | 1,864 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
 
@@ -1619,13 +1666,13 @@ shadow. The guest checked mode 0600 on shadow.
 
 ## Platform operations
 
-The [reader](sysplatform.py) checks 183 graphs, 7,533 ARM64 blocks and
-7,534 x86_64 blocks, with 69 x86_64 graph variants. Of 91 promoted
+The [reader](sysplatform.py) checks 178 graphs, 7,363 ARM64 blocks and
+7,364 x86_64 blocks, with 68 x86_64 graph variants. Of 91 promoted
 constants, one poll list differs on x86_64. The comparison substitutes
 that exact line once. The [claims](Platform.lean.in) include terminal
 settings, publication decisions, partition entry offsets, worker counts
-and recursive split bounds. Lean rejected 183 altered claims. Graph
-comparison distinguished 44,775 ARM64 edits and 44,613 x86_64 edits.
+and recursive split bounds. Before the startup split, Lean rejected 183 altered
+claims and graph comparison distinguished 44,775 ARM64 edits and 44,613 x86_64 edits.
 
 Run `python3 tests/release-mir/platform_cases.py STAGE PACKAGES LOGS GNU_BIN`.
 Both profiles on both targets decoded Python gzip, xz and bzip2 fixtures
@@ -1951,12 +1998,11 @@ installation or physical device shutdown.
 
 ## PID 1 Linux interfaces
 
-[The reader](initplatform.py) matches the last 46 rustbox-init-abi
-bodies (1,421 blocks), 27 promoted constants and 13 target variants.
+[The reader](initplatform.py) matches 45 rustbox-init-abi
+bodies (1,392 blocks), 27 promoted constants and 12 target variants.
 It checks the branch leading to truncation in file copy, the
-same-inode error path and five terminal rate mappings. The startup
-signature differs because the target C character types differ.
-Graph comparisons detected 7,568 edits on ARM64 and 7,570 on x86_64.
+same-inode error path and five terminal rate mappings. Before the startup split,
+graph comparisons detected 7,568 edits on ARM64 and 7,570 on x86_64.
 [Lean](InitPlatform.lean.in) rejected 46 altered claims. The claims
 cover local properties such as copy identity, timeout conversion,
 argument preservation and progress on positive reads. They assume

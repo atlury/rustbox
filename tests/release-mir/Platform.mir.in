@@ -5035,51 +5035,6 @@ goto -> bb11;
 _27 = [move _28, const sandbox::ALLOW]; _26 = <alloc::vec::Vec<sock_filter> as Extend<sock_filter>>::extend::<[sock_filter; 2]>(copy _2, move _27) -> [return: bb18, unwind unreachable];
 goto -> bb3;
 
-rustbox_sys caps fn limit_caps(_1: Startup) -> Result<(), alloc::string::String> {
-_2 = [const 537396514_u32, const 0_u32]; _3 = [const 0_u32; 6]; _5 = discriminant(_1); switchInt(move _5) -> [0: bb11, 1: bb11, 2: bb7, 3: bb10, 4: bb8, 5: bb3, 6: bb4, 7: bb5, 8: bb7, 9: bb6, 10: bb2, 11: bb2, 12: bb7, 13: bb9, 14: bb12, 15: bb13, 16: bb15, 17: bb16, 18: bb14, otherwise: bb1];
-unreachable;
-_4 = const 2097152_u64; goto -> bb42;
-_4 = const 134217728_u64; goto -> bb42;
-_4 = const 65536_u64; goto -> bb42;
-_4 = const 262336_u64; goto -> bb42;
-_4 = const 192_u64; goto -> bb42;
-_0 = Result::<(), alloc::string::String>::Ok(const ()); goto -> bb40;
-_4 = const 32_u64; goto -> bb42;
-_4 = const 8388608_u64; goto -> bb42;
-_4 = const 9_u64; goto -> bb42;
-_4 = const 0_u64; goto -> bb33;
-_4 = const 17179869184_u64; goto -> bb42;
-_4 = const 4096_u64; goto -> bb42;
-_4 = const 33554432_u64; goto -> bb42;
-_4 = const 2147483648_u64; goto -> bb42;
-_4 = const 5120_u64; goto -> bb42;
-_13 = &mut _6; _12 = copy _13 as &mut [u32] (PointerCoercion(Unsize, Implicit)); _11 = core::slice::<impl [u32]>::as_mut_ptr(move _12) -> [return: bb18, unwind unreachable];
-_7 = syscall(const 90_i64, move _8, move _11) -> [return: bb19, unwind unreachable];
-switchInt(copy _7) -> [0: bb22, otherwise: bb20];
-_14 = failure(const "capget") -> [return: bb21, unwind unreachable];
-_0 = Result::<(), alloc::string::String>::Err(move _14); goto -> bb40;
-_19 = copy _4; _18 = move _19 as u32 (IntToInt); _17 = (const 0_usize, move _18); _22 = Shr(move _4, const 32_i32); _21 = move _22 as u32 (IntToInt); _20 = (const 3_usize, move _21); _16 = [move _17, move _20]; _15 = <[(usize, u32); 2] as IntoIterator>::into_iter(move _16) -> [return: bb23, unwind unreachable];
-_23 = move _15; goto -> bb24;
-_25 = &mut _23; _24 = <core::array::IntoIter<(usize, u32), 2> as Iterator>::next(move _25) -> [return: bb25, unwind unreachable];
-_26 = discriminant(_24); switchInt(move _26) -> [0: bb27, 1: bb26, otherwise: bb1];
-_27 = copy (((_24 as Some).0: (usize, u32)).0: usize); _28 = copy (((_24 as Some).0: (usize, u32)).1: u32); _30 = Lt(copy _27, const 6_usize); assert(copy _30, "index out of bounds: the length is {} but the index is {}", const 6_usize, copy _27) -> [success: bb28, unwind unreachable];
-drop(_23) -> [return: bb32, unwind unreachable];
-_29 = copy _6[_27]; assert(copy _30, "index out of bounds: the length is {} but the index is {}", const 6_usize, copy _27) -> [success: bb29, unwind unreachable];
-_3[_27] = BitAnd(move _29, copy _28); assert(copy _30, "index out of bounds: the length is {} but the index is {}", const 6_usize, copy _27) -> [success: bb30, unwind unreachable];
-_31 = copy _3[_27]; _32 = Add(copy _27, const 1_usize); _33 = Lt(copy _32, const 6_usize); assert(move _33, "index out of bounds: the length is {} but the index is {}", const 6_usize, copy _32) -> [success: bb31, unwind unreachable];
-_3[_32] = move _31; goto -> bb24;
-goto -> bb33;
-_37 = &_2; _36 = copy _37 as &[u32] (PointerCoercion(Unsize, Implicit)); _35 = core::slice::<impl [u32]>::as_ptr(move _36) -> [return: bb34, unwind unreachable];
-_40 = &_3; _39 = copy _40 as &[u32] (PointerCoercion(Unsize, Implicit)); _38 = core::slice::<impl [u32]>::as_ptr(move _39) -> [return: bb35, unwind unreachable];
-_34 = syscall(const 91_i64, move _35, move _38) -> [return: bb36, unwind unreachable];
-switchInt(copy _34) -> [0: bb39, otherwise: bb37];
-_41 = failure(const "capset") -> [return: bb38, unwind unreachable];
-_0 = Result::<(), alloc::string::String>::Err(move _41); goto -> bb40;
-_0 = Result::<(), alloc::string::String>::Ok(const ()); goto -> bb41;
-goto -> bb41;
-return;
-_6 = [const 0_u32; 6]; _10 = &_2; _9 = copy _10 as &[u32] (PointerCoercion(Unsize, Implicit)); _8 = core::slice::<impl [u32]>::as_ptr(move _9) -> [return: bb17, unwind unreachable];
-
 rustbox_sys fileReader fn file_reader(_1: &[u8]) -> Result<stream::Reader, i32> {
 _4 = pin_file(move _1) -> [return: bb1, unwind unreachable];
 _3 = <Result<Fd, i32> as Try>::branch(move _4) -> [return: bb2, unwind unreachable];
@@ -6954,144 +6909,9 @@ _2 = alloc::fmt::format(move _3) -> [return: bb5, unwind unreachable];
 _0 = must_use::<alloc::string::String>(move _2) -> [return: bb6, unwind unreachable];
 return;
 
-rustbox_sys initArgs fn init_args(_1: Startup, _2: &[&[u8]]) -> Result<(), alloc::string::String> {
-_3 = const 0_u32; _4 = const 0_u32; _5 = const 0_u32; _6 = getauxval(const 23_u64) -> [return: bb1, unwind unreachable];
-switchInt(copy _6) -> [0: bb3, otherwise: bb2];
-goto -> bb17;
-_8 = &raw mut _3; _9 = &raw mut _4; _10 = &raw mut _5; _7 = getresuid(move _8, move _9, move _10) -> [return: bb4, unwind unreachable];
-switchInt(copy _7) -> [0: bb6, otherwise: bb5];
-goto -> bb17;
-_12 = copy _3; _13 = copy _4; _11 = Ne(move _12, move _13); switchInt(move _11) -> [0: bb8, otherwise: bb7];
-goto -> bb17;
-_15 = copy _4; _16 = copy _5; _14 = Ne(move _15, move _16); switchInt(move _14) -> [0: bb10, otherwise: bb9];
-goto -> bb17;
-_18 = &raw mut _3; _19 = &raw mut _4; _20 = &raw mut _5; _17 = getresgid(move _18, move _19, move _20) -> [return: bb11, unwind unreachable];
-switchInt(copy _17) -> [0: bb13, otherwise: bb12];
-goto -> bb17;
-_22 = copy _3; _23 = copy _4; _21 = Ne(move _22, move _23); switchInt(move _21) -> [0: bb15, otherwise: bb14];
-goto -> bb17;
-_25 = copy _4; _26 = copy _5; _24 = Ne(move _25, move _26); switchInt(move _24) -> [0: bb19, otherwise: bb16];
-goto -> bb17;
-_27 = <&str as Into<alloc::string::String>>::into(const "refusing elevated invocation") -> [return: bb18, unwind unreachable];
-_0 = Result::<(), alloc::string::String>::Err(move _27); goto -> bb50;
-_28 = prctl(const 38_i32, const 1_i32, const 0_i32, const 0_i32, const 0_i32) -> [return: bb20, unwind unreachable];
-switchInt(copy _28) -> [0: bb23, otherwise: bb21];
-_29 = failure(const "no_new_privs") -> [return: bb22, unwind unreachable];
-_0 = Result::<(), alloc::string::String>::Err(move _29); goto -> bb50;
-_30 = discriminant(_1); switchInt(copy _30) -> [2: bb25, 12: bb25, otherwise: bb24];
-switchInt(copy _30) -> [0: bb27, 1: bb27, otherwise: bb26];
-goto -> bb35;
-_2 = const init_args::promoted[0] as &[&[u8]] (PointerCoercion(Unsize, Implicit)); goto -> bb28;
-goto -> bb28;
-_32 = close_extra_fds(move _2) -> [return: bb29, unwind unreachable];
-_31 = <Result<(), alloc::string::String> as Try>::branch(move _32) -> [return: bb30, unwind unreachable];
-_33 = discriminant(_31); switchInt(move _33) -> [0: bb32, 1: bb33, otherwise: bb31];
-unreachable;
-goto -> bb35;
-_34 = move ((_31 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _34) -> [return: bb34, unwind unreachable];
-goto -> bb50;
-_36 = limit_caps(copy _1) -> [return: bb36, unwind unreachable];
-_35 = <Result<(), alloc::string::String> as Try>::branch(move _36) -> [return: bb37, unwind unreachable];
-_37 = discriminant(_35); switchInt(move _37) -> [0: bb38, 1: bb39, otherwise: bb31];
-switchInt(copy _30) -> [2: bb42, 7: bb42, 8: bb42, 9: bb42, 12: bb42, otherwise: bb41];
-_38 = move ((_35 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _38) -> [return: bb40, unwind unreachable];
-goto -> bb50;
-_40 = limit_resources(copy _1) -> [return: bb43, unwind unreachable];
-goto -> bb48;
-_39 = <Result<(), alloc::string::String> as Try>::branch(move _40) -> [return: bb44, unwind unreachable];
-_41 = discriminant(_39); switchInt(move _41) -> [0: bb45, 1: bb46, otherwise: bb31];
-goto -> bb48;
-_42 = move ((_39 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _42) -> [return: bb47, unwind unreachable];
-goto -> bb50;
-_0 = init_stdio(move _1) -> [return: bb49, unwind unreachable];
-goto -> bb51;
-goto -> bb51;
-return;
-
-rustbox_sys closeExtra fn close_extra_fds(_1: &[&[u8]]) -> Result<(), alloc::string::String> {
-_4 = core::slice::<impl [&[u8]]>::iter(move _1) -> [return: bb1, unwind unreachable];
-_3 = <core::slice::Iter<'_, &[u8]> as Iterator>::filter_map::<u32, {closure@crates/rustbox-sys/src/lib.rs:87:44: 87:50}>(move _4, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:87:44: 87:50}) -> [return: bb2, unwind unreachable];
-_2 = <FilterMap<core::slice::Iter<'_, &[u8]>, {closure@crates/rustbox-sys/src/lib.rs:87:44: 87:50}> as Iterator>::collect::<alloc::vec::Vec<u32>>(move _3) -> [return: bb3, unwind unreachable];
-_7 = &mut _2; _6 = <alloc::vec::Vec<u32> as DerefMut>::deref_mut(move _7) -> [return: bb4, unwind unreachable];
-_5 = core::slice::<impl [u32]>::sort_unstable(move _6) -> [return: bb5, unwind unreachable];
-_9 = &mut _2; _8 = alloc::vec::Vec::<u32>::dedup(move _9) -> [return: bb6, unwind unreachable];
-_25 = const 3_u32; _13 = move _2; _12 = <alloc::vec::Vec<u32> as IntoIterator>::into_iter(move _13) -> [return: bb7, unwind unreachable];
-_14 = once::<u32>(const u32::MAX) -> [return: bb8, unwind unreachable];
-_11 = <alloc::vec::IntoIter<u32> as Iterator>::chain::<Once<u32>>(move _12, move _14) -> [return: bb9, unwind unreachable];
-_10 = <core::iter::Chain<alloc::vec::IntoIter<u32>, Once<u32>> as IntoIterator>::into_iter(move _11) -> [return: bb10, unwind unreachable];
-_15 = move _10; goto -> bb11;
-_17 = &mut _15; _16 = <core::iter::Chain<alloc::vec::IntoIter<u32>, Once<u32>> as Iterator>::next(move _17) -> [return: bb12, unwind unreachable];
-_18 = discriminant(_16); switchInt(move _18) -> [0: bb15, 1: bb14, otherwise: bb13];
-unreachable;
-_19 = copy ((_16 as Some).0: u32); _21 = copy _25; _20 = Lt(move _21, copy _19); switchInt(move _20) -> [0: bb21, otherwise: bb16];
-drop(_15) -> [return: bb24, unwind unreachable];
-_23 = Sub(copy _19, const 1_u32); _22 = syscall(const 436_i64, move _25, move _23, const 0_u32) -> [return: bb17, unwind unreachable];
-switchInt(copy _22) -> [0: bb20, otherwise: bb18];
-_24 = failure(const "close_range") -> [return: bb19, unwind unreachable];
-_0 = Result::<(), alloc::string::String>::Err(move _24); drop(_15) -> [return: bb25, unwind unreachable];
-goto -> bb22;
-goto -> bb22;
-_25 = core::num::<impl u32>::saturating_add(move _19, const 1_u32) -> [return: bb23, unwind unreachable];
-goto -> bb11;
-_0 = Result::<(), alloc::string::String>::Ok(const ()); goto -> bb26;
-goto -> bb26;
-return;
-
-rustbox_sys limits fn limit_resources(_1: Startup) -> Result<(), alloc::string::String> {
-_3 = [const (9_i32, 8589934592_u64), const (0_i32, 120_u64)]; _2 = <[(i32, u64); 2] as IntoIterator>::into_iter(move _3) -> [return: bb1, unwind unreachable];
-_4 = move _2; goto -> bb2;
-_6 = &mut _4; _5 = <core::array::IntoIter<(i32, u64), 2> as Iterator>::next(move _6) -> [return: bb3, unwind unreachable];
-_7 = discriminant(_5); switchInt(move _7) -> [0: bb6, 1: bb5, otherwise: bb4];
-unreachable;
-_8 = copy (((_5 as Some).0: (i32, u64)).0: i32); _9 = copy (((_5 as Some).0: (i32, u64)).1: u64); switchInt(copy _8) -> [0: bb7, otherwise: bb8];
-drop(_4) -> [return: bb20, unwind unreachable];
-_11 = discriminant(_1); _10 = Eq(copy _11, const 1_isize); switchInt(move _10) -> [0: bb8, otherwise: bb19];
-_12 = const rlimit {{ rlim_cur: 0_u64, rlim_max: 0_u64 }}; _14 = &raw mut _12; _13 = getrlimit(copy _8, move _14) -> [return: bb9, unwind unreachable];
-switchInt(copy _13) -> [0: bb12, otherwise: bb10];
-_15 = failure(const "getrlimit") -> [return: bb11, unwind unreachable];
-_0 = Result::<(), alloc::string::String>::Err(move _15); goto -> bb21;
-_17 = copy (_12.0: u64); _16 = <u64 as Ord>::min(move _17, copy _9) -> [return: bb13, unwind unreachable];
-(_12.0: u64) = move _16; _19 = copy (_12.1: u64); _18 = <u64 as Ord>::min(move _19, move _9) -> [return: bb14, unwind unreachable];
-(_12.1: u64) = move _18; _21 = &raw const _12; _20 = setrlimit(move _8, move _21) -> [return: bb15, unwind unreachable];
-switchInt(copy _20) -> [0: bb18, otherwise: bb16];
-_22 = failure(const "setrlimit") -> [return: bb17, unwind unreachable];
-_0 = Result::<(), alloc::string::String>::Err(move _22); goto -> bb21;
-goto -> bb2;
-goto -> bb2;
-_0 = Result::<(), alloc::string::String>::Ok(const ()); goto -> bb23;
-drop(_4) -> [return: bb22, unwind unreachable];
-goto -> bb23;
-return;
-
-rustbox_sys stdio fn init_stdio(_1: Startup) -> Result<(), alloc::string::String> {
-_2 = <core::ops::Range<i32> as IntoIterator>::into_iter(const core::ops::Range::<i32> {{ start: 0_i32, end: 3_i32 }}) -> [return: bb1, unwind unreachable];
-_3 = move _2; goto -> bb2;
-_5 = &mut _3; _4 = <core::ops::Range<i32> as Iterator>::next(move _5) -> [return: bb3, unwind unreachable];
-_6 = discriminant(_4); switchInt(move _6) -> [0: bb6, 1: bb5, otherwise: bb4];
-unreachable;
-_7 = copy ((_4 as Some).0: i32); _9 = fcntl(copy _7, const 1_i32) -> [return: bb7, unwind unreachable];
-_0 = Result::<(), alloc::string::String>::Ok(const ()); goto -> bb23;
-_8 = Lt(move _9, const 0_i32); switchInt(move _8) -> [0: bb21, otherwise: bb8];
-_11 = CStr::as_ptr(const Slice { alloc_id: alloc369, meta: 10 }: &CStr) -> [return: bb9, unwind unreachable];
-switchInt(copy _7) -> [1: bb10, otherwise: bb12];
-_14 = discriminant(_1); _13 = Eq(copy _14, const 2_isize); switchInt(move _13) -> [0: bb12, otherwise: bb11];
-_12 = const 2621440_i32; goto -> bb16;
-switchInt(copy _7) -> [0: bb13, otherwise: bb14];
-_12 = const 0_i32; goto -> bb15;
-_12 = const 1_i32; goto -> bb15;
-goto -> bb16;
-_10 = open64(move _11, move _12) -> [return: bb17, unwind unreachable];
-_15 = Ne(copy _10, copy _7); switchInt(move _15) -> [0: bb20, otherwise: bb18];
-_16 = failure(const "initialize standard descriptors") -> [return: bb19, unwind unreachable];
-_0 = Result::<(), alloc::string::String>::Err(move _16); goto -> bb23;
-goto -> bb22;
-goto -> bb22;
-goto -> bb2;
-return;
-
 rustbox_sys statFd fn stat(_1: i32) -> Result<libc::stat, alloc::string::String> {
 _2 = stat_raw(move _1) -> [return: bb1, unwind unreachable];
-_0 = Result::<libc::stat, i32>::map_err::<alloc::string::String, {closure@crates/rustbox-sys/src/lib.rs:158:26: 158:29}>(move _2, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:158:26: 158:29}) -> [return: bb2, unwind unreachable];
+_0 = Result::<libc::stat, i32>::map_err::<alloc::string::String, {closure@crates/rustbox-sys/src/lib.rs:142:26: 142:29}>(move _2, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:142:26: 142:29}) -> [return: bb2, unwind unreachable];
 return;
 
 rustbox_sys statRaw fn stat_raw(_1: i32) -> Result<libc::stat, i32> {
@@ -7133,7 +6953,7 @@ _16 = &mut _14; _15 = <core::slice::Iter<'_, &[u8]> as Iterator>::next(move _16)
 _17 = discriminant(_15); switchInt(move _17) -> [0: bb13, 1: bb12, otherwise: bb3];
 _86 = no_retag copy ((_15 as Some).0: &&[u8]); _18 = copy (*_86); _22 = core::slice::<impl [u8]>::iter(copy _18) -> [return: bb14, unwind unreachable];
 _60 = &_5; _59 = Option::<Fd>::as_ref(move _60) -> [return: bb51, unwind unreachable];
-_21 = &mut _22; _20 = <core::slice::Iter<'_, u8> as Iterator>::rposition::<{closure@crates/rustbox-sys/src/lib.rs:209:60: 209:64}>(move _21, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:209:60: 209:64}) -> [return: bb15, unwind unreachable];
+_21 = &mut _22; _20 = <core::slice::Iter<'_, u8> as Iterator>::rposition::<{closure@crates/rustbox-sys/src/lib.rs:193:60: 193:64}>(move _21, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:193:60: 193:64}) -> [return: bb15, unwind unreachable];
 _23 = discriminant(_20); switchInt(move _23) -> [0: bb16, 1: bb17, otherwise: bb3];
 _29 = array::<impl [u8; 1]>::as_slice(const b".") -> [return: bb20, unwind unreachable];
 _24 = copy ((_20 as Some).0: usize); _25 = core::ops::RangeToInclusive::<usize> { end: copy _24 }; _29 = <[u8] as Index<core::ops::RangeToInclusive<usize>>>::index(copy _18, move _25) -> [return: bb18, unwind unreachable];
@@ -7170,7 +6990,7 @@ _54 = failure(const "pin output directory") -> [return: bb48, unwind unreachable
 _0 = Result::<Source, alloc::string::String>::Err(move _54); goto -> bb70;
 _56 = &mut _11; _57 = Fd(copy _43); _55 = alloc::vec::Vec::<Fd>::push(move _56, move _57) -> [return: bb50, unwind unreachable];
 goto -> bb10;
-_58 = Option::<&Fd>::map_or::<i32, {closure@crates/rustbox-sys/src/lib.rs:228:39: 228:42}>(move _59, const 0_i32, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:228:39: 228:42}) -> [return: bb52, unwind unreachable];
+_58 = Option::<&Fd>::map_or::<i32, {closure@crates/rustbox-sys/src/lib.rs:212:39: 212:42}>(move _59, const 0_i32, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:212:39: 212:42}) -> [return: bb52, unwind unreachable];
 _63 = stat(copy _58) -> [return: bb53, unwind unreachable];
 _62 = <Result<libc::stat, alloc::string::String> as Try>::branch(move _63) -> [return: bb54, unwind unreachable];
 _64 = discriminant(_62); switchInt(move _64) -> [0: bb55, 1: bb56, otherwise: bb3];
@@ -7220,8 +7040,8 @@ return;
 
 rustbox_sys eachElf fn each_elf(_1: &[&[u8]], _2: impl FnMut(&[u8], &[u8]) -> Result<(), String>) -> Result<(), alloc::string::String> {
 _7 = core::slice::<impl [&[u8]]>::iter(copy _1) -> [return: bb1, unwind unreachable];
-_6 = <core::slice::Iter<'_, &[u8]> as Iterator>::map::<Result<Option<Fd>, alloc::string::String>, {closure@crates/rustbox-sys/src/lib.rs:259:14: 259:17}>(move _7, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:259:14: 259:17}) -> [return: bb2, unwind unreachable];
-_5 = <Map<core::slice::Iter<'_, &[u8]>, {closure@crates/rustbox-sys/src/lib.rs:259:14: 259:17}> as Iterator>::collect::<Result<alloc::vec::Vec<Option<Fd>>, alloc::string::String>>(move _6) -> [return: bb3, unwind unreachable];
+_6 = <core::slice::Iter<'_, &[u8]> as Iterator>::map::<Result<Option<Fd>, alloc::string::String>, {closure@crates/rustbox-sys/src/lib.rs:243:14: 243:17}>(move _7, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:243:14: 243:17}) -> [return: bb2, unwind unreachable];
+_5 = <Map<core::slice::Iter<'_, &[u8]>, {closure@crates/rustbox-sys/src/lib.rs:243:14: 243:17}> as Iterator>::collect::<Result<alloc::vec::Vec<Option<Fd>>, alloc::string::String>>(move _6) -> [return: bb3, unwind unreachable];
 _4 = <Result<alloc::vec::Vec<Option<Fd>>, alloc::string::String> as Try>::branch(move _5) -> [return: bb4, unwind unreachable];
 _8 = discriminant(_4); switchInt(move _8) -> [0: bb6, 1: bb7, otherwise: bb5];
 unreachable;
@@ -7240,7 +7060,7 @@ _22 = &mut _20; _21 = <Zip<core::slice::Iter<'_, &[u8]>, alloc::vec::IntoIter<Op
 _23 = discriminant(_21); switchInt(move _23) -> [0: bb20, 1: bb19, otherwise: bb5];
 _24 = copy (((_21 as Some).0: (&&[u8], core::option::Option<Fd>)).0: &&[u8]); _25 = move (((_21 as Some).0: (&&[u8], core::option::Option<Fd>)).1: core::option::Option<Fd>); _28 = &_25; _27 = Option::<Fd>::as_ref(move _28) -> [return: bb21, unwind unreachable];
 drop(_20) -> [return: bb41, unwind unreachable];
-_26 = Option::<&Fd>::map_or::<i32, {closure@crates/rustbox-sys/src/lib.rs:263:43: 263:46}>(move _27, const 0_i32, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:263:43: 263:46}) -> [return: bb22, unwind unreachable];
+_26 = Option::<&Fd>::map_or::<i32, {closure@crates/rustbox-sys/src/lib.rs:247:43: 247:46}>(move _27, const 0_i32, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:247:43: 247:46}) -> [return: bb22, unwind unreachable];
 _31 = &mut _2; _50 = no_retag copy (*_24); _41 = stat(copy _26) -> [return: bb23, unwind unreachable];
 _40 = <Result<libc::stat, alloc::string::String> as Try>::branch(move _41) -> [return: bb24, unwind unreachable];
 _42 = discriminant(_40); switchInt(move _42) -> [0: bb25, 1: bb26, otherwise: bb5];
@@ -7329,7 +7149,7 @@ rustbox_sys readBytes fn read_bytes(_1: i32, _2: usize, _3: &str, _4: &libc::sta
 _5 = alloc::vec::Vec::<u8>::new() -> [return: bb1, unwind unreachable];
 _8 = copy ((*_4).2: u32); _7 = BitAnd(move _8, const 61440_u32); _6 = Eq(move _7, const 32768_u32); switchInt(copy _6) -> [0: bb20, otherwise: bb2];
 _12 = copy ((*_4).8: i64); _11 = <usize as TryFrom<i64>>::try_from(move _12) -> [return: bb3, unwind unreachable];
-_14 = &_3; _13 = {closure@crates/rustbox-sys/src/lib.rs:309:56: 309:59} { too_large: copy _14 }; _10 = Result::<usize, TryFromIntError>::map_err::<&str, {closure@crates/rustbox-sys/src/lib.rs:309:56: 309:59}>(move _11, move _13) -> [return: bb4, unwind unreachable];
+_14 = &_3; _13 = {closure@crates/rustbox-sys/src/lib.rs:293:56: 293:59} { too_large: copy _14 }; _10 = Result::<usize, TryFromIntError>::map_err::<&str, {closure@crates/rustbox-sys/src/lib.rs:293:56: 293:59}>(move _11, move _13) -> [return: bb4, unwind unreachable];
 _9 = <Result<usize, &str> as Try>::branch(move _10) -> [return: bb5, unwind unreachable];
 _15 = discriminant(_9); switchInt(move _15) -> [0: bb7, 1: bb8, otherwise: bb6];
 unreachable;
@@ -7340,7 +7160,7 @@ _19 = <&str as Into<alloc::string::String>>::into(copy _3) -> [return: bb12, unw
 _23 = &mut _5; _24 = core::num::<impl usize>::saturating_add(move _17, const 1_usize) -> [return: bb13, unwind unreachable];
 _0 = Result::<alloc::vec::Vec<u8>, alloc::string::String>::Err(move _19); goto -> bb69;
 _22 = alloc::vec::Vec::<u8>::try_reserve_exact(move _23, move _24) -> [return: bb14, unwind unreachable];
-_21 = Result::<(), TryReserveError>::map_err::<&str, {closure@crates/rustbox-sys/src/lib.rs:314:22: 314:25}>(move _22, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:314:22: 314:25}) -> [return: bb15, unwind unreachable];
+_21 = Result::<(), TryReserveError>::map_err::<&str, {closure@crates/rustbox-sys/src/lib.rs:298:22: 298:25}>(move _22, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:298:22: 298:25}) -> [return: bb15, unwind unreachable];
 _20 = <Result<(), &str> as Try>::branch(move _21) -> [return: bb16, unwind unreachable];
 _25 = discriminant(_20); switchInt(move _25) -> [0: bb17, 1: bb18, otherwise: bb6];
 goto -> bb20;
@@ -7364,7 +7184,7 @@ goto -> bb62;
 _42 = <&str as Into<alloc::string::String>>::into(copy _3) -> [return: bb36, unwind unreachable];
 _0 = Result::<alloc::vec::Vec<u8>, alloc::string::String>::Err(move _42); goto -> bb66;
 _46 = &mut _5; _45 = alloc::vec::Vec::<u8>::try_reserve(move _46, move _34) -> [return: bb38, unwind unreachable];
-_44 = Result::<(), TryReserveError>::map_err::<&str, {closure@crates/rustbox-sys/src/lib.rs:336:26: 336:29}>(move _45, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:336:26: 336:29}) -> [return: bb39, unwind unreachable];
+_44 = Result::<(), TryReserveError>::map_err::<&str, {closure@crates/rustbox-sys/src/lib.rs:320:26: 320:29}>(move _45, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:320:26: 320:29}) -> [return: bb39, unwind unreachable];
 _43 = <Result<(), &str> as Try>::branch(move _44) -> [return: bb40, unwind unreachable];
 _47 = discriminant(_43); switchInt(move _47) -> [0: bb41, 1: bb42, otherwise: bb6];
 goto -> bb63;
@@ -7404,7 +7224,7 @@ switchInt(copy _52) -> [0: bb55, otherwise: bb56];
 
 rustbox_sys archive fn archive_session(_1: &[u8], _2: Option<&[u8]>) -> Result<ArchiveSession, alloc::string::String> {
 _6 = core::slice::<impl [u8]>::iter(copy _1) -> [return: bb1, unwind unreachable];
-_5 = &mut _6; _4 = <core::slice::Iter<'_, u8> as Iterator>::rposition::<{closure@crates/rustbox-sys/src/lib.rs:386:56: 386:60}>(move _5, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:386:56: 386:60}) -> [return: bb2, unwind unreachable];
+_5 = &mut _6; _4 = <core::slice::Iter<'_, u8> as Iterator>::rposition::<{closure@crates/rustbox-sys/src/lib.rs:370:56: 370:60}>(move _5, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:370:56: 370:60}) -> [return: bb2, unwind unreachable];
 _7 = discriminant(_4); switchInt(move _7) -> [0: bb4, 1: bb5, otherwise: bb3];
 unreachable;
 _13 = array::<impl [u8; 1]>::as_slice(const b".") -> [return: bb8, unwind unreachable];
@@ -7420,8 +7240,8 @@ goto -> bb21;
 _18 = &_3; _17 = <&[u8] as PartialEq<&[u8; 2]>>::eq(move _18, const archive_session::promoted[0]) -> [return: bb15, unwind unreachable];
 switchInt(move _17) -> [0: bb17, otherwise: bb16];
 goto -> bb21;
-_21 = core::slice::<impl [u8]>::split::<{closure@crates/rustbox-sys/src/lib.rs:393:25: 393:29}>(copy _13, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:393:25: 393:29}) -> [return: bb18, unwind unreachable];
-_20 = &mut _21; _19 = <core::slice::Split<'_, u8, {closure@crates/rustbox-sys/src/lib.rs:393:25: 393:29}> as Iterator>::any::<{closure@crates/rustbox-sys/src/lib.rs:393:45: 393:51}>(move _20, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:393:45: 393:51}) -> [return: bb19, unwind unreachable];
+_21 = core::slice::<impl [u8]>::split::<{closure@crates/rustbox-sys/src/lib.rs:377:25: 377:29}>(copy _13, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:377:25: 377:29}) -> [return: bb18, unwind unreachable];
+_20 = &mut _21; _19 = <core::slice::Split<'_, u8, {closure@crates/rustbox-sys/src/lib.rs:377:25: 377:29}> as Iterator>::any::<{closure@crates/rustbox-sys/src/lib.rs:377:45: 377:51}>(move _20, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:377:45: 377:51}) -> [return: bb19, unwind unreachable];
 switchInt(move _19) -> [0: bb23, otherwise: bb20];
 goto -> bb21;
 _22 = <&str as Into<alloc::string::String>>::into(const "invalid archive filename") -> [return: bb22, unwind unreachable];
@@ -7478,15 +7298,15 @@ goto -> bb74;
 _82 = &mut _69; _81 = alloc::vec::Vec::<u8>::push(move _82, const 47_u8) -> [return: bb73, unwind unreachable];
 goto -> bb74;
 _88 = &_52; _87 = Option::<Fd>::as_ref(move _88) -> [return: bb75, unwind unreachable];
-_90 = &_51; _89 = {closure@crates/rustbox-sys/src/lib.rs:427:14: 427:18} { proc_fds: copy _90 }; _86 = Option::<&Fd>::map::<Result<alloc::vec::Vec<u8>, alloc::string::String>, {closure@crates/rustbox-sys/src/lib.rs:427:14: 427:18}>(move _87, move _89) -> [return: bb76, unwind unreachable];
+_90 = &_51; _89 = {closure@crates/rustbox-sys/src/lib.rs:411:14: 411:18} { proc_fds: copy _90 }; _86 = Option::<&Fd>::map::<Result<alloc::vec::Vec<u8>, alloc::string::String>, {closure@crates/rustbox-sys/src/lib.rs:411:14: 411:18}>(move _87, move _89) -> [return: bb76, unwind unreachable];
 _85 = Option::<Result<alloc::vec::Vec<u8>, alloc::string::String>>::transpose(move _86) -> [return: bb77, unwind unreachable];
 _84 = <Result<Option<alloc::vec::Vec<u8>>, alloc::string::String> as Try>::branch(move _85) -> [return: bb78, unwind unreachable];
 _91 = discriminant(_84); switchInt(move _91) -> [0: bb79, 1: bb80, otherwise: bb3];
-_93 = move ((_84 as Continue).0: core::option::Option<alloc::vec::Vec<u8>>); _83 = Option::<alloc::vec::Vec<u8>>::map::<alloc::vec::Vec<u8>, {closure@crates/rustbox-sys/src/lib.rs:429:14: 429:21}>(move _93, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:429:14: 429:21}) -> [return: bb82, unwind unreachable];
+_93 = move ((_84 as Continue).0: core::option::Option<alloc::vec::Vec<u8>>); _83 = Option::<alloc::vec::Vec<u8>>::map::<alloc::vec::Vec<u8>, {closure@crates/rustbox-sys/src/lib.rs:413:14: 413:21}>(move _93, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:413:14: 413:21}) -> [return: bb82, unwind unreachable];
 _92 = move ((_84 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<ArchiveSession, alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _92) -> [return: bb81, unwind unreachable];
 goto -> bb131;
 _96 = &_83; _95 = Option::<alloc::vec::Vec<u8>>::as_ref(move _96) -> [return: bb83, unwind unreachable];
-_98 = &_69; _97 = {closure@crates/rustbox-sys/src/lib.rs:435:40: 435:43} { parent: copy _98 }; _94 = Option::<&alloc::vec::Vec<u8>>::is_some_and::<{closure@crates/rustbox-sys/src/lib.rs:435:40: 435:43}>(move _95, move _97) -> [return: bb84, unwind unreachable];
+_98 = &_69; _97 = {closure@crates/rustbox-sys/src/lib.rs:419:40: 419:43} { parent: copy _98 }; _94 = Option::<&alloc::vec::Vec<u8>>::is_some_and::<{closure@crates/rustbox-sys/src/lib.rs:419:40: 419:43}>(move _95, move _97) -> [return: bb84, unwind unreachable];
 switchInt(move _94) -> [0: bb87, otherwise: bb85];
 _99 = <&str as Into<alloc::string::String>>::into(const "archive output is outside the build root") -> [return: bb86, unwind unreachable];
 _0 = Result::<ArchiveSession, alloc::string::String>::Err(move _99); goto -> bb130;
@@ -7596,7 +7416,7 @@ drop(_5) -> [return: bb17, unwind unreachable];
 goto -> bb18;
 return;
 
-rustbox_sys member fn <impl at crates/rustbox-sys/src/lib.rs:565:1: 565:20>::member_name(_1: &ArchiveSession, _2: &[u8], _3: bool) -> Result<alloc::vec::Vec<u8>, alloc::string::String> {
+rustbox_sys member fn <impl at crates/rustbox-sys/src/lib.rs:549:1: 549:20>::member_name(_1: &ArchiveSession, _2: &[u8], _3: bool) -> Result<alloc::vec::Vec<u8>, alloc::string::String> {
 _6 = &((*_1).2: alloc::vec::Vec<u8>); _5 = alloc::vec::Vec::<u8>::as_slice(move _6) -> [return: bb1, unwind unreachable];
 _4 = core::slice::<impl [u8]>::strip_prefix::<[u8]>(copy _2, move _5) -> [return: bb2, unwind unreachable];
 _7 = discriminant(_4); switchInt(move _7) -> [1: bb3, 0: bb8, otherwise: bb12];
@@ -7625,11 +7445,11 @@ _25 = alloc::vec::Vec::<u8>::new() -> [return: bb26, unwind unreachable];
 _0 = Result::<alloc::vec::Vec<u8>, alloc::string::String>::Ok(move _24); goto -> bb51;
 _30 = &((*_1).2: alloc::vec::Vec<u8>); _32 = alloc::vec::Vec::<u8>::len(move _16) -> [return: bb27, unwind unreachable];
 _31 = core::ops::RangeFrom::<usize> { start: move _32 }; _29 = <alloc::vec::Vec<u8> as Index<core::ops::RangeFrom<usize>>>::index(move _30, move _31) -> [return: bb28, unwind unreachable];
-_28 = core::slice::<impl [u8]>::split::<{closure@crates/rustbox-sys/src/lib.rs:606:20: 606:24}>(move _29, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:606:20: 606:24}) -> [return: bb29, unwind unreachable];
-_27 = <core::slice::Split<'_, u8, {closure@crates/rustbox-sys/src/lib.rs:606:20: 606:24}> as Iterator>::filter::<{closure@crates/rustbox-sys/src/lib.rs:607:21: 607:24}>(move _28, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:607:21: 607:24}) -> [return: bb30, unwind unreachable];
-_26 = <Filter<core::slice::Split<'_, u8, {closure@crates/rustbox-sys/src/lib.rs:606:20: 606:24}>, {closure@crates/rustbox-sys/src/lib.rs:607:21: 607:24}> as IntoIterator>::into_iter(move _27) -> [return: bb31, unwind unreachable];
+_28 = core::slice::<impl [u8]>::split::<{closure@crates/rustbox-sys/src/lib.rs:590:20: 590:24}>(move _29, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:590:20: 590:24}) -> [return: bb29, unwind unreachable];
+_27 = <core::slice::Split<'_, u8, {closure@crates/rustbox-sys/src/lib.rs:590:20: 590:24}> as Iterator>::filter::<{closure@crates/rustbox-sys/src/lib.rs:591:21: 591:24}>(move _28, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:591:21: 591:24}) -> [return: bb30, unwind unreachable];
+_26 = <Filter<core::slice::Split<'_, u8, {closure@crates/rustbox-sys/src/lib.rs:590:20: 590:24}>, {closure@crates/rustbox-sys/src/lib.rs:591:21: 591:24}> as IntoIterator>::into_iter(move _27) -> [return: bb31, unwind unreachable];
 _33 = move _26; goto -> bb32;
-_35 = &mut _33; _34 = <Filter<core::slice::Split<'_, u8, {closure@crates/rustbox-sys/src/lib.rs:606:20: 606:24}>, {closure@crates/rustbox-sys/src/lib.rs:607:21: 607:24}> as Iterator>::next(move _35) -> [return: bb33, unwind unreachable];
+_35 = &mut _33; _34 = <Filter<core::slice::Split<'_, u8, {closure@crates/rustbox-sys/src/lib.rs:590:20: 590:24}>, {closure@crates/rustbox-sys/src/lib.rs:591:21: 591:24}> as Iterator>::next(move _35) -> [return: bb33, unwind unreachable];
 _36 = discriminant(_34); switchInt(move _36) -> [0: bb35, 1: bb34, otherwise: bb12];
 _37 = copy ((_34 as Some).0: &[u8]); _39 = &_25; _38 = alloc::vec::Vec::<u8>::is_empty(move _39) -> [return: bb36, unwind unreachable];
 _54 = &mut _25; _53 = alloc::vec::Vec::<u8>::extend_from_slice(move _54, move _23) -> [return: bb50, unwind unreachable];
@@ -7651,7 +7471,7 @@ _55 = move _25; _0 = Result::<alloc::vec::Vec<u8>, alloc::string::String>::Ok(mo
 goto -> bb52;
 return;
 
-rustbox_sys existing fn <impl at crates/rustbox-sys/src/lib.rs:565:1: 565:20>::existing(_1: &ArchiveSession, _2: usize) -> Result<Option<ArchiveFile>, alloc::string::String> {
+rustbox_sys existing fn <impl at crates/rustbox-sys/src/lib.rs:549:1: 549:20>::existing(_1: &ArchiveSession, _2: usize) -> Result<Option<ArchiveFile>, alloc::string::String> {
 _3 = copy ((*_1).5: bool); switchInt(move _3) -> [0: bb1, otherwise: bb2];
 _4 = Option::<ArchiveFile>::None; _0 = Result::<Option<ArchiveFile>, alloc::string::String>::Ok(move _4); goto -> bb9;
 _7 = copy (((*_1).4: Fd).0: i32); _6 = lseek(move _7, const 0_i64, const 0_i32) -> [return: bb3, unwind unreachable];
@@ -7663,7 +7483,7 @@ _0 = Result::<ArchiveFile, alloc::string::String>::map::<Option<ArchiveFile>, fn
 goto -> bb9;
 return;
 
-rustbox_sys openInput fn <impl at crates/rustbox-sys/src/lib.rs:565:1: 565:20>::open_input(_1: &ArchiveSession, _2: &[u8], _3: i32) -> Result<Fd, alloc::string::String> {
+rustbox_sys openInput fn <impl at crates/rustbox-sys/src/lib.rs:549:1: 549:20>::open_input(_1: &ArchiveSession, _2: &[u8], _3: i32) -> Result<Fd, alloc::string::String> {
 _11 = path(move _2) -> [return: bb1, unwind unreachable];
 _10 = <Result<alloc::ffi::CString, alloc::string::String> as Try>::branch(move _11) -> [return: bb2, unwind unreachable];
 _12 = discriminant(_10); switchInt(move _12) -> [0: bb4, 1: bb5, otherwise: bb3];
@@ -7681,7 +7501,7 @@ _17 = Fd(copy _4); _0 = Result::<Fd, alloc::string::String>::Ok(move _17); goto 
 goto -> bb15;
 return;
 
-rustbox_sys write fn <impl at crates/rustbox-sys/src/lib.rs:565:1: 565:20>::write(_1: ArchiveSession, _2: alloc::vec::Vec<alloc::vec::Vec<u8>>) -> Result<(), alloc::string::String> {
+rustbox_sys write fn <impl at crates/rustbox-sys/src/lib.rs:549:1: 549:20>::write(_1: ArchiveSession, _2: alloc::vec::Vec<alloc::vec::Vec<u8>>) -> Result<(), alloc::string::String> {
 _86 = const true; _4 = copy ((_1.4: Fd).0: i32); _3 = ftruncate(move _4, const 0_i64) -> [return: bb1, unwind unreachable];
 switchInt(copy _3) -> [0: bb4, otherwise: bb2];
 _5 = failure(const "truncate archive output") -> [return: bb3, unwind unreachable];
@@ -7807,10 +7627,10 @@ _43 = &_8; _42 = alloc::vec::Vec::<((u64, u64), Fd, &[u8])>::len(move _43) -> [r
 _44 = Lt(copy _42, copy _4); assert(move _44, "index out of bounds: the length is {} but the index is {}", copy _4, copy _42) -> [success: bb34, unwind unreachable];
 _41 = copy (*_2)[_42]; _45 = &mut _8; _47 = move _29; _46 = (copy _38, move _47, copy _41); _16 = alloc::vec::Vec::<((u64, u64), Fd, &[u8])>::push(move _45, move _46) -> [return: bb35, unwind unreachable];
 goto -> bb10;
-_48 = core::slice::<impl [((u64, u64), Fd, &[u8])]>::sort_unstable_by_key::<(u64, u64), {closure@crates/rustbox-sys/src/lib.rs:773:38: 773:41}>(move _49, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:773:38: 773:41}) -> [return: bb37, unwind unreachable];
+_48 = core::slice::<impl [((u64, u64), Fd, &[u8])]>::sort_unstable_by_key::<(u64, u64), {closure@crates/rustbox-sys/src/lib.rs:757:38: 757:41}>(move _49, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:757:38: 757:41}) -> [return: bb37, unwind unreachable];
 _55 = &_8; _54 = <alloc::vec::Vec<((u64, u64), Fd, &[u8])> as Deref>::deref(move _55) -> [return: bb38, unwind unreachable];
 _53 = core::slice::<impl [((u64, u64), Fd, &[u8])]>::windows(move _54, const 2_usize) -> [return: bb39, unwind unreachable];
-_52 = &mut _53; _51 = <Windows<'_, ((u64, u64), Fd, &[u8])> as Iterator>::any::<{closure@crates/rustbox-sys/src/lib.rs:774:35: 774:38}>(move _52, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:774:35: 774:38}) -> [return: bb40, unwind unreachable];
+_52 = &mut _53; _51 = <Windows<'_, ((u64, u64), Fd, &[u8])> as Iterator>::any::<{closure@crates/rustbox-sys/src/lib.rs:758:35: 758:38}>(move _52, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:758:35: 758:38}) -> [return: bb40, unwind unreachable];
 switchInt(move _51) -> [0: bb43, otherwise: bb41];
 _56 = <&str as Into<alloc::string::String>>::into(const "outputs refer to the same file") -> [return: bb42, unwind unreachable];
 _0 = Result::<(), alloc::string::String>::Err(move _56); goto -> bb91;
@@ -7882,7 +7702,7 @@ switchInt(copy _2) -> [0: bb4, otherwise: bb2];
 _4 = failure(const "clock_gettime") -> [return: bb3, unwind unreachable];
 _0 = Result::<u64, alloc::string::String>::Err(move _4); goto -> bb7;
 _6 = copy (_1.0: i64); _5 = <u64 as TryFrom<i64>>::try_from(move _6) -> [return: bb5, unwind unreachable];
-_0 = Result::<u64, TryFromIntError>::map_err::<alloc::string::String, {closure@crates/rustbox-sys/src/lib.rs:822:38: 822:41}>(move _5, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:822:38: 822:41}) -> [return: bb6, unwind unreachable];
+_0 = Result::<u64, TryFromIntError>::map_err::<alloc::string::String, {closure@crates/rustbox-sys/src/lib.rs:806:38: 806:41}>(move _5, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:806:38: 806:41}) -> [return: bb6, unwind unreachable];
 goto -> bb7;
 return;
 

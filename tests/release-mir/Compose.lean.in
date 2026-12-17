@@ -57,7 +57,7 @@ theorem unchanged {S : Type} (w : World) (step : S → Action → S)
     exact ih (fun x hx => failed x (by simp [hx]))
 
 -- Execute and Niceness, with the first failing guard or all eight passed.
--- Fields denote close_extra_fds, limit_resources, and entry to init_stdio.
+-- Fields denote close_extra_fds, limit_resources, and entry to reserve_stdio.
 theorem wrapperPaths : ∀ i : Fin 18,
     startup[i.val]? = some (false, false, decide (i.val % 9 = 8)) := by decide
 

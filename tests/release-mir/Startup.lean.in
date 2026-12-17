@@ -1,0 +1,225 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+-- Normal CLI startup. A probe supplies the fcntl result and errno.
+-- A successful open returns the lowest free descriptor.
+abbrev Probe := Nat → Nat → Int × Nat
+abbrev OpenNull := Nat → Nat → Int
+inductive Event where
+  | check (fd op : Nat)
+  | reserve (fd flags : Nat)
+  deriving DecidableEq
+abbrev Result := List Event × Bool
+
+def attempts (probe : Probe) (openNull : OpenNull) : List Nat → Result
+  | [] => ([], true)
+  | i :: rest =>
+    let r := probe i @getfd@
+    let next := attempts probe openNull rest
+    let tail := if r.1 ≥ 0 then next else
+      if r.2 ≠ @badfd@ then ([], false) else
+      let f := if i = 0 then @input@ else if i = 1 then @output@ else @error@
+      let after := if openNull i f ≠ i then ([], false) else next
+      (.reserve i f :: after.1, after.2)
+    (.check i @getfd@ :: tail.1, tail.2)
+
+def reserve (p : Probe) (o : OpenNull) :=
+  attempts p o (List.range' @first@ (@end@ - @first@))
+
+-- Independent specification in descriptor order. Closed stdout must be
+-- unwritable, and must disappear when an exec succeeds.
+def slot (p : Probe) (o : OpenNull) (i f : Nat) (next : Result) : Result :=
+  if (p i 1).1 < 0 then
+    if (p i 1).2 = 9 then
+      if o i f = i then (.check i 1 :: .reserve i f :: next.1, next.2)
+      else ([.check i 1, .reserve i f], false)
+    else ([.check i 1], false)
+  else (.check i 1 :: next.1, next.2)
+
+def expected (p : Probe) (o : OpenNull) :=
+  slot p o 0 0 (slot p o 1 (0x200000 + 0x80000) (slot p o 2 1 ([],true)))
+
+private theorem one (p : Probe) (o : OpenNull) (i : Nat) (xs : List Nat) :
+    attempts p o (i :: xs) =
+      slot p o i (if i = 0 then 0 else if i = 1 then 0x280000 else 1) (attempts p o xs) := by
+  simp only [attempts, slot]
+  grind
+
+theorem stdio (p : Probe) (o : OpenNull) : reserve p o = expected p o := by
+  change attempts p o [0,1,2] = _
+  rw [one, one, one]
+  rfl
+
+theorem initStdio (p : Probe) (o : OpenNull) (i flags : Nat)
+    (h : Event.reserve i flags ∈ (reserve p o).1) :
+    i < 3 ∧ (i = 1 → flags = 0x280000) := by
+  have aux (xs : List Nat) (mem : Event.reserve i flags ∈ (attempts p o xs).1) :
+      i ∈ xs ∧ (i = 1 → flags = 0x280000) := by
+    induction xs with
+    | nil => simp [attempts] at mem
+    | cons a xs ih =>
+      simp only [attempts] at mem
+      simp only [List.mem_cons] at *; grind
+  obtain ⟨m, f⟩ := aux [0,1,2] h
+  simp at m
+  exact ⟨by omega, f⟩
+
+-- The adapter converts argv incrementally. A failed UTF-8 conversion
+-- stops before dispatch. PID 1 bypasses every CLI argument and fd check.
+inductive Entry where
+  | boot | reject (status : Nat) | run (args : List String)
+  deriving DecidableEq
+
+def collect (acc : List String) : List (Option String) → Entry
+  | [] => .run acc
+  | none :: _ => .reject @utf8@
+  | some a :: rest => collect (acc ++ [a]) rest
+
+theorem converted (args : List (Option String)) (acc : List String) :
+    collect acc args = match args.mapM id with
+      | none => .reject 2
+      | some xs => .run (acc ++ xs) := by
+  induction args generalizing acc with
+  | nil => simp [collect]
+  | cons a args ih =>
+    cases a with
+    | none => simp [collect, List.mapM_cons]
+    | some s => rw [collect, ih, List.mapM_cons]; cases args.mapM id <;> simp_all
+
+def entry (pid : Nat) (n : Int) (null : Bool) (p : Probe) (o : OpenNull)
+    (args : List (Option String)) : List Event × Entry :=
+  if pid = @pid@ then ([], .boot) else
+  if n < @minimum@ || null then ([], .reject @invalid@) else
+  let r := reserve p o
+  (r.1, if r.2 then collect [] args else .reject @invalid@)
+
+theorem start (pid : Nat) (n : Int) (null : Bool) (p : Probe) (o : OpenNull)
+    (args : List (Option String)) :
+    entry pid n null p o args =
+      if pid = 1 then ([], .boot) else
+      if null ∨ n ≤ 0 then ([], .reject 2) else
+      let r := expected p o
+      (r.1, match r.2, args.mapM id with
+       | true, some xs => .run xs
+       | _, _ => .reject 2) := by
+  have h : (decide (n < 1) || null) = true ↔ null ∨ n ≤ 0 := by simp; grind
+  simp only [entry, h, stdio, converted, List.nil_append]
+  cases (expected p o).2 <;> cases args.mapM id <;> rfl
+
+-- Discriminants are checked against the target declaration before replay.
+abbrev Mode := Fin 19
+inductive Extra | inherit | pipes | close deriving DecidableEq
+abbrev Policy := Extra × Option Nat × Option Nat × Option Nat
+
+def policy (m : Mode) : Policy :=
+  let extra := if m.val ∈ [@pass0@,@pass1@] then Extra.inherit else
+    if m.val ∈ [@named0@,@named1@] then Extra.pipes else Extra.close
+  let mask := match m.val with
+    | 0 | 1 => some @clearMask@
+    | 2 | 8 | 12 => none
+    | 3 => some @ownerMask@
+    | 4 => some @signalMask@
+    | 5 => some @nodeMask@
+    | 6 => some @moduleMask@
+    | 7 => some @chrootMask@
+    | 9 => some @switchMask@
+    | 10 | 11 => some @mountMask@
+    | 13 => some @priorityMask@
+    | 14 => some @logMask@
+    | 15 => some @netMask@
+    | 16 => some @fileMask@
+    | 17 => some @dhcpMask@
+    | _ => some @clockMask@
+  let free := m.val ∈ [@unlimited0@,@unlimited1@,@unlimited2@,@unlimited3@,@unlimited4@]
+  (extra, mask, if free then none else some @address@,
+   if free ∨ m.val = @skipCpu@ then none else some @cpu@)
+
+-- Descriptor handling, allowed effective bits, address space and CPU seconds.
+def required : List Policy := [
+  (.pipes, some 0, some (8*1024^3), some 120), (.pipes, some 0, some (8*1024^3), none),
+  (.inherit, none, none, none), (.close, some (2^0+2^3), some (8*1024^3), some 120),
+  (.close, some (2^5), some (8*1024^3), some 120),
+  (.close, some (2^27), some (8*1024^3), some 120),
+  (.close, some (2^16), some (8*1024^3), some 120),
+  (.close, some (2^6+2^7+2^18), none, none), (.close, none, none, none),
+  (.close, some (2^6+2^7), none, none),
+  (.close, some (2^21), some (8*1024^3), some 120),
+  (.close, some (2^21), some (8*1024^3), some 120),
+  (.inherit, none, none, none), (.close, some (2^23), some (8*1024^3), some 120),
+  (.close, some (2^34), some (8*1024^3), some 120),
+  (.close, some (2^12), some (8*1024^3), some 120),
+  (.close, some (2^31), some (8*1024^3), some 120),
+  (.close, some (2^10+2^12), some (8*1024^3), some 120),
+  (.close, some (2^25), some (8*1024^3), some 120)]
+
+set_option maxRecDepth 4096 in
+theorem initArgs : ∀ m : Mode, required[m.val]? = some (policy m) := by decide
+
+-- Each active capability pair takes the intersection of a 32-bit word
+-- and its permitted mask. Neither half can add an absent bit.
+theorem caps (m : Mode) (mask : Nat) (selected : (policy m).2.1 = some mask)
+    (lo hi : BitVec 32) :
+    let keptLo := lo &&& BitVec.ofNat 32 mask
+    let keptHi := hi &&& BitVec.ofNat 32 (mask / 2^32)
+    (required[m.val]?.bind fun row => row.2.1) = some mask ∧
+      (keptLo &&& lo) = keptLo ∧ (keptHi &&& hi) = keptHi ∧
+      (mask = 0 → keptLo = 0 ∧ keptHi = 0) := by
+  refine ⟨by rw [initArgs m]; exact selected, ?_, ?_, ?_⟩
+  · apply BitVec.eq_of_getLsbD_eq; intro i; simp [Bool.and_comm]
+  · apply BitVec.eq_of_getLsbD_eq; intro i; simp [Bool.and_comm]
+  · intro h; subst mask; simp
+
+def clamp (x : Nat) (bound : Option Nat) := bound.elim x (min x)
+
+theorem limits (m : Mode) (soft hard : Nat) (ordered : soft ≤ hard)
+    (b : Option Nat) (field : b = (policy m).2.2.1 ∨ b = (policy m).2.2.2) :
+    clamp soft b ≤ clamp hard b ∧ clamp hard b ≤ hard ∧
+      ((m.val = 2 ∨ m.val = 12) → clamp soft b = soft ∧ clamp hard b = hard) := by
+  have same : (m.val = 2 ∨ m.val = 12) → b = none := by
+    intro h
+    rcases h with h | h <;> simp [policy, h] at field <;> exact field
+  refine ⟨?_, ?_, fun h => by rw [same h]; exact ⟨rfl,rfl⟩⟩
+  · cases b <;> simp [clamp, Option.elim] <;> omega
+  · cases b <;> simp [clamp, Option.elim] <;> omega
+
+-- Keep is the sorted, deduplicated list of named open pipes. The final
+-- u32 sentinel lies beyond every Linux fd. Ranges are inclusive.
+abbrev Span := Nat × Nat
+def ranges (first : Nat) : List Nat → List Span
+  | [] => []
+  | last :: xs =>
+    let rest := ranges (min (2^32-1) (last+@above@)) xs
+    if first < last then (first,last-@below@) :: rest else rest
+
+def covers (fd : Nat) (rs : List Span) :=
+  ∃ r ∈ rs, r.1 ≤ fd ∧ fd ≤ r.2
+
+private theorem gaps (first fd : Nat) (keep : List Nat)
+    (bound : fd < 2^31) (low : first ≤ 2^31)
+    (sorted : keep.Pairwise (· < ·)) (valid : ∀ k ∈ keep, first ≤ k ∧ k < 2^31) :
+    covers fd (ranges first (keep ++ [2^32-1])) ↔ first ≤ fd ∧ fd ∉ keep := by
+  induction keep generalizing first with
+  | nil =>
+    have h : first < 2^32-1 := by omega
+    simp [ranges, covers, h]; omega
+  | cons x xs ih =>
+    obtain ⟨hx, mx⟩ := valid x (by simp)
+    obtain ⟨lt, tail⟩ := List.pairwise_cons.mp sorted
+    have rest := ih (x+1) (by omega) tail (fun k hk =>
+      ⟨lt k hk, (valid k (by simp [hk])).2⟩)
+    have small : fd ≤ x → fd ∉ xs := fun h m => (Nat.not_lt_of_ge h) (lt fd m)
+    have cap : min (2^32-1) (x+1) = x+1 := by omega
+    simp only [List.cons_append, ranges, cap, List.mem_cons]
+    by_cases h : first < x
+    · simp only [h, ↓reduceIte]
+      have step (s : Span) (rs : List Span) :
+          covers fd (s :: rs) ↔ (s.1 ≤ fd ∧ fd ≤ s.2) ∨ covers fd rs := by
+        simp [covers]
+      rw [step, rest]; simp only; grind
+    · rw [ite_eq_right h, rest]; grind
+
+theorem closeExtra (fd : Nat) (keep : List Nat) (bound : fd < 2^31)
+    (sorted : keep.Pairwise (· < ·)) (valid : ∀ k ∈ keep, 3 ≤ k ∧ k < 2^31) :
+    covers fd (ranges @low@ (keep ++ [2^32-1])) ↔ 3 ≤ fd ∧ fd ∉ keep :=
+  gaps 3 fd keep bound (by decide) sorted valid

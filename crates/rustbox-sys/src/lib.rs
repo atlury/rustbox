@@ -80,7 +80,11 @@ pub fn init_args(operation: Startup, args: &[&[u8]]) -> Result<(), String> {
     if !matches!(operation, Startup::Execute | Startup::Niceness | Startup::ChangeRoot | Startup::BootRoot | Startup::SwitchUser) {
         limit_resources(operation)?;
     }
-    init_stdio(operation)
+    if stdio::reserve_stdio() {
+        Ok(())
+    } else {
+        Err(failure("initialize standard descriptors"))
+    }
 }
 fn close_extra_fds(args: &[&[u8]]) -> Result<(), String> {
     // Preserve only explicitly named inherited pipe inputs for Bash <(...).
@@ -125,29 +129,9 @@ fn limit_resources(operation: Startup) -> Result<(), String> {
     }
     Ok(())
 }
-fn init_stdio(operation: Startup) -> Result<(), String> {
-    for fd in 0..3 {
-        if unsafe { libc::fcntl(fd, libc::F_GETFD) } < 0 {
-            let n = unsafe {
-                open(
-                    c"/dev/null".as_ptr(),
-                    // Reserve a closed stdout without silently accepting writes.
-                    if fd == 1 && matches!(operation, Startup::Execute) {
-                        libc::O_PATH | libc::O_CLOEXEC
-                    } else if fd == 0 {
-                        libc::O_RDONLY
-                    } else {
-                        libc::O_WRONLY
-                    },
-                )
-            };
-            if n != fd {
-                return Err(failure("initialize standard descriptors"));
-            }
-        }
-    }
-    Ok(())
-}
+use errno as get_errno;
+#[path = "../../../platform/stdio.rs"]
+mod stdio;
 struct Fd(c_int);
 impl Drop for Fd {
     fn drop(&mut self) {

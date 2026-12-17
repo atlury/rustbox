@@ -219,8 +219,6 @@ theorem filter (x : Nat) (xs : List Nat) : x ∈ xs.eraseDups ↔ x ∈ xs := by
 
 theorem filterArg (n : Nat) (h : n ≤ 253) : n+2 ≤ 255 := by omega
 
-theorem caps (mask : Nat) (h : mask < 2^64) : mask/2^32 < 2^32 := by omega
-
 theorem fileReader (mode : Nat) (h : mode/4096 = 4) : mode/4096 ≠ 8 := by omega
 
 theorem streamOpen (mode : Nat) (h : mode/4096 = 6) : mode ≥ 24576 := by omega
@@ -358,15 +356,6 @@ theorem mapArg (f : Nat → Nat) (last : Nat) (xs : List Nat) :
     (xs ++ [last]).map f = xs.map f ++ [f last] := by simp
 
 theorem failure (label msg : List Nat) : (label ++ msg).take label.length = label := by simp
-
-theorem initArgs (real effective saved : Nat) (h : real = effective ∧ effective = saved) :
-    real = saved := by omega
-
-theorem closeExtra (fd : Nat) (h : fd < 3) : fd ≤ 2 := by omega
-
-theorem limits : (8*1024*1024*1024 : Nat) = 2^33 := by decide
-
-theorem stdio (i : Nat) (h : i < 3) : i ∈ [0,1,2] := by simp; omega
 
 theorem statFd (fd : Int) (h : fd ≥ 0) : fd > -1 := by omega
 

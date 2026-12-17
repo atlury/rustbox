@@ -1141,38 +1141,6 @@ goto -> bb16;
 goto -> bb16;
 return;
 
-rustbox_init_abi start fn start(_1: i32, _2: *const *const u8, _3: fn(Vec<String>)) -> i32 {
-_4 = libc::signal(const 13_i32, const 1_usize) -> [return: bb1, unwind unreachable];
-_5 = Vec::<String>::new() -> [return: bb2, unwind unreachable];
-_6 = id() -> [return: bb3, unwind unreachable];
-switchInt(copy _6) -> [1: bb23, otherwise: bb4];
-_7 = ensure_stdio_fds() -> [return: bb5, unwind unreachable];
-_8 = Lt(copy _1, const 1_i32); switchInt(move _8) -> [0: bb6, otherwise: bb8];
-_9 = core::ptr::const_ptr::<impl *const *const u8>::is_null(copy _2) -> [return: bb7, unwind unreachable];
-switchInt(move _9) -> [0: bb9, otherwise: bb8];
-_0 = const 2_i32; goto -> bb27;
-_12 = copy _1 as usize (IntToInt); _11 = core::slice::from_raw_parts::<'_, *const u8>(move _2, move _12) -> [return: bb10, unwind unreachable];
-_10 = <&[*const u8] as IntoIterator>::into_iter(move _11) -> [return: bb11, unwind unreachable];
-_13 = move _10; goto -> bb12;
-_15 = &mut _13; _14 = <core::slice::Iter<'_, *const u8> as Iterator>::next(move _15) -> [return: bb13, unwind unreachable];
-_16 = discriminant(_14); switchInt(move _16) -> [0: bb16, 1: bb15, otherwise: bb14];
-unreachable;
-_28 = no_retag copy ((_14 as Some).0: &*const u8); _17 = copy (*_28); _20 = CStr::from_ptr::<'_>(move _17) -> [return: bb17, unwind unreachable];
-goto -> bb24;
-_19 = CStr::to_str(move _20) -> [return: bb18, unwind unreachable];
-_21 = discriminant(_19); switchInt(move _21) -> [0: bb19, 1: bb20, otherwise: bb14];
-_18 = copy ((_19 as Ok).0: &str); _23 = &mut _5; _24 = <String as From<&str>>::from(move _18) -> [return: bb21, unwind unreachable];
-_0 = const 2_i32; goto -> bb27;
-_22 = Vec::<String>::push(move _23, move _24) -> [return: bb22, unwind unreachable];
-goto -> bb12;
-goto -> bb24;
-_26 = move _5; _25 = copy _3(move _26) -> [return: bb25, unwind unreachable];
-_27 = Atomic::<bool>::load(const {alloc2: &Atomic<bool>}, const core::sync::atomic::Ordering::Relaxed) -> [return: bb26, unwind unreachable];
-_0 = move _27 as i32 (IntToInt); goto -> bb29;
-drop(_5) -> [return: bb28, unwind unreachable];
-goto -> bb29;
-return;
-
 rustbox_init_abi credentials fn drop_privileges(_1: u32, _2: u32) -> core::result::Result<(), io::Error> {
 _6 = null::<u32>() -> [return: bb1, unwind unreachable];
 _5 = libc::setgroups(const 0_usize, move _6) -> [return: bb2, unwind unreachable];

@@ -1,0 +1,215 @@
+initArgs init_args(_1: Startup, _2: &[&[u8]]) -> Result<(), alloc::string::String>
+_3 = const 0_u32; _4 = const 0_u32; _5 = const 0_u32; _6 = getauxval(const 23_u64) =>
+switchInt(copy _6) -> [0: bb3, otherwise: bb2];
+goto -> bb17;
+_8 = &raw mut _3; _9 = &raw mut _4; _10 = &raw mut _5; _7 = getresuid(move _8, move _9, move _10) =>
+switchInt(copy _7) -> [0: bb6, otherwise: bb5];
+goto -> bb17;
+_12 = copy _3; _13 = copy _4; _11 = Ne(move _12, move _13); switchInt(move _11) -> [0: bb8, otherwise: bb7];
+goto -> bb17;
+_15 = copy _4; _16 = copy _5; _14 = Ne(move _15, move _16); switchInt(move _14) -> [0: bb10, otherwise: bb9];
+goto -> bb17;
+_18 = &raw mut _3; _19 = &raw mut _4; _20 = &raw mut _5; _17 = getresgid(move _18, move _19, move _20) =>
+switchInt(copy _17) -> [0: bb13, otherwise: bb12];
+goto -> bb17;
+_22 = copy _3; _23 = copy _4; _21 = Ne(move _22, move _23); switchInt(move _21) -> [0: bb15, otherwise: bb14];
+goto -> bb17;
+_25 = copy _4; _26 = copy _5; _24 = Ne(move _25, move _26); switchInt(move _24) -> [0: bb19, otherwise: bb16];
+goto -> bb17;
+_27 = <&str as Into<alloc::string::String>>::into(const "refusing elevated invocation") =>
+_0 = Result::<(), alloc::string::String>::Err(move _27); goto -> bb54;
+_28 = prctl(const 38_i32, const 1_i32, const 0_i32, const 0_i32, const 0_i32) =>
+switchInt(copy _28) -> [0: bb23, otherwise: bb21];
+_29 = failure(const "no_new_privs") =>
+_0 = Result::<(), alloc::string::String>::Err(move _29); goto -> bb54;
+_30 = discriminant(_1); switchInt(copy _30) -> [@pass0@: bb25, @pass1@: bb25, otherwise: bb24];
+switchInt(copy _30) -> [@named0@: bb27, @named1@: bb27, otherwise: bb26];
+goto -> bb35;
+_2 = const init_args::promoted[0] as &[&[u8]] (PointerCoercion(Unsize, Implicit)); goto -> bb28;
+goto -> bb28;
+_32 = close_extra_fds(move _2) =>
+_31 = <Result<(), alloc::string::String> as Try>::branch(move _32) =>
+_33 = discriminant(_31); switchInt(move _33) -> [0: bb32, 1: bb33, otherwise: bb31];
+unreachable;
+goto -> bb35;
+_34 = move ((_31 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _34) =>
+goto -> bb54;
+_36 = limit_caps(copy _1) =>
+_35 = <Result<(), alloc::string::String> as Try>::branch(move _36) =>
+_37 = discriminant(_35); switchInt(move _37) -> [0: bb38, 1: bb39, otherwise: bb31];
+switchInt(copy _30) -> [@unlimited0@: bb42, @unlimited1@: bb42, @unlimited2@: bb42, @unlimited3@: bb42, @unlimited4@: bb42, otherwise: bb41];
+_38 = move ((_35 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _38) =>
+goto -> bb54;
+_40 = limit_resources(move _1) -> [return: bb43, unwind unreachable];
+goto -> bb48;
+_39 = <Result<(), alloc::string::String> as Try>::branch(move _40) =>
+_41 = discriminant(_39); switchInt(move _41) -> [0: bb45, 1: bb46, otherwise: bb31];
+goto -> bb48;
+_42 = move ((_39 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _42) =>
+goto -> bb54;
+_43 = reserve_stdio() =>
+switchInt(move _43) -> [0: bb51, otherwise: bb50];
+_0 = Result::<(), alloc::string::String>::Ok(const ()); goto -> bb53;
+_44 = failure(const "initialize standard descriptors") =>
+_0 = Result::<(), alloc::string::String>::Err(move _44); goto -> bb53;
+goto -> bb55;
+goto -> bb55;
+return;
+
+limits limit_resources(_1: Startup) -> Result<(), alloc::string::String>
+_3 = [const (9_i32, @address@_u64), const (0_i32, @cpu@_u64)]; _2 = <[(i32, u64); 2] as IntoIterator>::into_iter(move _3) =>
+_4 = move _2; goto -> bb2;
+_6 = &mut _4; _5 = <core::array::IntoIter<(i32, u64), 2> as Iterator>::next(move _6) =>
+_7 = discriminant(_5); switchInt(move _7) -> [0: bb6, 1: bb5, otherwise: bb4];
+unreachable;
+_8 = copy (((_5 as Some).0: (i32, u64)).0: i32); _9 = copy (((_5 as Some).0: (i32, u64)).1: u64); switchInt(copy _8) -> [0: bb7, otherwise: bb8];
+drop(_4) -> [return: bb20, unwind unreachable];
+_11 = discriminant(_1); _10 = Eq(copy _11, const @skipCpu@_isize); switchInt(move _10) -> [0: bb8, otherwise: bb19];
+_12 = const rlimit {{ rlim_cur: 0_u64, rlim_max: 0_u64 }}; _14 = &raw mut _12; _13 = getrlimit(copy _8, move _14) =>
+switchInt(copy _13) -> [0: bb12, otherwise: bb10];
+_15 = failure(const "getrlimit") =>
+_0 = Result::<(), alloc::string::String>::Err(move _15); goto -> bb21;
+_17 = copy (_12.0: u64); _16 = <u64 as Ord>::min(move _17, copy _9) =>
+(_12.0: u64) = move _16; _19 = copy (_12.1: u64); _18 = <u64 as Ord>::min(move _19, move _9) =>
+(_12.1: u64) = move _18; _21 = &raw const _12; _20 = setrlimit(move _8, move _21) =>
+switchInt(copy _20) -> [0: bb18, otherwise: bb16];
+_22 = failure(const "setrlimit") =>
+_0 = Result::<(), alloc::string::String>::Err(move _22); goto -> bb21;
+goto -> bb2;
+goto -> bb2;
+_0 = Result::<(), alloc::string::String>::Ok(const ()); goto -> bb23;
+drop(_4) =>
+goto -> bb23;
+return;
+
+caps limit_caps(_1: Startup) -> Result<(), alloc::string::String>
+_2 = [const 537396514_u32, const 0_u32]; _3 = [const 0_u32; 6]; _5 = discriminant(_1); switchInt(move _5) -> [0: bb11, 1: bb11, 2: bb7, 3: bb10, 4: bb8, 5: bb3, 6: bb4, 7: bb5, 8: bb7, 9: bb6, 10: bb2, 11: bb2, 12: bb7, 13: bb9, 14: bb12, 15: bb13, 16: bb15, 17: bb16, 18: bb14, otherwise: bb1];
+unreachable;
+_4 = const @mountMask@_u64; goto -> bb42;
+_4 = const @nodeMask@_u64; goto -> bb42;
+_4 = const @moduleMask@_u64; goto -> bb42;
+_4 = const @chrootMask@_u64; goto -> bb42;
+_4 = const @switchMask@_u64; goto -> bb42;
+_0 = Result::<(), alloc::string::String>::Ok(const ()); goto -> bb40;
+_4 = const @signalMask@_u64; goto -> bb42;
+_4 = const @priorityMask@_u64; goto -> bb42;
+_4 = const @ownerMask@_u64; goto -> bb42;
+_4 = const @clearMask@_u64; goto -> bb33;
+_4 = const @logMask@_u64; goto -> bb42;
+_4 = const @netMask@_u64; goto -> bb42;
+_4 = const @clockMask@_u64; goto -> bb42;
+_4 = const @fileMask@_u64; goto -> bb42;
+_4 = const @dhcpMask@_u64; goto -> bb42;
+_13 = &mut _6; _12 = copy _13 as &mut [u32] (PointerCoercion(Unsize, Implicit)); _11 = core::slice::<impl [u32]>::as_mut_ptr(move _12) =>
+_7 = syscall(const $get_i64, move _8, move _11) =>
+switchInt(copy _7) -> [0: bb22, otherwise: bb20];
+_14 = failure(const "capget") =>
+_0 = Result::<(), alloc::string::String>::Err(move _14); goto -> bb40;
+_19 = copy _4; _18 = move _19 as u32 (IntToInt); _17 = (const 0_usize, move _18); _22 = Shr(move _4, const 32_i32); _21 = move _22 as u32 (IntToInt); _20 = (const 3_usize, move _21); _16 = [move _17, move _20]; _15 = <[(usize, u32); 2] as IntoIterator>::into_iter(move _16) =>
+_23 = move _15; goto -> bb24;
+_25 = &mut _23; _24 = <core::array::IntoIter<(usize, u32), 2> as Iterator>::next(move _25) =>
+_26 = discriminant(_24); switchInt(move _26) -> [0: bb27, 1: bb26, otherwise: bb1];
+_27 = copy (((_24 as Some).0: (usize, u32)).0: usize); _28 = copy (((_24 as Some).0: (usize, u32)).1: u32); _30 = Lt(copy _27, const 6_usize); assert(copy _30, "index out of bounds: the length is {} but the index is {}", const 6_usize, copy _27) -> [success: bb28, unwind unreachable];
+drop(_23) -> [return: bb32, unwind unreachable];
+_29 = copy _6[_27]; assert(copy _30, "index out of bounds: the length is {} but the index is {}", const 6_usize, copy _27) -> [success: bb29, unwind unreachable];
+_3[_27] = BitAnd(move _29, copy _28); assert(copy _30, "index out of bounds: the length is {} but the index is {}", const 6_usize, copy _27) -> [success: bb30, unwind unreachable];
+_31 = copy _3[_27]; _32 = Add(copy _27, const 1_usize); _33 = Lt(copy _32, const 6_usize); assert(move _33, "index out of bounds: the length is {} but the index is {}", const 6_usize, copy _32) -> [success: bb31, unwind unreachable];
+_3[_32] = move _31; goto -> bb24;
+goto -> bb33;
+_37 = &_2; _36 = copy _37 as &[u32] (PointerCoercion(Unsize, Implicit)); _35 = core::slice::<impl [u32]>::as_ptr(move _36) =>
+_40 = &_3; _39 = copy _40 as &[u32] (PointerCoercion(Unsize, Implicit)); _38 = core::slice::<impl [u32]>::as_ptr(move _39) =>
+_34 = syscall(const $set_i64, move _35, move _38) =>
+switchInt(copy _34) -> [0: bb39, otherwise: bb37];
+_41 = failure(const "capset") =>
+_0 = Result::<(), alloc::string::String>::Err(move _41); goto -> bb40;
+_0 = Result::<(), alloc::string::String>::Ok(const ()); goto -> bb41;
+goto -> bb41;
+return;
+_6 = [const 0_u32; 6]; _10 = &_2; _9 = copy _10 as &[u32] (PointerCoercion(Unsize, Implicit)); _8 = core::slice::<impl [u32]>::as_ptr(move _9) -> [return: bb17, unwind unreachable];
+
+closeExtra close_extra_fds(_1: &[&[u8]]) -> Result<(), alloc::string::String>
+_4 = core::slice::<impl [&[u8]]>::iter(move _1) =>
+_3 = <core::slice::Iter<'_, &[u8]> as Iterator>::filter_map::<u32, {closure@crates/rustbox-sys/src/lib.rs:91:44: 91:50}>(move _4, const ZeroSized: {closure@crates/rustbox-sys/src/lib.rs:91:44: 91:50}) =>
+_2 = <FilterMap<core::slice::Iter<'_, &[u8]>, {closure@crates/rustbox-sys/src/lib.rs:91:44: 91:50}> as Iterator>::collect::<alloc::vec::Vec<u32>>(move _3) =>
+_7 = &mut _2; _6 = <alloc::vec::Vec<u32> as DerefMut>::deref_mut(move _7) =>
+_5 = core::slice::<impl [u32]>::sort_unstable(move _6) =>
+_9 = &mut _2; _8 = alloc::vec::Vec::<u32>::dedup(move _9) =>
+_25 = const @low@_u32; _13 = move _2; _12 = <alloc::vec::Vec<u32> as IntoIterator>::into_iter(move _13) =>
+_14 = once::<u32>(const u32::MAX) =>
+_11 = <alloc::vec::IntoIter<u32> as Iterator>::chain::<Once<u32>>(move _12, move _14) =>
+_10 = <core::iter::Chain<alloc::vec::IntoIter<u32>, Once<u32>> as IntoIterator>::into_iter(move _11) =>
+_15 = move _10; goto -> bb11;
+_17 = &mut _15; _16 = <core::iter::Chain<alloc::vec::IntoIter<u32>, Once<u32>> as Iterator>::next(move _17) =>
+_18 = discriminant(_16); switchInt(move _18) -> [0: bb15, 1: bb14, otherwise: bb13];
+unreachable;
+_19 = copy ((_16 as Some).0: u32); _21 = copy _25; _20 = Lt(move _21, copy _19); switchInt(move _20) -> [0: bb21, otherwise: bb16];
+drop(_15) -> [return: bb24, unwind unreachable];
+_23 = Sub(copy _19, const @below@_u32); _22 = syscall(const 436_i64, move _25, move _23, const 0_u32) =>
+switchInt(copy _22) -> [0: bb20, otherwise: bb18];
+_24 = failure(const "close_range") =>
+_0 = Result::<(), alloc::string::String>::Err(move _24); drop(_15) -> [return: bb25, unwind unreachable];
+goto -> bb22;
+goto -> bb22;
+_25 = core::num::<impl u32>::saturating_add(move _19, const @above@_u32) =>
+goto -> bb11;
+_0 = Result::<(), alloc::string::String>::Ok(const ()); goto -> bb26;
+goto -> bb26;
+return;
+
+stdio reserve_stdio() -> bool
+_1 = <core::ops::Range<i32> as IntoIterator>::into_iter(const core::ops::Range::<i32> {{ start: @first@_i32, end: @end@_i32 }}) =>
+_2 = move _1; goto -> bb2;
+_4 = &mut _2; _3 = <core::ops::Range<i32> as Iterator>::next(move _4) =>
+_5 = discriminant(_3); switchInt(move _5) -> [0: bb6, 1: bb5, otherwise: bb4];
+unreachable;
+_6 = copy ((_3 as Some).0: i32); _8 = fcntl(copy _6, const @getfd@_i32) -> [return: bb7, unwind unreachable];
+_0 = const true; goto -> bb22;
+_7 = Ge(move _8, const 0_i32); switchInt(move _7) -> [0: bb9, otherwise: bb8];
+goto -> bb2;
+_9 = errno() =>
+switchInt(copy _9) -> [@badfd@: bb12, otherwise: bb11];
+_0 = const false; goto -> bb21;
+switchInt(copy _6) -> [0: bb15, 1: bb14, otherwise: bb13];
+_10 = const @error@_i32; goto -> bb16;
+_10 = const @output@_i32; goto -> bb16;
+_10 = const @input@_i32; goto -> bb16;
+_13 = CStr::as_ptr(const Slice { alloc_id: devnull, meta: 10 }: &CStr) =>
+_12 = open64(move _13, move _10) =>
+_11 = Ne(move _12, copy _6); switchInt(move _11) -> [0: bb20, otherwise: bb19];
+_0 = const false; goto -> bb21;
+goto -> bb2;
+goto -> bb22;
+return;
+
+start start(_1: i32, _2: *const *const $char, _3: fn(Vec<String>)) -> i32
+_4 = libc::signal(const 13_i32, const 1_usize) =>
+_5 = Vec::<String>::new() =>
+_6 = id() =>
+switchInt(copy _6) -> [@pid@: bb24, otherwise: bb4];
+_7 = Lt(copy _1, const @minimum@_i32); switchInt(move _7) -> [0: bb5, otherwise: bb9];
+_8 = core::ptr::const_ptr::<impl *const *const $char>::is_null(copy _2) =>
+switchInt(move _8) -> [0: bb7, otherwise: bb9];
+_9 = reserve_stdio() =>
+switchInt(move _9) -> [0: bb9, otherwise: bb10];
+_0 = const @invalid@_i32; goto -> bb28;
+_12 = copy _1 as usize (IntToInt); _11 = core::slice::from_raw_parts::<'_, *const $char>(move _2, move _12) =>
+_10 = <&[*const $char] as IntoIterator>::into_iter(move _11) =>
+_13 = move _10; goto -> bb13;
+_15 = &mut _13; _14 = <core::slice::Iter<'_, *const $char> as Iterator>::next(move _15) =>
+_16 = discriminant(_14); switchInt(move _16) -> [0: bb17, 1: bb16, otherwise: bb15];
+unreachable;
+_28 = no_retag copy ((_14 as Some).0: &*const $char); _17 = copy (*_28); _20 = CStr::from_ptr::<'_>(move _17) -> [return: bb18, unwind unreachable];
+goto -> bb25;
+_19 = CStr::to_str(move _20) =>
+_21 = discriminant(_19); switchInt(move _21) -> [0: bb20, 1: bb21, otherwise: bb15];
+_18 = copy ((_19 as Ok).0: &str); _23 = &mut _5; _24 = <String as From<&str>>::from(move _18) -> [return: bb22, unwind unreachable];
+_0 = const @utf8@_i32; goto -> bb28;
+_22 = Vec::<String>::push(move _23, move _24) =>
+goto -> bb13;
+goto -> bb25;
+_26 = move _5; _25 = copy _3(move _26) =>
+_27 = Atomic::<bool>::load(const {alloc2: &Atomic<bool>}, const core::sync::atomic::Ordering::Relaxed) =>
+_0 = move _27 as i32 (IntToInt); goto -> bb30;
+drop(_5) =>
+goto -> bb30;
+return;

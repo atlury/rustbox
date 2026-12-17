@@ -55,6 +55,27 @@ for cmd in """ + bins + """; do
     check 0 /rb/$cmd --version >out 2>err
     test -s out && test ! -s err || exit 1
     check "$code" /rb/$cmd --version >/dev/full 2>/dev/full
+    check "$code" /rb/$cmd --version 1>&- 2>/dev/null
+    check 0 /rb/$cmd --version >out 2>&-
+    test -s out
+done
+for cmd in env nice; do
+    i=closed-$cmd
+    check 0 /rb/$cmd /bin/sh -c 'test ! -e /proc/self/fd/1' 1>&-
+    check 0 /rb/$cmd /bin/sh -c 'echo inherited' >out
+    test "$(busybox cat out)" = inherited
+done
+i=closed-output
+check 0 /rb/true 1>&-
+check 1 /rb/true --version 1>&- 2>&-
+check 1 /rb/printf x 1>&- 2>&-
+check 1 /rb/cat /proc/version 1>&- 2>&-
+check 1 /rb/rust-init status 1>&- 2>&-
+check 2 /rb/rust-init "$(busybox printf '\\377')" >out 2>err
+test ! -s out && test ! -s err || exit 1
+for cmd in true rust-init; do
+    /rb/$cmd --version <&- >out 2>&-
+    test -s out
 done
 for cmd in rust-init """ + aliases + """; do
     i=alias-$cmd
@@ -63,6 +84,7 @@ for cmd in rust-init """ + aliases + """; do
     busybox cmp out expected
     test ! -s err
     check 1 /rb/$cmd --version >/dev/full 2>err
+    check 1 /rb/$cmd --version 1>&- 2>err
 done
 for cmd in true false; do
     i=diagnostic-$cmd
@@ -73,4 +95,4 @@ done
 """
 
 
-run("output", bins + " " + aliases + " true false", prepare)
+run("output", bins + " " + aliases + " true false env nice printf cat", prepare)

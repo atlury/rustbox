@@ -2185,7 +2185,7 @@ def error_owners(hits):
         ("rustbox_sys", "fn samples"): {7: [5, 2]},
         ("rustbox_archive", "fn collect_hint"): {4: [1]},
         ("rustbox_sys", "fn login_records"): {7: [4, 1]},
-        ("rustbox_sys", "lib.rs:565:1: 565:20>::read"): {3: ["%1.1", "%1.0"]},
+        ("rustbox_sys", "lib.rs:549:1: 549:20>::read"): {3: ["%1.1", "%1.0"]},
         ("rust_init", "ip"): {4: [0]},
         ("rustbox_awk", "io.rs:30:1: 30:11>::open"): {8: [6]},
         ("rustbox_primitives", "disk"): {5: [2]},

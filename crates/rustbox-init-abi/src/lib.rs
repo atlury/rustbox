@@ -45,8 +45,8 @@ pub unsafe fn start(argc: i32, argv: *const *const c_char, run: fn(Vec<String>))
     }
     let mut args = Vec::new();
     if process::id() != 1 {
-        ensure_stdio_fds();
-        if argc < 1 || argv.is_null() {
+        if argc < 1 || argv.is_null() || !stdio::reserve_stdio() {
+            // Reject invalid arguments or failed descriptor setup before dispatch.
             return 2;
         }
         for &ptr in unsafe { core::slice::from_raw_parts(argv, argc as usize) } {
@@ -648,3 +648,6 @@ mod tests {
         assert_eq!(pid, cols[5], "child must be the foreground process group");
     }
 }
+
+#[path = "../../../platform/stdio.rs"]
+mod stdio;

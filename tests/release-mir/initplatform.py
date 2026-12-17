@@ -51,13 +51,12 @@ def validate(arch, files, out):
     names = ("metadata linkMetadata copy linkPublish linkTarget linkPath readLink canonicalize mkdirAll "
              "entryPath readDir nextEntry removeTree remove localSocket logListener tcpListener nonblocking "
              "timeouts dhcpBind broadcast receive status wait args cwd capture spawn mapFd launchChild "
-             "envVar start credentials peer mount source target kind options fill clock attach forkResult "
+             "envVar credentials peer mount source target kind options fill clock attach forkResult "
              "prepare loginTerminal execLogin").split()
     variants = ("copy canonicalize nextEntry remove localSocket dhcpBind spawn launchChild envVar "
-                "start options attach execLogin").split()
-    sig = "fn start(_1: i32, _2: *const *const u8, _3: fn(Vec<String>)) -> i32 {"
+                "options attach execLogin").split()
     hits = certify(arch, out, files, "initplatform", "InitPlatform", "InitPlatformConstants",
-                   crates, 27, names, variants, x86_signatures=[(crates[0], sig, sig.replace("u8","i8"))])
+                   crates, 27, names, variants)
     path, = [p for p in files if p.name.startswith(crates[0]+"-")]
     checks = {"copy": copy_guard, "loginTerminal": baud}
     selected = {sig: checks[n] for (_, _, sig), (_, n) in hits.items() if n in checks}

@@ -10,7 +10,7 @@ from graph_group import check_layouts
 
 def read(arch, out):
     # The full run first validates the named graph and call-trace families.
-    wanted = {"fileops": "missing target", "sysplatform": "publish dropFile sorted caps initArgs replace update",
+    wanted = {"fileops": "missing target", "sysplatform": "publish dropFile sorted replace update", "startup": "caps initArgs",
               "initevents": "exit", "zstddecode": "pushFinish"}
     archive_names = {"metadata", "stage", "publish", "publish::{closure#0}", "publish::{closure#1}", "stage::{closure#0}"}
     indexed = {}
@@ -51,7 +51,7 @@ OPAQUE = {
     "core::fmt::rt::Argument::<'_>::new_display::<alloc::string::String>",
     "core::fmt::rt::Argument::<'_>::new_display::<i32>", "core::ops::RangeInclusive::<i32>::new",
     "core::ptr::const_ptr::<impl *const u8>::cast::<c_void>", "core::slice::<impl [u8]>::as_ptr",
-    "failure", "format", "init_stdio", "must_use::<alloc::string::String>",
+    "failure", "format", "must_use::<alloc::string::String>",
     "remove_file::<&alloc::string::String>", "stream::Reader::descriptor", "unlinkat",
 }
 
@@ -208,12 +208,12 @@ def startup(code, profile):
     paths = []
     for failed in range(len(guards)+1):
         facts = {g: int(i == failed) for i,g in enumerate(guards)}
-        _, path = walk(code["initArgs"], {**facts, "_1": profile, "limit_caps(copy _1)": 0})
+        _, path = walk(code["initArgs"], {**facts, "_1": profile, "limit_caps(copy _1)": 0, "reserve_stdio()": True})
         require([s.split(" = ")[1].rstrip(";") for s in path if " = " in s
                  and s.split(" = ")[1].rstrip(";") in facts], guards[:failed+1])
-        calls = [s for s in path if re.search(r" = (close_extra_fds|limit_resources|limit_caps|init_stdio)\(", s)]
+        calls = [s for s in path if re.search(r" = (close_extra_fds|limit_resources|limit_caps|reserve_stdio)\(", s)]
         paths.append((any("close_extra_fds(" in s for s in calls),
-                      any("limit_resources(" in s for s in calls), any("init_stdio(" in s for s in calls)))
+                      any("limit_resources(" in s for s in calls), any("reserve_stdio(" in s for s in calls)))
         if failed < len(guards):
             require(calls, [])
             require(any(s.startswith("_0 = Result::<(), alloc::string::String>::Err(") for s in path), True)

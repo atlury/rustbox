@@ -114,9 +114,6 @@ theorem launchChild (err : Nat) (retry : err ∈ [2,13,20]) :
 theorem envVar (present utf8 : Bool) :
     (if present then utf8 else false) = (present && utf8) := by cases present <;> simp
 
-theorem start (argc : Int) (null : Bool) :
-    ¬ (argc < 1 ∨ null) ↔ argc.toNat ≥ 1 ∧ ¬null := by grind
-
 theorem credentials (groups gid uid : Bool) :
     (if groups then (if gid then uid else false) else false) =
     (groups && gid && uid) := by cases groups <;> cases gid <;> simp

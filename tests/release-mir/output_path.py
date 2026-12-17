@@ -21,14 +21,14 @@ _0 = copy (*_1); return;""")
 _0 = Result::<(), i32>::map_err::<alloc::string::String, C>(move _3, const ZeroSized: C) =>
 return;""", write.replace(closure, "C")), {})
 
-    # InitPlatform checks the complete CRT graph. Bind the callback return
+    # Startup checks the complete CRT graph. Bind the callback return
     # here and require the exact route from run through version and drop.
     start = function(init, "start").splitlines()
-    require(start[24], "_26 = move _5; _25 = copy _3(move _26) -> [return: bb25, unwind unreachable];")
-    require(start[25:27], [
-        "_27 = Atomic::<bool>::load(const {alloc2: &Atomic<bool>}, const core::sync::atomic::Ordering::Relaxed) -> [return: bb26, unwind unreachable];",
-        "_0 = move _27 as i32 (IntToInt); goto -> bb29;"])
-    require(start[29], "return;")
+    require(start[25], "_26 = move _5; _25 = copy _3(move _26) -> [return: bb26, unwind unreachable];")
+    require(start[26:28], [
+        "_27 = Atomic::<bool>::load(const {alloc2: &Atomic<bool>}, const core::sync::atomic::Ordering::Relaxed) -> [return: bb27, unwind unreachable];",
+        "_0 = move _27 as i32 (IntToInt); goto -> bb30;"])
+    require(start[30], "return;")
     literal, = re.findall(r"^const run::promoted\[1\]: &&str = \{\n(.*?)^}", app, re.S | re.M)
     require(abi.graph(literal), '_1 = const "--version"; _0 = &_1; return;')
     run = function(app, "run").splitlines()
@@ -45,7 +45,41 @@ _10 = Arguments::<'_>::from_str_nonconst(const "VERSION\\n") =>
 _9 = print(const @fd@_i32, move _10) =>
 goto -> bb203;""".replace("VERSION", version), "\n".join(run[:11]))
     require(run[203:205], ["drop(_1) -> [return: bb204, unwind unreachable];", "return;"])
-    return dict(route, version=version)
+    require(function(init, "id"), """_1 = libc::getpid() -> [return: bb1, unwind unreachable];
+_0 = move _1 as u32 (IntToInt); return;""")
+    rows = function(app, "run_init").splitlines()
+    return dict(route, version=version, warning=boot(rows, True), mounted=boot(rows, False))
+
+
+def boot(rows, failed):
+    # InitAdmin already matches the whole run_init graph. Follow its actual
+    # successors through signal setup for each result of mount_virtual_fs.
+    events, seen, pc = [], set(), 0
+    while pc not in seen:
+        seen.add(pc)
+        row = rows[pc]
+        if "discriminant(_5)" in row:
+            pc = int(re.search(r"\b"+str(int(failed))+r": bb(\d+)", row)[1])
+            continue
+        if " -> [return:" in row and not row.startswith("drop("):
+            call = row.split(" -> [return:")[0].rsplit(" = ", 1)[1]
+            name = call.split("(", 1)[0].split("::<", 1)[0]
+            if name == "set_umask":
+                events.append(".mask "+re.fullmatch(r"set_umask\(const (\d+)_u32\)", call)[1])
+            elif name == "Permissions::from_mode":
+                events.append(".mode "+re.search(r"const (\d+)_u32", call)[1])
+            elif name in ("set_permissions", "create_dir_all"):
+                events.append((".chmod " if name == "set_permissions" else ".mkdir ")+re.search(r'const (".*?")', call)[1])
+            elif name == "ensure_stdio_fds":
+                events.append(".stdio (Buf.Checked.closeExtra replies)")
+            elif name == "setup_signal_handlers":
+                return "["+", ".join(events+[".signals"])+"]"
+            elif name in ("logging::init", "logging::log", "mount_proc_early", "mount_virtual_fs"):
+                events.append("."+name.replace("::","_"))
+            else:
+                require(name in ("core::fmt::rt::Argument", "Arguments", "format", "must_use", "<alloc::string::String as Deref>::deref"), True)
+        pc = int(re.search(r"(?:return: |goto -> )bb(\d+)", row)[1])
+    raise ValueError("loop before init signal setup")
 
 
 def validate(arch, out):
@@ -63,9 +97,10 @@ def validate(arch, out):
     for key, value in fields.items():
         source = source.replace("@"+key+"@", value)
     names = re.findall(r"^theorem (\w+)", source, re.M)
-    require(len(names), 8)
+    require(len(names), 10)
     path = out/(arch+"-output.lean")
     path.write_text("import Std"+proof("ports")+"\nnamespace Buf\n"+proof("linux")+"\nend Buf\n"
+                    +"\nnamespace CLI\n"+proof("startup")+"\nend CLI\n"
                     +proof("file-results")+source+"".join("#print axioms "+n+"\n" for n in names)+"end Checked\n")
     check_lean(path, names)
     print(arch, len(names), "output composition theorems checked")
