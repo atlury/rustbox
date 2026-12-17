@@ -2805,6 +2805,77 @@ and source failures and exercise DEFLATE reuse after errors. Run them with
 `cargo test --frozen --release -p rustbox-compression` on a native host.
 The three unit and two integration tests passed in each Linux guest architecture.
 
+### Compression semantics and live module effects
+
+These additional checks reuse the existing release inventory. Each full
+run checks the following properties separately on both targets.
+
+| Reader | Theorems | Isolated mutations | What is checked |
+| --- | ---: | ---: | --- |
+| [Command arguments](compression_args.py) | 13 | 17 | Seven gzip and LZ4 names, option switches, protected pairs, delimiter, output selection and Kbuild |
+| [LZ4 blocks](lz_match.py) | 14 | 17 | Literal, offset and capacity decisions, continuation lengths and overlapping matches |
+| [Kernel bindings](module_kernel.py) | 7 | 20 | File acquisition, job checks, C strings, syscall arguments, status before cleanup, dry runs and duplicate loads |
+
+The [command model](CompressionArgs.lean.in) uses UTF-8 arguments and
+fixed worker counts. It checks selected parser decisions and their
+composition. It excludes automatic worker selection and help/version
+exits. A missing plan can indicate an argument outside this subset.
+
+The [LZ4 proof](LzMatch.lean.in) uses the [block format](https://github.com/lz4/lz4/blob/dev/doc/lz4_Block_format.md)
+as the byte contract. The two block decoders select between wide copies,
+direct copies, filling, repeating a short pattern and growing history.
+For positive distance d the model terminates and preserves the d history
+bytes. Byte j of the match equals the byte d places before it, including
+when that byte was produced in the same match. The long-match proof
+composes the continuation run, remaining input, capacity check and copy.
+The projection binds branch targets, stride arithmetic and minimum
+operations. The byte model assumes the mapping from Rust copies to writes
+of initialized prefixes, valid history, allocation and representable
+index arithmetic. Frame parsing, speculative writes past the logical end,
+the complete decoder and the encoder still need independent refinement.
+
+[ArchiveVisibility](../../proofs/ArchiveVisibility.tla) explores two
+writers sharing a destination and one reader holding a descriptor.
+It follows [rename](https://man7.org/linux/man-pages/man2/rename.2.html)
+and [unlink](https://man7.org/linux/man-pages/man2/unlink.2.html) on
+a local filesystem. TLC checked 9,696 states including failure, cleanup
+and no-replace cases. It assumes exclusive staging names, distinct
+single-link inputs, no external destination edits, crashes or inode reuse.
+
+**Source removal remains conditional.** If another process replaces the
+source after its final identity check, unlink can delete the replacement.
+The [suite](../check-proofs.py) also runs with StableUnlink disabled and
+requires TLC to reject Retention with a lost source. The counterexample
+is a model result. The tests do not close that race. Use keep mode when
+the source path may change. A second forced rename can supersede the
+first successful publication. Cleanup failure can leave a partial sibling.
+
+Run these from the repository root with the same directories as stream_cases.py.
+
+```sh
+python3 tests/release-mir/lz_cases.py STAGE PACKAGES LOGS
+python3 tests/release-mir/kernel_cases.py STAGE PACKAGES LOGS
+```
+
+Each installation decoded 364 hand-built blocks in each of two LZ4
+formats. The one-byte reference expansion and host lz4 agreed. Four invalid
+blocks left a prior destination intact. The host also decoded the Kbuild
+legacy stream. A reader held across replacement recovered the old bytes.
+Two writers retained one complete result in each replacement mode.
+
+The [kernel model](ModuleKernel.lean.in) assumes the libc result contract,
+descriptor ownership, format detection and filesystem effects. In four
+offline Linux 6.12.121-0-virt guests, the installed commands loaded loop
+with parameters, exercised duplicate and absent cases, loaded ext4 with
+its dependencies and observed busy removal. The kernel fixtures lack
+[in-kernel decompression](https://man7.org/linux/man-pages/man2/init_module.2.html).
+Direct gzip insertion returned EOPNOTSUPP and left loop absent. Explicit
+Rustbox gzip decompression recovered the original module, which loaded.
+The harness also checked [nonblocking removal](https://man7.org/linux/man-pages/man2/delete_module.2.html).
+[ModuleLifetime](../../proofs/ModuleLifetime.lean) matched all 12 FAT
+states and results per guest. The harness established the initial two
+consumers explicitly. These observations are specific to the tested kernels.
+
 ### Archive command paths
 
 The [archive join](init_paths.py) requires one path reader for each of the

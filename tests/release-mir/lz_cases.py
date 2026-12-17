@@ -1,0 +1,125 @@
+"""Hand-encode matches, compare bytes with lz4 and exercise concurrent publication."""
+import base64, gzip, os, shutil, subprocess
+from stream_cases import fixture, guests
+
+
+def lengths(n):
+    return b"" if n<15 else b"\xff"*((n-15)//255)+bytes([(n-15)%255])
+
+
+def record(data):
+    return len(data).to_bytes(4,"little")+data
+
+
+def streams():
+    # One distance per block. Independently expand references one byte
+    # at a time, including matches that read newly written history.
+    blocks,plain = bytearray(),bytearray()
+    for d in (*range(1,19),31,32,63,64,65,269,270,271):
+        for n in (4,15,16,17,18,19,20,63,64,65,273,274,275,4096):
+            seed = bytes((i*37+d)%251 for i in range(d))
+            token = min(d,15)*16+min(n-4,15)
+            blocks.extend(record(bytes([token])+lengths(d)+seed+d.to_bytes(2,"little")+
+                                 lengths(n-4)+b"\x80lastbyte"))
+            plain.extend(seed)
+            for _ in range(n):
+                plain.append(plain[-d])
+            plain.extend(b"lastbyte")
+    return plain,b"\x02\x21\x4c\x18"+blocks,b"\x04\x22\x4d\x18\x60\x40\x82"+blocks+bytes(4)
+
+
+def prepare(root,arch,stage,packages):
+    fixture(packages,root,arch)
+    shutil.copy(stage/"rustbox-archive",root/"rb")
+    for cmd in ("lz4","gzip","gunzip","unlz4"):
+        (root/"rb"/cmd).symlink_to(os.readlink(stage/cmd))
+    plain,legacy,frame = streams()
+    for name,stream in (("legacy",legacy),("frame",frame)):
+        if subprocess.check_output(["lz4","-qdc"],input=stream)!=plain:
+            raise ValueError(name)
+        (root/name).write_bytes(stream)
+    (root/"-one.lz4").write_bytes(frame)
+    (root/"-two.lz4").write_bytes(legacy)
+    (root/"-dash.gz").write_bytes(gzip.compress(plain))
+    for name,data in (("a",plain),("b",plain[::-1])):
+        (root/name).write_bytes(data)
+        (root/(name+".gz")).write_bytes(gzip.compress(data))
+    for i,block in enumerate((b"\x10",b"\x10a\x00\x00",b"\x10a\x02\x00",b"\x1fa\x01\x00\xff")):
+        (root/f"bad{i}").write_bytes(legacy[:4]+record(block))
+    (root/"init").write_text("""#!/bin/sh
+set -eu
+B=/bin/busybox
+trap 'echo WAVE_FAIL; exec /bin/busybox sleep 100' EXIT
+$B mount -t proc proc /proc
+$B mount -t devtmpfs dev /dev
+cd /
+for f in legacy frame; do
+    /rb/lz4 -dc "$f" >out
+    $B cmp a out
+done
+for f in bad*; do
+    if /rb/lz4 -df -o out "$f"; then exit 1; fi
+    $B cmp a out
+done
+echo MATCH_OK
+/rb/unlz4 -f -- -one.lz4 -two.lz4
+$B cmp a ./-one
+$B cmp a ./-two
+$B cmp frame ./-one.lz4
+$B cmp legacy ./-two.lz4
+/rb/gunzip -c -- -dash.gz b.gz >pair
+$B cat a b >want
+$B cmp pair want
+/rb/gzip -T2dc6 a.gz >out
+$B cmp a out
+if /rb/gzip --stdout --output x a; then exit 1; fi
+if /rb/lz4 -lT2 a; then exit 1; fi
+test ! -e x
+/rb/lz4 -l -12 --favor-decSpeed stdin stdout <a >packed
+echo BEGIN_KBUILD
+$B base64 packed
+echo END_KBUILD
+exec 3<out
+$B dd bs=7 count=1 <&3 >old 2>/dev/null
+/rb/gzip -dfk -o out b.gz
+$B cat <&3 >>old
+exec 3<&-
+$B cmp old a
+$B cmp out b
+echo PINNED_OK
+for flags in -dk -dfk; do
+    $B rm out
+    /rb/gzip "$flags" -o out a.gz & x=$!
+    /rb/gzip "$flags" -o out b.gz & y=$!
+    a=0; b=0
+    wait "$x" || a=$?
+    wait "$y" || b=$?
+    if test "$flags" = -dk; then
+        test $((a+b)) = 1
+        if test "$a" = 0; then $B cmp out a; else $B cmp out b; fi
+    else
+        test $((a+b)) = 0
+        $B cmp -s out a || $B cmp out b
+    fi
+    for tmp in out.~*; do test ! -e "$tmp"; done
+done
+echo WRITERS_OK
+trap - EXIT
+echo WAVE_PASS
+exec $B sleep 100
+""")
+
+
+def verify(log):
+    lines = log.read_text().splitlines()
+    encoded = "".join(lines[lines.index("BEGIN_KBUILD")+1:lines.index("END_KBUILD")])
+    raw = base64.b64decode(encoded,validate=True)
+    if raw[:4]!=b"\x02\x21\x4c\x18" or subprocess.check_output(["lz4","-qdc"],input=raw)!=streams()[0]:
+        raise ValueError((log,"Kbuild stream"))
+    for marker in ("MATCH_OK","PINNED_OK","WRITERS_OK","WAVE_PASS"):
+        if lines.count(marker)!=1 or "WAVE_FAIL" in lines:
+            raise ValueError((log,marker))
+
+
+if __name__=="__main__":
+    guests("lz",prepare,verify)

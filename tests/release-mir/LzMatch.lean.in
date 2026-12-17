@@ -1,0 +1,251 @@
+import Std
+namespace Checked
+inductive Mode where
+  | lane | direct | fill | tile | grow
+  deriving DecidableEq
+inductive Action where
+  | skip | eof | reject | fast | exact | done | length
+  deriving DecidableEq
+
+def mode (vec : Bool) (d n : Nat) (space : Bool) : Mode :=
+  let wide := decide (16 ≤ d)
+  let small := decide (n ≤ 64)
+  let separate := decide (n ≤ d)
+  let one := decide (d = 1)
+  let narrow := decide (d < 16)
+  if vec then @vec@ else @buf@
+def advance (vec : Bool) (m : Mode) (d k left : Nat) : Nat :=
+  match m with
+  | .lane => 16
+  | .direct | .fill => left
+  | .tile => if vec then @vecStep@ else @bufStep@
+  | .grow => if vec then @vecMin@ left (d+k) else @bufMin@ left (d+k)
+def lit (vec positive short full small src16 dst16 : Bool) : Action :=
+  if vec then @blockAppendLit@ else @blockIntoLit@
+def dist (vec done short zero far : Bool) : Action :=
+  if vec then @blockAppendDist@ else @blockIntoDist@
+def fits (vec full : Bool) : Bool := if vec then @blockAppendFits@ else @blockIntoFits@
+def base (vec : Bool) : Nat := if vec then @blockAppendBase@ else @blockIntoBase@
+
+def extension (vec literal present overflow more : Bool) : Action :=
+  if vec then (if literal then @vl@ else @vm@)
+  else (if literal then @sl@ else @sm@)
+
+theorem lzCopy : ∀ p s f small i o,
+    lit true p s f small i o =
+      if !p then .skip else if s then .eof else if f then .reject
+      else if small && i then .fast else .exact := by decide +kernel
+theorem copyWithin : ∀ p s f small i o,
+    lit false p s f small i o =
+      if !p then .skip else if s then .eof else if f then .reject
+      else if small && i && o then .fast else .exact := by decide +kernel
+theorem blockAppend : ∀ v done short zero far, dist v done short zero far =
+    if done then .done else if short then .eof else if zero || far then .reject else .length :=
+  by decide +kernel
+theorem blockInto : ∀ v full, fits v full = !full ∧ base v = 4 := by decide +kernel
+
+-- Index zero is the first of the d history bytes. Restrict observation
+-- to the initialized prefix, since a 16-byte store can write past it.
+abbrev Bytes := Nat → UInt8
+def Valid (m : Mode) (d left : Nat) : Prop :=
+  match m with
+  | .lane => 16 ≤ d
+  | .direct => left ≤ d
+  | .fill => d = 1
+  | .tile => d < 16
+  | .grow => True
+
+theorem dispatch (v space : Bool) (d n : Nat) :
+    Valid (mode v d n space) d n ∧
+      (mode v d n space = .tile ∨ mode v d n space = .lane → v ∨ space) := by
+  unfold mode
+  simp only [decide_eq_true_eq]
+  grind [Valid]
+
+def tile (seed : Bytes) (d i : Nat) : UInt8 :=
+  if _h : 0 < d ∧ d ≤ i then tile seed d (i-d) else seed i
+termination_by i
+decreasing_by omega
+
+theorem tileByte (seed : Bytes) (d i : Nat) (pos : 0 < d) :
+    tile seed d i = seed (i%d) := by
+  induction i using Nat.strongRecOn with
+  | ind i ih =>
+    rw [tile]
+    split
+    · rw [ih (i-d) (by omega), ← Nat.mod_eq_sub_mod (by omega : d ≤ i)]
+    · rw [Nat.mod_eq_of_lt (by omega)]
+
+def readByte (m : Mode) (buf : Bytes) (d k j : Nat) : UInt8 :=
+  match m with
+  | .lane => buf (k+j)
+  | .direct | .grow => buf j
+  | .fill => buf 0
+  | .tile => tile buf d j
+
+def Prefix (seed buf : Bytes) (d k : Nat) : Prop :=
+  ∀ i < d+k, buf i = seed (i%d)
+def Aligned (m : Mode) (d k : Nat) := m = .lane ∨ k%d = 0
+
+theorem stride (v : Bool) (m : Mode) (d k left : Nat) (pos : 0 < d) (more : 0 < left)
+    (ok : Valid m d left) (align : Aligned m d k) :
+    let a := advance v m d k left
+    0 < a ∧ (a < left → Aligned m d (k+a) ∧ Valid m d (left-a)) ∧
+      (m = .tile ∨ m = .lane → a ≤ 16) := by
+  have rem := Nat.mod_lt 16 pos
+  have mult : (16 - 16%d)%d = 0 := by
+    rw [show 16 - 16%d = d*(16/d) by have := Nat.mod_add_div 16 d; omega]
+    simp
+  cases m <;> simp_all [advance,Valid,Aligned]
+  · refine ⟨by omega,fun _ => ?_⟩
+    rw [Nat.add_mod,align,mult]
+    simp
+  · refine ⟨by omega,fun h => ?_⟩
+    rw [Nat.min_eq_right (by omega : d+k ≤ left),Nat.add_mod,Nat.add_mod_left,align]
+    simp
+
+theorem source (v : Bool) (m : Mode) (d k left j : Nat) (seed buf : Bytes)
+    (pos : 0 < d) (ok : Valid m d left) (align : Aligned m d k)
+    (ready : Prefix seed buf d k) (inside : j < advance v m d k left) :
+    readByte m buf d k j = seed ((k+j)%d) := by
+  cases m <;> simp only [Valid,Aligned,readByte,advance,ite_self] at *
+  · exact ready _ (by omega)
+  · rw [ready j (by omega),Nat.add_mod,align.resolve_left (by decide)]
+    simp
+  · subst d
+    rw [ready 0 (by omega)]
+    simp [Nat.mod_one]
+  · rw [tileByte _ _ _ pos,ready _ (by have := Nat.mod_lt j pos; omega),
+        Nat.add_mod k,align.resolve_left (by decide)]
+    simp
+  · rw [ready j (by omega),Nat.add_mod,align.resolve_left (by decide)]
+    simp
+
+def write (m : Mode) (buf : Bytes) (d k : Nat) : Bytes :=
+  fun i => if i < d+k then buf i else readByte m buf d k (i-(d+k))
+
+-- Only the initialized prefix is observable after an iteration.
+def loop (v : Bool) (m : Mode) (d : Nat) : Nat → Nat → Nat → Bytes → Option Bytes
+  | _, _, 0, buf => some buf
+  | 0, _, _+1, _ => none
+  | fuel+1, k, left+1, buf =>
+    let a := advance v m d k (left+1)
+    loop v m d fuel (k+a) (left+1-a) (write m buf d k)
+
+theorem progress (v : Bool) (m : Mode) (d fuel k left : Nat) (seed buf : Bytes)
+    (pos : 0 < d) (ok : Valid m d left) (align : Aligned m d k)
+    (ready : Prefix seed buf d k) (enough : left ≤ fuel) :
+    ∃ final, loop v m d fuel k left buf = some final ∧ Prefix seed final d (k+left) := by
+  induction fuel generalizing k left buf with
+  | zero =>
+    have : left = 0 := by omega
+    subst left
+    exact ⟨buf,rfl,ready⟩
+  | succ fuel ih =>
+    cases left with
+    | zero => exact ⟨buf,rfl,ready⟩
+    | succ n =>
+      let a := advance v m d k (n+1)
+      obtain ⟨positive,next,_⟩ := stride v m d k (n+1) pos (by omega) ok align
+      change 0 < a at positive
+      have keep : Prefix seed (write m buf d k) d (k+a) := by
+        intro i bound
+        unfold write
+        split
+        · exact ready i (by omega)
+        · rw [source v m d k (n+1) _ seed buf pos ok align ready (by change _ < a; omega)]
+          conv => rhs; rw [show i = d+(k+(i-(d+k))) by omega,Nat.add_mod_left]
+      rw [loop]
+      by_cases h : a < n+1
+      · obtain ⟨al,va⟩ := next h
+        rw [show k+(n+1) = k+a+(n+1-a) by omega]
+        exact ih (k+a) (n+1-a) _ va al keep (by omega)
+      · have stop : n+1-a = 0 := by omega
+        change ∃ final, loop v m d fuel (k+a) (n+1-a) _ = some final ∧ _
+        rw [stop]
+        exact ⟨_,by rw [loop],fun i hi => keep i (by omega)⟩
+
+theorem bytes (v space : Bool) (seed : Bytes) (d n : Nat) (pos : 0 < d) :
+    ∃ out, loop v (mode v d n space) d n 0 n seed = some out ∧
+      (∀ j < d, out j = seed j) ∧ (∀ j < n, out (d+j) = seed (j%d)) := by
+  obtain ⟨out,eq,h⟩ := progress v _ d n 0 n seed seed pos (dispatch v space d n).1
+    (.inr (by simp)) (by intro i hi; rw [Nat.mod_eq_of_lt (by omega : i < d)]) (by omega)
+  exact ⟨out,eq,fun j hj => by rw [h _ (by omega),Nat.mod_eq_of_lt hj],
+    fun j hj => by rw [h _ (by omega),Nat.add_mod_left]⟩
+
+theorem extensionStep : ∀ v l present overflow more,
+    extension v l present overflow more =
+      if !present then .eof else if overflow then .reject else if more then .skip else .done :=
+  by decide +kernel
+
+-- The literal and match loops both consume a base-255 continuation run.
+def extend (v l : Bool) : Nat → List UInt8 → Option (Nat × List UInt8)
+  | _, [] => none
+  | acc, b::tail =>
+    let n := acc+b.toNat
+    match extension v l true (decide (2^64 ≤ n)) (b == 255) with
+    | .skip => extend v l n tail
+    | .done => some (n,tail)
+    | _ => none
+
+theorem runLength (v l : Bool) (acc k : Nat) (b : UInt8) (last : b ≠ 255) (rest : List UInt8) :
+    extend v l acc (List.replicate k 255 ++ b::rest) =
+      let n := acc+255*k+b.toNat
+      if n < 2^64 then some (n,rest) else none := by
+  induction k generalizing acc with
+  | zero =>
+    by_cases h : 2^64 ≤ acc+b.toNat
+    · simp [extend,extensionStep,h,Nat.not_lt.mpr h]
+    · simp [extend,extensionStep,last,h,Nat.lt_of_not_ge h]
+  | succ k ih =>
+    rw [List.replicate_succ,List.cons_append,extend,extensionStep]
+    by_cases h : 2^64 ≤ acc+255
+    · have stop : ¬ acc + 255*(k+1) + b.toNat < 2^64 := by omega
+      simp [show (255 : UInt8).toNat = 255 from rfl,h,stop]
+    · simp [show (255 : UInt8).toNat = 255 from rfl,h,ih,
+            show acc + 255 + 255*k = acc+255*(k+1) by omega]
+
+theorem incomplete (v l : Bool) (acc k : Nat) :
+    extend v l acc (List.replicate k 255) = none := by
+  induction k generalizing acc with
+  | zero => rfl
+  | succ k ih =>
+    rw [List.replicate_succ,extend,extensionStep]
+    simp [ih]
+    grind
+
+-- After reading both distance bytes, a match nibble of 15 requires
+-- continuation bytes. The caller supplies the history suffix of length d.
+def longMatch (v space : Bool) (seed : Bytes) (history d room : Nat) (input : List UInt8) : Option (Bytes × Nat × List UInt8) := do
+  guard (dist v false false (d == 0) (decide (history < d)) == .length)
+  let (extra,tail) ← extend v false 15 input
+  let n := base v + extra
+  guard (fits v (decide (room < n)))
+  let out ← loop v (mode v d n space) d n 0 n seed
+  return (out,n,tail)
+
+-- The observable contract is sequential. At byte j, read the byte
+-- d positions earlier, including bytes produced by this very match.
+theorem longCopy (v space : Bool) (seed : Bytes) (history d room k : Nat)
+    (b : UInt8) (rest : List UInt8) (last : b ≠ 255)
+    (valid : 0 < d ∧ d ≤ history) (fitsRoom : 19+255*k+b.toNat ≤ room)
+    (bounded : room < 2^64) :
+    let n := 19+255*k+b.toNat
+    ∃ out, longMatch v space seed history d room (List.replicate k 255 ++ b::rest) =
+        some (out,n,rest) ∧ (∀ j < d, out j = seed j) ∧ (∀ j < n, out (d+j) = out j) := by
+  let n := 19+255*k+b.toNat
+  obtain ⟨out,eq,before,after⟩ := bytes v space seed d n valid.1
+  refine ⟨out,?_,before,?_⟩
+  · unfold longMatch
+    rw [blockAppend,runLength _ _ _ _ _ last]
+    have e : 15+255*k+b.toNat < 2^64 := by omega
+    have nEq : base v + (15+255*k+b.toNat) = n := by rw [(blockInto v true).2]; omega
+    simp only [e,ite_true,show (d == 0) = false by simp; omega,
+      decide_eq_false (by omega : ¬history < d)]
+    simp [guard,nEq,show ¬room < n by omega, (blockInto v false).1,eq,n]
+  · intro j h
+    rw [after j h]
+    by_cases small : j < d
+    · rw [before j small,Nat.mod_eq_of_lt small]
+    · conv => rhs; rw [show j = d+(j-d) by omega,after (j-d) (by omega)]
+      rw [← Nat.mod_eq_sub_mod (by omega : d ≤ j)]

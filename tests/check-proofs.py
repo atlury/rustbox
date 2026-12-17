@@ -26,11 +26,11 @@ for name, path in modules.items():
     graph.add(name, *(dep for dep in deps if dep in modules))
 
 
-def run(directory, command, log):
+def run(directory, command, log, expected=0):
     with log.open("wb") as output:
         result = subprocess.run(command, cwd=directory, env=env, stdout=output,
                                 stderr=subprocess.STDOUT, timeout=600)
-    if result.returncode:
+    if result.returncode != expected:
         raise RuntimeError(f"failed with status {result.returncode}, see {log}")
     return log.read_text()
 
@@ -53,12 +53,21 @@ def tlc(name):
     # Concurrent JVMs must not share files while parsing those modules.
     tmp = work / "tmp"
     tmp.mkdir()
-    text = run(work, ["java", f"-Djava.io.tmpdir={tmp}", "-Xmx1g", "-XX:+UseParallelGC", "-cp", str(jar),
-                      "tlc2.TLC", "-workers", "2", name], log)
+    command = ["java", f"-Djava.io.tmpdir={tmp}", "-Xmx1g", "-XX:+UseParallelGC", "-cp", str(jar),
+               "tlc2.TLC", "-workers", "2"]
+    text = run(work, [*command,name], log)
     match = re.search(r"([\d,]+) distinct states found, 0 states left on queue", text)
     if "Model checking completed. No error has been found." not in text or not match:
         raise RuntimeError(f"incomplete model check in {log}")
     print(name, "TLC passed", match[1], "states", flush=True)
+    if name == "ArchiveVisibility":
+        # Check that the final stat and unlink remain distinct in the model.
+        config = (work / (name+".cfg")).read_text()
+        (work/"unstable.cfg").write_text(config.replace("StableUnlink = TRUE","StableUnlink = FALSE"))
+        log = out / (name+".unstable.log")
+        trace = run(work,[*command,"-config","unstable.cfg",name],log,expected=12)
+        if "Invariant Retention is violated" not in trace or '"lost"' not in trace:
+            raise RuntimeError(f"missing source replacement counterexample in {log}")
 
 
 with ThreadPoolExecutor(max_workers=3) as pool:

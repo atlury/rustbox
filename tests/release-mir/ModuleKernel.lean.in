@@ -1,0 +1,175 @@
+import Std
+
+namespace Checked
+abbrev Bytes := List UInt8
+abbrev R := Except Nat
+@convert@
+@raw@
+
+-- Other collapses all Job tags distinct from Insert and Unload.
+inductive Job where | Insert | Unload | Other deriving DecidableEq, BEq
+inductive Event where
+  | openFd (path : Bytes) (write regular : Bool)
+  | convert (s : Bytes)
+  | finit (nr fd : Nat) (params : Bytes) (flags : Nat)
+  | delete (nr : Nat) (name : Bytes) (flags : Nat)
+  | result (error : Option Nat)
+  | free
+  | close (fd : Nat)
+  deriving DecidableEq
+
+-- The libc contract is zero or -1 with errno. Snapshot before RAII cleanup.
+def statusOf (error : Option Nat) : Option Nat :=
+  let v := Int32.ofInt (if error.isSome then -1 else 0)
+  match rb_raw v.toInt (error.getD 0) with
+  | .error e => some e
+  | .ok _ => none
+
+def code {α} : R α → Option Nat
+  | .error e => some e
+  | .ok _ => none
+
+def flags (compressed : Bool) : Nat := @flags@
+def arm : Bool := @arm@
+def finitNr : Nat := if arm then 273 else 313
+def deleteNr : Nat := if arm then 106 else 176
+
+def insert (job : Job) (sealed : Bool) (path args : Bytes) (compressed : Bool)
+    (opened : R Nat) (reply : Option Nat) : List Event :=
+  let wrong := decide (job ≠ Job.@insertJob@)
+  let openCode := code opened
+  let openErr := openCode.isSome
+  let fd := (opened.toOption).getD 0
+  let invalidCode := code (cstring args)
+  let invalid := invalidCode.isSome
+  let payload := (cstring args).toOption.getD [] ++ [0]
+  let status := statusOf reply
+  @insert@
+
+def remove (job : Job) (sealed : Bool) (name : Bytes) (reply : Option Nat) : List Event :=
+  let wrong := decide (job ≠ Job.@removeJob@)
+  let invalidCode := code (cstring name)
+  let invalid := invalidCode.isSome
+  let payload := (cstring name).toOption.getD [] ++ [0]
+  let status := statusOf reply
+  @remove@
+
+-- After any verbose output has succeeded, the applet handles the binding
+-- result. The remove caller's .ok means proceed to the next operand.
+inductive Branch where | invoke | error | ok deriving DecidableEq
+def onInsert (dry single : Bool) (result : Option Nat) : List Branch :=
+  let failed := result.isSome
+  let already := result == some 17
+  @load@
+def onRemove (dry : Bool) (result : Option Nat) : List Branch :=
+  let failed := result.isSome
+  @unload@
+
+theorem errnoBeforeCleanup (reply : Option Nat) : statusOf reply = reply := by
+  cases reply with
+  | none => decide +kernel
+  | some e => rfl
+
+-- Linux ABI expectations. No force flags, no action before authorization,
+-- and only successfully acquired resources need releasing.
+def wantInsert (job : Job) (sealed : Bool) (path args : Bytes) (compressed : Bool)
+    (opened : R Nat) (reply : Option Nat) : List Event :=
+  if job = .Insert ∧ sealed then
+    .openFd path false true :: (match opened with
+      | .error e => [.result (some e)]
+      | .ok fd => .convert args ::
+          (if 0 ∈ args then [.result (some 22),.close fd]
+           else [.finit finitNr fd (args ++ [0]) (if compressed then 4 else 0),
+                 .result reply,.free,.close fd]))
+  else [.result (some 1)]
+
+def wantRemove (job : Job) (sealed : Bool) (name : Bytes) (reply : Option Nat) : List Event :=
+  if job = .Unload ∧ sealed then .convert name ::
+    (if 0 ∈ name then [.result (some 22)]
+     else [.delete deleteNr (name ++ [0]) 2048,.result reply,.free])
+  else [.result (some 1)]
+
+theorem insertModule (j : Job) (s : Bool) (p b : Bytes) (z : Bool) (r : R Nat) (e : Option Nat) :
+    insert j s p b z r e = wantInsert j s p b z r e := by
+  cases j <;> cases s <;> simp [insert,wantInsert]
+  cases r <;> by_cases h : (0 : UInt8) ∈ b <;>
+    simp [code,cstring,h,Except.toOption,errnoBeforeCleanup,flags,finitNr,arm]
+
+theorem removeModule (j : Job) (s : Bool) (b : Bytes) (e : Option Nat) :
+    remove j s b e = wantRemove j s b e := by
+  cases j <;> cases s <;> simp [remove,wantRemove]
+  by_cases h : (0 : UInt8) ∈ b <;>
+    simp [code,cstring,h,Except.toOption,errnoBeforeCleanup,deleteNr,arm]
+
+-- Specialize Files::data and reopen_data to the exact argument pair at
+-- finit_module's call site. inode and procOpen are abstract Linux operations.
+structure World where
+  pins : List (Bytes × Bytes × Nat)
+  inode : Bytes → Bool → Bool → R Nat
+  metadata : Nat → R (Nat × Nat)
+  procOpen : Nat → Nat → R Nat
+
+def rb_inode (w : World) := w.inode
+def rb_reopen_data (w : World) (pin : Nat) (write regular : Bool) : R Nat := @reopen@
+def rb_data (w : World) (p : Bytes) (write regular : Bool) : R Nat := @data@
+
+def source (w : World) (p : Bytes) : R Nat :=
+  match w.pins.find? (fun pin => pin.1 == p) with
+  | some pin => .ok pin.2.2
+  | none => w.inode p true false
+
+def acquire (w : World) (pin : Nat) : R Nat :=
+  match w.metadata pin with
+  | .error e => .error e
+  | .ok st =>
+    let kind := st.1 &&& 61440
+    if kind = 32768 ∨ (kind = 8192 ∧ st.2 = 259) then w.procOpen pin (524288 + 2048)
+    else .error (if kind = 16384 then 21 else 22)
+
+theorem openSource (w : World) (pin : Nat) : rb_reopen_data w pin false true = acquire w pin := by
+  simp [rb_reopen_data,acquire,rb_null_device]
+  cases h : w.metadata pin <;> simp
+  (repeat' split) <;> simp_all <;> grind
+
+theorem boundInsert (w : World) (j : Job) (s : Bool) (p b : Bytes) (z : Bool) (e : Option Nat) :
+    insert j s p b z (rb_data w p false true) e =
+      wantInsert j s p b z ((source w p).bind (acquire w)) e := by
+  rw [insertModule]
+  have : rb_data w p false true = (source w p).bind (acquire w) := by
+    simp [rb_data,source,rb_inode,openSource]
+    cases (w.pins.find? (fun x => x.1 == p)) <;> simp [Except.bind]
+    cases (w.inode p true false) <;> rfl
+  rw [this]
+
+def saved : List Event → Option (Option Nat)
+  | [] => none
+  | .result e :: _ => some e
+  | _ :: tail => saved tail
+
+def handle (trace : List Event) (branch : Option Nat → List Branch) :=
+  match saved trace with
+  | none => none
+  | some e =>
+    match branch e with
+    | [.ok] => some ([],none)
+    | [.invoke,.ok] => some (trace,none)
+    | [.invoke,.error] => some (trace,e)
+    | _ => none
+
+theorem loadResult (dry plain : Bool) (cmd path args : Bytes) (h : 0 ∉ args)
+    (fd : Nat) (reply : Option Nat) :
+    handle (insert .Insert true path args (!plain) (.ok fd) reply) (onInsert dry (cmd == @single@)) =
+    if dry then some ([],none) else
+      some ([.openFd path false true,.convert args,.finit finitNr fd (args ++ [0]) (if plain then 0 else 4),
+        .result reply,.free,.close fd], if cmd != [105,110,115,109,111,100] && reply == some 17 then none else reply) := by
+  rw [insertModule]
+  simp [wantInsert,h,handle,saved,onInsert]
+  cases dry <;> cases reply <;> simp
+  all_goals (repeat' split) <;> simp_all <;> grind
+
+theorem unloadResult (dry : Bool) (name : Bytes) (h : 0 ∉ name) (reply : Option Nat) :
+    handle (remove .Unload true name reply) (onRemove dry) =
+    if dry then some ([],none) else
+      some ([.convert name,.delete deleteNr (name ++ [0]) 2048,.result reply,.free],reply) := by
+  rw [removeModule]
+  cases dry <;> cases reply <;> simp [wantRemove,h,handle,saved,onRemove]

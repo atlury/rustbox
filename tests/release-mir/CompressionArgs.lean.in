@@ -1,0 +1,251 @@
+import Std
+namespace Checked
+
+inductive Flag where
+  | rest | best | xzCheck | encode | decode | fast | favor | force | help | keep | legacy
+  | list | multi | noName | output | quiet | remove | stdout | test | threads | ultra
+  | version | single | ell | reject
+  deriving DecidableEq
+
+-- These tables come from the length and byte switch trees. The alias
+-- payload is (suffix, decode, stdout, multi, keep).
+abbrev Alias := String × Bool × Bool × Bool × Bool
+def aliases : List (String × Alias) := @aliases@
+def options : List (String × Flag) := @options@
+def ell (lz4 gzip : Bool) : Flag := @short@
+def canList (gzip : Bool) : Bool := @longList@
+def canLegacy (lz4 : Bool) : Bool := @legacy@
+def canFavor (lz : Bool) : Bool := @favor@
+def canMulti (lz : Bool) : Bool := @multi@
+def attached (matched : Bool) : Bool := @attached@
+def digit (c : Nat) : Bool := @number@
+def parsed (bad : Bool) : Bool := @parsed@
+def outputArg (missing : Bool) : Bool := @value@
+def operand (dash longer : Bool) : Bool := @operand@
+def forceDecode (testing : Bool) : Bool := @test@
+def levelOK (lz legacy specified : Bool) (n : Nat) : Bool :=
+  if legacy then @legacyLevel@ else if lz then @lzLevel@ else @gzLevel@
+def renameIn (stdin : Bool) : Bool := @renameIn@
+def renameOut (stdout : Bool) : Bool := @renameOut@
+def implicitInput (empty : Bool) : Bool := @implicit@
+def workersOK (legacy parallel : Bool) : Bool := @workers@
+def automatic (test decode many allLz4 : Bool) : Bool := @auto@
+def pop (two noOut multi stdout sentinel : Bool) : Bool := @pop@
+def accept (explicit stdout named single : Bool) : Bool := @accept@
+
+structure State where
+  lz : Bool
+  decode : Bool
+  stdout : Bool
+  multi : Bool
+  keep : Bool
+  legacy : Bool := false
+  test : Bool := false
+  list : Bool := false
+  force : Bool := false
+  favor : Bool := false
+  level : Option Nat := none
+  threads : Nat := 1
+  out : Option String := none
+  files : List String := []
+
+-- Application of the assignments bound to each option target. Only the
+-- gzip and LZ4 families enter this model.
+def update (s : State) (flag : Flag) : Option State := do
+  let lz4 := s.lz && !s.legacy
+  match (if flag = .ell then ell lz4 (!s.lz) else flag) with
+  | .encode => return {s with decode := false}
+  | .decode => return {s with decode := true}
+  | .stdout => return {s with stdout := true}
+  | .test => return {s with test := true}
+  | .keep => return {s with keep := true}
+  | .remove => return {s with keep := false}
+  | .force => return {s with force := true}
+  | .multi => guard (canMulti s.lz); return {s with multi := true}
+  | .favor => guard (canFavor s.lz); return {s with favor := true}
+  | .legacy => guard (canLegacy lz4); return {s with legacy := true}
+  | .list => guard (canList (!s.lz)); return {s with list := true}
+  | .noName => guard (!s.lz); return s
+  | .quiet => return s
+  | .single => return {s with threads := 1}
+  | .fast => return {s with level := some 1}
+  | .best => return {s with level := some 9}
+  | _ => none
+
+def decimal (cs : List Char) : Option Nat := do
+  guard (!cs.isEmpty)
+  cs.foldlM (fun n c => do
+    guard (48 ≤ c.toNat ∧ c.toNat ≤ 57)
+    return 10*n + (c.toNat - 48)) 0
+
+-- One iteration consumes at least one character. A numeric run belongs
+-- to the preceding T or is a level, never a sequence of individual levels.
+def cluster : Nat → State → List Char → Option State
+  | _, s, [] => some s
+  | 0, _, _::_ => none
+  | fuel+1, s, c::cs => do
+    if c == 'T' || digit c.toNat then
+      let ds := cs.takeWhile Char.isDigit
+      let n ← decimal (if c == 'T' then ds else c::ds)
+      let next ← if c == 'T' then do
+          guard (1 ≤ n ∧ n ≤ 8)
+          pure {s with threads := n}
+        else do
+          guard (parsed (decide (255 < n)))
+          pure {s with level := some n}
+      cluster fuel next (cs.dropWhile Char.isDigit)
+    else
+      cluster fuel (← update s (← options.lookup (String.ofList ['-',c]))) cs
+
+-- Exact switches, short clusters, decimal levels and fixed worker counts.
+-- The scope excludes automatic worker selection, non-UTF8 arguments and
+-- help/version exits. None denotes no plan within this scope.
+def scan (s : State) : List String → Option State
+  | [] => some s
+  | a::rest => do
+    match options.lookup a with
+    | some .rest => return {s with files := s.files ++ rest}
+    | some .output =>
+      guard (outputArg rest.isEmpty)
+      let x::xs := rest | none
+      scan {s with out := some x} xs
+    | some .threads =>
+      let x::xs := rest | none
+      let n ← decimal x.toList
+      guard (1 ≤ n ∧ n ≤ 8)
+      scan {s with threads := n} xs
+    | some op => scan (← update s op) rest
+    | none =>
+      if attached (a.startsWith @prefix@) then
+        let n ← decimal (a.toList.drop @width@)
+        guard (1 ≤ n ∧ n ≤ 8)
+        scan {s with threads := n} rest
+      else if operand (a.startsWith "-") (decide (a.length > 1)) then
+        scan {s with files := s.files ++ [a]} rest
+      else
+        scan (← cluster a.length s a.toList.tail) rest
+
+def modes (s : State) : State :=
+  let t := s.test || s.list
+  {s with test := t, decode := s.decode || forceDecode t, stdout := s.stdout || forceDecode t}
+
+def choose (s : State) : Bool :=
+  let auto := automatic s.test s.decode (decide (1 < s.files.length))
+    (s.files.all (·.endsWith ".lz4"))
+  s.lz && pop (s.files.length == 2) s.out.isNone (s.multi || auto) s.stdout
+    (s.files[1]? == some "stdout")
+
+def normalize (s : State) : State :=
+  let fs := if choose s then s.files.dropLast else s.files
+  let out := if choose s then s.files.getLast? else s.out
+  let fs := if s.lz && renameIn (fs.head? == some "stdin") then "-" :: fs.tail else fs
+  let out := if s.lz && renameOut (out == some "stdout") then some "-" else out
+  {s with files := if implicitInput fs.isEmpty then ["-"] else fs, out := out}
+
+def plan (s : State) : Option State := do
+  guard (levelOK s.lz s.legacy s.level.isSome (s.level.getD 0))
+  let p := normalize (modes s)
+  guard (accept p.out.isSome p.stdout (p.out != some "-") (p.files.length == 1))
+  guard (workersOK p.legacy (decide (p.threads > 1)))
+  return {p with threads := if p.decode then 1 else p.threads}
+
+def run (name : String) (args : List String) : Option State := do
+  let (suffix,d,o,m,k) ← aliases.lookup name
+  guard (suffix == ".gz" || suffix == ".lz4")
+  plan (← scan {lz := suffix == ".lz4", decode := d, stdout := o, multi := m, keep := k} args)
+
+def targets (name : String) (args : List String) :=
+  (run name args).map fun p => (p.files,p.out)
+
+theorem compressRun (s : State) :
+    choose (modes s) =
+    (s.lz && s.out.isNone && (s.files.length == 2) && !s.multi && !s.test && !s.list &&
+      !(s.decode && s.files.all (·.endsWith ".lz4")) &&
+      (!s.stdout || s.files[1]? == some "stdout")) := by
+  simp only [choose,modes,forceDecode,pop,automatic]
+  grind
+
+theorem applets :
+    aliases.lookup "lz4" = some (".lz4",false,false,false,true) ∧
+    aliases.lookup "lz4c" = aliases.lookup "lz4" ∧
+    aliases.lookup "unlz4" = some (".lz4",true,false,false,true) ∧
+    aliases.lookup "lz4cat" = some (".lz4",true,true,true,true) ∧
+    aliases.lookup "gzip" = some (".gz",false,false,false,false) ∧
+    aliases.lookup "gunzip" = some (".gz",true,false,false,false) ∧
+    aliases.lookup "zcat" = some (".gz",true,true,false,false) := by repeat constructor
+
+theorem bounds (lz legacy specified : Bool) (n : Nat) :
+    levelOK lz legacy specified n = true ↔
+      specified = false ∨ (if lz || legacy then n ≤ 12 else 1 ≤ n ∧ n ≤ 9) := by
+  unfold levelOK
+  grind
+
+theorem numbers (n : Nat) : digit n = true ↔ 48 ≤ n ∧ n ≤ 57 := by
+  unfold digit
+  grind
+
+theorem dispatch : ∀ gzip legacy parallel,
+    ell (!gzip && !legacy) gzip = (if gzip then .list else if legacy then .reject else .legacy) ∧
+    canList gzip = gzip ∧ canLegacy (!gzip && !legacy) = (!gzip && !legacy) ∧
+    canFavor (!gzip) = !gzip ∧ canMulti (!gzip) = !gzip ∧
+    workersOK legacy parallel = !(legacy && parallel) := by decide
+
+theorem outputConflict : ∀ explicit stdout named single,
+    accept explicit stdout named single = (if explicit then single && !(stdout && named) else true) := by decide
+
+-- An explicit delimiter terminates option processing even for filenames
+-- which look like options, preserving byte order for the rest of argv.
+theorem delimiter (s : State) (xs : List String) :
+    scan s ("--" :: xs) = some {s with files := s.files ++ xs} := by rfl
+
+theorem noRedirection (s : State) (free : s.out = none)
+    (protectedInputs : s.test ∨ s.list ∨ s.multi ∨ s.lz = false ∨
+       (s.decode ∧ s.files.all (·.endsWith ".lz4"))) :
+    (normalize (modes s)).out = none := by
+  have h : choose (modes s) = false := by rw [compressRun]; grind
+  simp only [normalize,h]
+  simp [modes,free,renameOut]
+
+theorem listing (s : State) (h : s.list = true) :
+    (modes s).decode ∧ (modes s).stdout ∧ (modes s).test := by
+  simp [modes,h,forceDecode]
+
+theorem forcedPair (a b : String) (ha : a.endsWith ".lz4") (hb : b.endsWith ".lz4")
+    (normal : a ≠ "stdin") :
+    targets "unlz4" ["-f","--",a,b] = some ([a,b],none) := by
+  let s : State := {
+    lz := true, decode := true, stdout := false, multi := false,
+    keep := true, force := true, files := [a,b]}
+  change (plan s).map (fun p => (p.files,p.out)) = _
+  have h : choose (modes s) = false := by simp [compressRun,s,ha,hb]
+  simp only [plan,normalize,h]
+  simp [modes,s,renameOut,renameIn,implicitInput,normal,levelOK,guard,workersOK,accept]
+
+theorem gzipInputs (a : String) (xs : List String) :
+    targets "gunzip" ("-c" :: "--" :: a :: xs) = some (a::xs,none) := by
+  let s : State := {
+    lz := false, decode := true, stdout := true, multi := false,
+    keep := false, files := a::xs}
+  change (plan s).map (fun p => (p.files,p.out)) = _
+  have h : choose (modes s) = false := by simp [compressRun,s]
+  simp only [plan,normalize,h]
+  simp [modes,s,implicitInput,levelOK,guard,workersOK,accept]
+
+theorem kbuild :
+    (run "lz4" ["-l","-12","--favor-decSpeed","stdin","stdout"]).map
+      (fun p => (p.legacy,p.level,p.favor,p.files,p.out)) =
+      some (true,some 12,true,["-"],some "-") := by decide +kernel
+
+theorem regressions :
+    targets "lz4cat" ["a.lz4","b.lz4"] = some (["a.lz4","b.lz4"],none) ∧
+    targets "lz4" ["-t","a","b"] = some (["a","b"],none) ∧
+    targets "lz4" ["--multiple","a","b"] = some (["a","b"],none) ∧
+    targets "lz4" ["-o","dest","src"] = some (["src"],some "dest") ∧
+    targets "gzip" ["--stdout","--output","x","a"] = none ∧
+    targets "gzip" ["-o"] = none ∧
+    targets "lz4" ["-lT2"] = none ∧
+    (run "gzip" ["--threads=2"]).map (·.threads) = some 2 ∧
+    (run "gzip" ["-T2dc6","a.gz"]).map (fun p => (p.decode,p.stdout,p.threads,p.level)) =
+      some (true,true,1,some 6) ∧
+    (run "gzip" ["-l","--compress","x.gz"]).map (fun p => (p.list,p.decode,p.stdout)) =
+      some (true,true,true) := by decide +kernel

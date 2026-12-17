@@ -18,6 +18,11 @@ def validate(arch, files, out):
 def archives(arch, files, out, workers):
     import arch_create, archive_front, compression_job, module_path, newc_path
     import archive_stage, zip_command, zip_delivery, zip_directory, zip_extract, zip_writer
+    import compression_args, lz_match, module_kernel
+    # These proofs reuse existing contracts across families. Keep the
+    # primary archive map one-to-one even when another proof uses a row.
+    lz_match.validate(arch,files,out)
+    module_kernel.validate(arch,files,out)
     files = [p for p in files if p.name.startswith("rustbox_archive-") and "fn archives::run(" in p.read_text()]
     # The parallel codec proof spans ArchiveTools and Platform.
     parallel = {k:v for k,v in workers.items() if v[1] in ("threads","encodeFrame","parallel")}
@@ -25,6 +30,7 @@ def archives(arch, files, out, workers):
     join(arch, files, out, "archive", {"archivecmd": (
         zip_command, zip_directory, zip_writer, zip_delivery, zip_extract, archive_stage,
         archive_front, arch_create, newc_path, compression_job, module_path)}, parallel)
+    compression_args.validate(arch,files,out)
     archive_stage.crc(arch,out)
 
 
