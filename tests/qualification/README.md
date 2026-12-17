@@ -26,6 +26,42 @@ guest observations, see [xargs](../release-mir/README.md#xargs-dispatch-and-chil
 Its 62 XCU, 101 GNU and 110 HTML rows include overlapping material.
 The checks claim only the specific behaviors listed there.
 
+## Probe strength
+
+The [index](index.py) records five counts per command in `commands.csv`.
+These count distinct scheduled checks in `jobs.json` and `direct.json`.
+The table assigns each installed name to the first applicable row.
+It excludes the Rust drivers, guest suites and separate proofs.
+
+| Strongest generated check | Full | Compact |
+| --- | ---: | ---: |
+| Compare stdout and status with a reference | 5 | 5 |
+| Require exact stdout and success | 1 | 1 |
+| Require nonempty stdout and success | 8 | 8 |
+| Check rejection, possibly with a diagnostic | 89 | 89 |
+| Help or version only | 131 | 131 |
+| No scheduled probe | 76 | 75 |
+
+The two architectures produced identical tables. For example, the generated
+checks for `install` are informational only. Its [backup tests](../release-mir/README.md#numbered-backups)
+check specific filesystem effects separately. No row establishes complete
+command behavior. A test that invokes help or version cannot count toward
+the behavior that its text advertises.
+
+### Backup change replay
+
+All four builds produced the same 44,020 source rows, 119 reference jobs
+and 1,586 direct jobs. Each Linux guest profile passed the 119 comparisons,
+eight scripts, 38 boundary checks, 28 independent checks, 1,586 direct checks
+and 18 properties with no failed subcommands. Of the direct checks, 1,460
+test help or version output.
+
+The raw Rust score remains 706/734 in each profile. Across the four builds
+the [report](report.py) matched the previous guest logs by case name. All
+3,332 passing and 112 failing case results were unchanged. The report exited
+nonzero as intended. The historical control results below explain why
+the independent checks are separate.
+
 ## Results against 94cc1a45
 
 Both full and compact on ARM64 and x86_64 gave the same results in disposable

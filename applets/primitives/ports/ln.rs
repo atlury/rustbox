@@ -214,8 +214,8 @@ fn do_link(
                 }
                 let mut remove_existing = force || interactive;
                 if has_backup {
-                    if let Some(bp) = find_backup_path(dest, backup_type, backup_suffix, sys) {
-                        match sys.rename_noreplace(dest, &bp, false) {
+                    if let Some((bp, numbered)) = find_backup_path(dest, backup_type, backup_suffix, sys) {
+                        match sys.rename_noreplace(dest, &bp, numbered) {
                             Ok(()) => {
                                 backup_path = Some(bp);
                                 remove_existing = true;

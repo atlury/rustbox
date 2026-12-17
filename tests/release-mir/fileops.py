@@ -19,14 +19,14 @@ def validate(arch, files, out):
              "applyChange changeOne attr encode getAttr encodeField setAttr dash modeTree chmod chmodArg "
              "preserveRoot parsePair specNames join change ownerSpec ownership ownerHelp chown arrow "
              "backupType argBackup envBackup suffix splitName backupPath backup sparse copyStream hole "
-             "tree missing target justCreated justLink backupSrc sameEntry sameFile writable prompt "
+             "maxVersion willNumber tree missing target justCreated justLink backupSrc sameEntry sameFile writable prompt "
              "metadata xattrs preserve parents restore copyOne skipped cp idValue identical mkdirs "
              "install stripFile pid signals send kill").split()
     scope = ("acl_tools apply_chmod_recursive apply_ownership apply_preserve_attr check_backup_not_src "
              "check_missing_operands check_not_just_created check_not_just_created_symlink chmod "
              "chown_common copy_attr_and_mode copy_one copy_reg_stream copy_xattrs cp describe_change "
              "emit_preserve_root_fail emit_verbose_arrow encode_attr_val files_have_identical_content "
-             "finalize_acl_entries find_backup_path format_acl_standard format_short_acl "
+             "finalize_acl_entries find_max_backup_version will_make_numbered_backup find_backup_path format_acl_standard format_short_acl "
              "format_spec_names install install_mkdir_parents is_dash_mode is_writable_dest "
              "join_opt_user_group kill list_signals load_colon_map make_backup make_dir_parents_private "
              "parse_acl_spec_list parse_pid_i32 parse_u32_id parse_user_group_spec prompt_overwrite "
@@ -45,7 +45,7 @@ def validate(arch, files, out):
                 "missing justCreated justLink backupSrc sameEntry sameFile writable prompt metadata "
                 "parents restore copyOne cp mkdirs install").split()
     hits = certify(arch, out, files, "fileops", "FileOps", "FileOpsConstants",
-                   crates, 119, names, variants, scope, stat)
+                   crates, 118, names, variants, scope, stat)
     # On the non-directory path, the returned bytes must come directly
     # from the destination argument, before any source path processing.
     target, = [graph(b).splitlines() for _, s, b in bodies(text) if s.startswith("fn target_path_for(")]

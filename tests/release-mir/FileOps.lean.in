@@ -244,3 +244,16 @@ theorem send (error previous : Bool) :
     (previous || error) = false ↔ ¬previous ∧ ¬error := by simp
 
 theorem kill (args : List Nat) : args.isEmpty = false ↔ args.length > 0 := by cases args <;> simp
+
+theorem maxVersion (best : Nat) (seen : List Nat) :
+    best ≤ seen.foldl max best ∧ ∀ n ∈ seen, n ≤ seen.foldl max best := by
+  induction seen generalizing best with
+  | nil => simp
+  | cons x xs ih =>
+    obtain ⟨bound, rest⟩ := ih (max best x)
+    simp only [List.foldl_cons, List.mem_cons]
+    exact ⟨by omega, fun n h => h.elim (fun e => by omega) (rest n)⟩
+
+theorem willNumber (force existing found : Bool) :
+    (force || (existing && found)) = true ↔
+      force = true ∨ existing = true ∧ found = true := by simp

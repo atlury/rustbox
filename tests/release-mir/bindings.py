@@ -394,7 +394,7 @@ def validate(arch, files, out, checked):
             claim = theorem(kind, spec, code)
             hits[key] = "binding_"+kind, proofs.setdefault(claim, f"binding_{len(proofs)}")
             counts[kind] += 1
-    minimum = Counter(invoke=658, test=79, pack=54, record=29, convert=62)
+    minimum = Counter(invoke=657, test=79, pack=54, record=29, convert=62)
     if minimum - counts:
         raise ValueError(("missing source operand coverage", minimum - counts))
     dest = out/(arch+"-bindings.lean")

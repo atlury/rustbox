@@ -1,0 +1,59 @@
+import Std
+namespace Checked
+
+inductive Action where
+  | increment | reset | prepend | save | reject
+  deriving DecidableEq
+
+def duplicate (directory seen : Bool) (mode : Nat) : List Action :=
+  let forced := decide (mode = @tag@)
+  @duplicate@
+
+def digit (small : Bool) : List Action := @digit@
+def carryOut (carry : Bool) : List Action := @carry@
+def choose (base marker suffix nonempty positive bounded digits larger : Bool) : List Action :=
+  @replace@
+
+-- Least significant ASCII byte first, in the order visited by rev().
+def advance : List Nat → List Nat
+  | [] => if carryOut true = [.prepend] then [@one@] else []
+  | d :: ds => if digit (decide (d < @limit@)) = [.increment]
+    then (d + @step@) :: ds else @zero@ :: advance ds
+
+def decimal : List Nat → Nat
+  | [] => 0
+  | d :: ds => (d - 48) + 10 * decimal ds
+
+def kernelFlag (numbered : Bool) := @sysFlag@
+def protect (link numbered : Bool) := kernelFlag (if link then @linkFlag@ else @copyFlag@)
+def finish (failed : Bool) : List Action := @failure@
+def sameFile (numbered : Bool) : List Action := @same@
+
+theorem backupPath (ds : List Nat) (valid : ∀ d ∈ ds, 48 ≤ d ∧ d ≤ 57) :
+    decimal (advance ds) = decimal ds + 1 := by
+  induction ds with
+  | nil => rfl
+  | cons d ds ih =>
+    have bound := valid d (by simp)
+    specialize ih (fun x hx => valid x (List.mem_cons_of_mem _ hx))
+    by_cases h : d < 57 <;> simp [advance, digit, h, decimal] <;> omega
+
+theorem justCreated (directory seen : Bool) (mode : Nat) :
+    duplicate directory seen mode = [.reject] ↔
+      directory = false ∧ seen = true ∧ mode ≠ 3 := by
+  cases directory <;> cases seen <;> by_cases h : mode = 3 <;> simp [duplicate,h]
+
+theorem maxVersion (a b c d e f g h : Bool) :
+    choose a b c d e f g h = [.save] ↔
+      (a && b && c && d && e && f && g && h) = true := by
+  unfold choose
+  repeat' split <;> simp_all
+
+theorem backup (link numbered : Bool) : protect link numbered = numbered := by
+  cases link <;> rfl
+
+-- Linux returns EEXIST on an occupied target with RENAME_NOREPLACE.
+theorem linkOne (link : Bool) : finish (protect link true) = [.reject] := by
+  rw [backup]; rfl
+
+theorem cp : sameFile true = [.reject] ∧ sameFile false = [] := by decide

@@ -3435,7 +3435,7 @@ def validate(arch, files, out, checked, pool=None):
     required = Counter(function=1878, closure=1213+2*extra, arithmetic=94+extra,
                        branching=1001, paths=4556, callbacks=478+extra, cleanup=99, captures=172,
                        scalar=383, indices=682, indexed=303)
-    required.update({"#try Option": 73, "#try Result": 232})
+    required.update({"#try Option": 71, "#try Result": 232})
     missing = required - counts
     if missing:
         raise ValueError(("lost ordered expressions", missing))

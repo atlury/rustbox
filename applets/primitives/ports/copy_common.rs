@@ -192,27 +192,22 @@ pub fn split_parent_and_base(p: &[u8]) -> (&[u8], &[u8]) {
     }
 }
 
-fn parse_tilde_version(name: &[u8], prefix: &[u8]) -> Option<u64> {
-    let num_part = name
-        .strip_prefix(prefix)?
-        .strip_prefix(b".~")?
-        .strip_suffix(b"~")?;
-    if num_part.is_empty() || !num_part.iter().all(u8::is_ascii_digit) {
-        return None;
+// Compare canonical decimal strings without a machine-word limit.
+fn find_max_backup_version(dir: &[u8], fname: &[u8], sys: &Files) -> Option<Vec<u8>> {
+    let mut best = Vec::new();
+    for (name, _) in sys.read_dir(dir).ok()? {
+        if let Some(suffix) = name.strip_prefix(fname)
+            && let Some(rest) = suffix.strip_prefix(b".~")
+            && let Some(n) = rest.strip_suffix(b"~")
+            && matches!(n.first(), Some(b'1'..=b'9'))
+            && n.iter().all(u8::is_ascii_digit)
+            && (n.len(), n) > (best.len(), best.as_slice())
+        {
+            best.clear();
+            best.extend_from_slice(n);
+        }
     }
-    Some(
-        num_part
-            .iter()
-            .fold(0u64, |v, &b| v.saturating_mul(10).saturating_add(u64::from(b - b'0'))),
-    )
-}
-
-fn find_max_backup_version(dir: &[u8], fname: &[u8], sys: &Files) -> Option<u64> {
-    sys.read_dir(dir)
-        .ok()?
-        .into_iter()
-        .filter_map(|(ename, _)| parse_tilde_version(&ename, fname))
-        .max()
+    (!best.is_empty()).then_some(best)
 }
 
 pub fn will_make_numbered_backup(dst: &[u8], btype: BackupType, sys: &Files) -> bool {
@@ -231,7 +226,7 @@ pub fn find_backup_path(
     btype: BackupType,
     suffix: &[u8],
     sys: &Files,
-) -> Option<Vec<u8>> {
+) -> Option<(Vec<u8>, bool)> {
     if btype == BackupType::None {
         return None;
     }
@@ -240,13 +235,27 @@ pub fn find_backup_path(
     let max_ver = matches!(btype, BackupType::Existing | BackupType::Numbered)
         .then(|| find_max_backup_version(dir, fname, sys))
         .flatten();
+    let numbered = btype == BackupType::Numbered || max_ver.is_some();
     let mut out = dst_base.to_vec();
-    if btype == BackupType::Numbered || (btype == BackupType::Existing && max_ver.is_some()) {
-        out.extend_from_slice(format!(".~{}~", max_ver.unwrap_or(0).saturating_add(1)).as_bytes());
+    if numbered {
+        let mut digits = max_ver.unwrap_or_default();
+        let mut carry = true;
+        for d in digits.iter_mut().rev() {
+            if *d < b'9' {
+                *d += 1;
+                carry = false;
+                break;
+            }
+            *d = b'0';
+        }
+        out.extend_from_slice(b".~");
+        if carry { out.push(b'1'); }
+        out.extend_from_slice(&digits);
+        out.push(b'~');
     } else {
         out.extend_from_slice(suffix);
     }
-    Some(out)
+    Some((out, numbered))
 }
 
 pub fn make_backup(
@@ -257,10 +266,10 @@ pub fn make_backup(
     locale: LocaleKind,
     sys: &mut Files,
 ) -> Result<Option<Vec<u8>>, ()> {
-    let Some(bkp) = find_backup_path(dst, btype, suffix, sys) else {
+    let Some((bkp, numbered)) = find_backup_path(dst, btype, suffix, sys) else {
         return Ok(None);
     };
-    if let Err(errno) = sys.rename_noreplace(dst, &bkp, false) {
+    if let Err(errno) = sys.rename_noreplace(dst, &bkp, numbered) {
         emit_path_err(sys, program_name, b"cannot backup ", dst, Some(errno), locale);
         return Err(());
     }
@@ -1059,7 +1068,7 @@ pub fn check_not_just_created(
 ) -> bool {
     if (dst_st.st_mode & 0o170000) != 0o040000
         && created.contains(&created_key(dst, dst_st))
-        && !will_make_numbered_backup(dst, btype, sys)
+        && !matches!(btype, BackupType::Numbered)
     {
         emit_pair_err(
             sys,
@@ -1129,7 +1138,7 @@ pub fn check_backup_not_src(
     if srcbase == b"." || srcbase == b".." {
         return true;
     }
-    if let Some(bkp) = find_backup_path(dst, BackupType::Simple, suffix, sys) {
+    if let Some((bkp, _)) = find_backup_path(dst, BackupType::Simple, suffix, sys) {
         if let Ok(bst) = sys.stat(&bkp, false) {
             if bst.st_dev == src_st.st_dev && bst.st_ino == src_st.st_ino {
                 emit_pair_err(

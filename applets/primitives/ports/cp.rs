@@ -1688,9 +1688,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
             .stat(&dst_arg, true)
             .is_ok_and(|st| (st.st_mode & 0o170000) == 0o100000)
     {
-        if let Some(bkp_dst) = find_backup_path(&dst_arg, opts.backup_type, &opts.backup_suffix, sys)
+        if let Some((bkp_dst, numbered)) = find_backup_path(&dst_arg, opts.backup_type, &opts.backup_suffix, sys)
         {
             opts.backup_type = BackupType::None;
+            if numbered { opts.update = UpdateMode::NoneFail; }
             let mut state = CopyState {
                 top_src: srcs[0].to_vec(),
                 top_dst: bkp_dst.clone(),

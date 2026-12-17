@@ -60,6 +60,13 @@ def tlc(name):
     if "Model checking completed. No error has been found." not in text or not match:
         raise RuntimeError(f"incomplete model check in {log}")
     print(name, "TLC passed", match[1], "states", flush=True)
+    if name == "BackupRace":
+        cfg = (work / "BackupRace.cfg").read_text()
+        (work / "Replace.cfg").write_text(cfg.replace("NoReplace = TRUE","NoReplace = FALSE"))
+        trace = run(work, [*command,"-config","Replace.cfg",name],
+                    out / "BackupRace.Replace.log", expected=12)
+        if "Invariant Preserved is violated" not in trace:
+            raise RuntimeError("missing numbered backup collision")
     if name == "Xargs":
         spec = (work / "Xargs.tla").read_text()
         for label, old, new, status, error in (

@@ -263,8 +263,8 @@ def validate(arch, out):
     # Change the failure accumulator on cp's copy_one rejection, and
     # bypass the source-descriptor close on failed creation. These affect
     # independent observables, so each proof must fail by computation.
-    require(graph["cp"][311][0], "_242 = const false;")
-    graph["cp"][311][0] = "_242 = const true;"
+    require(graph["cp"][313][0], "_243 = const false;")
+    graph["cp"][313][0] = "_243 = const true;"
     require("::close_fd(" in graph["copy_reg_stream"][110][-1], True)
     graph["copy_reg_stream"][110] = ["goto -> bb111;"]
     bad = out/(arch+"-copy-status-negative.lean")

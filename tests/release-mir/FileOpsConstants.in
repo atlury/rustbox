@@ -45,9 +45,8 @@ rustbox_primitives resolve_backup_type::{closure#2}::promoted[0] _1 = const port
 rustbox_primitives resolve_backup_suffix::{closure#0}::promoted[0] _1 = const 47_u8; _0 = &_1; return;
 rustbox_primitives resolve_backup_suffix::{closure#1}::promoted[0] _1 = const 47_u8; _0 = &_1; return;
 rustbox_primitives split_parent_and_base::promoted[0] _1 = const b"/"; _0 = &_1; return;
-rustbox_primitives find_backup_path::promoted[0] _1 = BackupType::Existing; _0 = &_1; return;
-rustbox_primitives find_backup_path::promoted[1] _1 = BackupType::Numbered; _0 = &_1; return;
-rustbox_primitives find_backup_path::promoted[2] _1 = BackupType::None; _0 = &_1; return;
+rustbox_primitives find_backup_path::promoted[0] _1 = BackupType::Numbered; _0 = &_1; return;
+rustbox_primitives find_backup_path::promoted[1] _1 = BackupType::None; _0 = &_1; return;
 rustbox_primitives copy_reg_stream::promoted[0] _1 = ReflinkMode::Never; _0 = &_1; return;
 rustbox_primitives copy_reg_stream::promoted[1] _1 = SparseMode::Auto; _0 = &_1; return;
 rustbox_primitives copy_reg_stream::promoted[2] _1 = SparseMode::Never; _0 = &_1; return;

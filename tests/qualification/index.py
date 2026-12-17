@@ -73,12 +73,29 @@ if (len(ids), len(jobs)) != (44020, 119):
     raise ValueError('archive population changed')
 (out / 'jobs.json').write_text(json.dumps(list(jobs)))
 (out / 'direct.json').write_text(json.dumps([json.loads(k) for k in direct]))
+# Count distinct scheduled probes. A help response cannot establish command semantics.
+kinds = ('information', 'rejection', 'nonempty', 'exact', 'reference')
+probes = Counter()
+def observe(app, args, kind):
+    if '--help' in args or '--version' in args:
+        kind = 'information'
+    probes[app, kind] += 1
+
+for app, _, _, args, _, _, check in jobs:
+    observe(app, args, 'rejection' if check == 'nonzero_with_diag' else 'reference')
+for key in direct:
+    app, probe, _ = json.loads(key)
+    observe(app, probe['args'], {'help_version': 'information', 'nonzero_diag': 'rejection',
+            'zero_and_nonempty_out': 'nonempty', 'exact_stdout': 'exact'}[probe['mode']])
+if sum(probes.values()) != len(jobs) + len(direct):
+    raise ValueError('incomplete probe classification')
+
 with (out / 'commands.csv').open('w', newline='') as f:
     writer = csv.writer(f)
-    writer.writerow(['command', 'installed', 'bootstrap', 'xcu', 'posix_rows', 'gnu_rows', 'html_rows'])
+    writer.writerow(['command', 'installed', 'bootstrap', 'xcu', 'posix_rows', 'gnu_rows', 'html_rows', *kinds])
     for a in sorted(names | xcu | bootstrap | {a for a, _ in counts}):
         writer.writerow([a, int(a in names), int(a in bootstrap), int(a in xcu),
-                         counts[a, 'posix-xcu'], counts[a, 'gnu'], counts[a, 'html']])
+                         counts[a, 'posix-xcu'], counts[a, 'gnu'], counts[a, 'html'], *(probes[a, k] for k in kinds)])
 print(len(ids), 'source rows,', len(jobs), 'distinct reference comparisons')
 
 # Keep package-wide statements intact. An option list is not a test case.

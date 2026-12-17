@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,322 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,324 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -38,11 +38,11 @@ returns on failure. The guest separately checks that a duplicate user
 leaves three real files unchanged. Neither covers every possible I/O error.
 
 All 325 PID 1 bodies in those groups also have [compiled path
-checks](#pid-1-graph-contracts). The remaining 2,997 belong to 38 other
+checks](#pid-1-graph-contracts). The remaining 2,999 belong to 38 other
 groups, including [100 archive command bodies](#archive-command-paths)
 with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
-43 groups and reports the 1,760 outside the PID 1 and Try subsets
+43 groups and reports the 1,761 outside the PID 1 and Try subsets
 separately.
 
 Other readers check properties such as expression equivalence under
@@ -523,11 +523,11 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,317 | 14,317 |
-| Blocks | 275,770 | 275,752 |
-| Blocks in bodies with local checks | 275,770 | 275,752 |
-| Acyclic bodies | 12,452 | 12,453 |
-| Cyclic bodies | 1,865 | 1,864 |
+| Function bodies | 14,314 | 14,314 |
+| Blocks | 275,782 | 275,764 |
+| Blocks in bodies with local checks | 275,782 | 275,764 |
+| Acyclic bodies | 12,447 | 12,448 |
+| Cyclic bodies | 1,867 | 1,866 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
 
@@ -581,16 +581,16 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,317 | 14,317 |
-| Block and flag combinations | 291,437 | 291,419 |
-| Explicit non-consuming uses including value returns | 234,051 | 233,864 |
-| Consuming uses including whole drops | 225,631 | 225,621 |
-| Tracked Boolean slots in 285 functions | 473 | 473 |
-| Blocks in the 1,760-body subset | 69,699 | 69,686 |
-| Independently rejected mutations in that subset | 1,760 | 1,760 |
+| Functions | 14,314 | 14,314 |
+| Block and flag combinations | 291,449 | 291,431 |
+| Explicit non-consuming uses including value returns | 234,077 | 233,890 |
+| Consuming uses including whole drops | 225,656 | 225,646 |
+| Tracked Boolean slots in 286 functions | 474 | 474 |
+| Blocks in the 1,761-body subset | 69,717 | 69,704 |
+| Independently rejected mutations in that subset | 1,761 | 1,761 |
 
-The original graph groups partition into 325 PID 1 bodies, 1,237 other
-bodies with Try paths and 1,760 with neither. Of the latter, 1,756 have a
+The original graph groups partition into 325 PID 1 bodies, 1,238 other
+bodies with Try paths and 1,761 with neither. Of the latter, 1,757 have a
 reachable operand use. The negative run invalidates that slot immediately
 before the use and recomputes the incoming facts. The other four
 (`byteError`, `paths`, `cold` and `debugFits`) must be bare unit-like
@@ -630,7 +630,7 @@ fail on a concrete boundary case.
 | Comparison defined in a different block | 401 | 396 |
 | Distinct bodies | 1,068 | 1,067 |
 
-The 1,760-body subset contributes 2,049 sites in 431 bodies on each
+The 1,761-body subset contributes 2,049 sites in 431 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
 block and its theorem. These are properties of emitted checks, assuming
 Rust comparison, layout and control-transfer semantics and stable operands
@@ -640,13 +640,13 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,629 bodies per target, `Flow.result` checks that the return place
+For 12,626 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
 orders right-hand operands before the store. A call writes its destination
 on the normal edge. The verifier rejects a read added before the first
-assignment and a move inserted before return. Of these bodies, 12,612
+assignment and a move inserted before return. Of these bodies, 12,609
 have an explicit assignment. The remaining 17 have no normal return
 instruction. The 1,688 unit or unit-like bodies are excluded.
 
@@ -660,20 +660,20 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,414 ARM64 and 7,412 x86_64
+[The error reader](residual.py) checks all 7,411 ARM64 and 7,409 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,315 and 5,314 cases respectively. The remaining successful
+Continue in 5,312 and 5,311 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,810 bodies on each target there are 7,400
-conversions on ARM64 and 7,398 on x86_64. Of these, 200 use constant Err
-and 606 use None on each target. The two extra payload transfers are in
+constant Err or None. In 1,809 bodies on each target there are 7,397
+conversions on ARM64 and 7,395 on x86_64. Of these, 200 use constant Err
+and 603 use None on each target. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
 entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
 
@@ -2211,14 +2211,14 @@ Each ARM64 installation shrank by 48 bytes. x86_64 sizes stayed constant.
 
 ## File operations and attributes
 
-The [reader](fileops.py) matches 79 graphs, 7,088 blocks and 119 promoted
+The [reader](fileops.py) matches 81 graphs, 7,155 blocks and 118 promoted
 constants. Twenty-six graphs have separate x86_64 forms. For non-directory
 destinations the reader checks that target_path_for branches directly to
 a clone of its second argument and returns it. The [local proofs](FileOps.lean.in)
 cover individual facts about suffix preservation, directory entries,
 copy offsets, ACL merging, backup decisions and numeric ranges.
-The reader distinguished 41,335 graph changes on ARM64 and 41,257 on
-x86_64. One altered claim per body failed. These checks do not prove
+At `6da3dfae` the reader distinguished 41,335 graph changes on ARM64 and 41,257 on
+x86_64. One altered claim per body failed in that run. These checks do not prove
 the upstream classification of each operand or the complete mutation trace.
 
 Run `python3 tests/release-mir/file_cases.py STAGE PACKAGES LOGS GNU_BIN`.
@@ -2232,6 +2232,44 @@ numeric ownership, user attributes and named ACLs. Setting a user attribute
 on a test file just transferred to uid 200 failed with EACCES. The passing
 attribute round trips use files owned by the caller. Cross-owner writes,
 copy races and physical extent layout remain outside this result.
+
+### Numbered backups
+
+A backup numbered `18446744073709551615` exposed data loss in `cp`, `mv`,
+`install` and `ln`. Saturating addition reused the occupied name. The shared
+code now compares canonical positive decimal suffixes by length and bytes,
+then propagates carry starting at the last digit. A separate rule governs
+repeated destination names. `--backup=existing` can choose a numbered name
+for the first input, but only explicit numbered mode permits the second
+input to replace that result.
+
+The [reader](backup_path.py) follows selected compiled branches, constants,
+the numbering flag passed to rename and its Linux syscall argument.
+[Lean](Backup.lean.in) proves decimal increment for every length of valid
+ASCII digits and checks the mode distinction. Six theorems passed and
+eleven altered paths were rejected per target. [BackupRace](../../proofs/BackupRace.tla)
+checks two competing moves with a fixed parent under atomic no-replace
+semantics. TLC explored 14 states. Allowing replacement violated preservation.
+The proof assumes correct directory enumeration, byte comparison and kernel
+semantics. The model excludes parent rebinding, rollback and the separate
+same-file copy path. These checks do not establish general race freedom.
+
+Run `python3 tests/release-mir/backup_cases.py STAGE PACKAGES LOGS PROOFS`
+after the full MIR run. Each of the four installations passed 70 version and
+length cases, 64 multi-source cases and 36 option checks. Lean replayed
+55 observed numbered names and 64 duplicate decisions per installation.
+GNU coreutils 9.12 on the macOS host agreed on the 124 directory and status
+observations within the name limit. In the ten over-limit cases GNU wrote
+a simple backup. Rustbox deliberately fails and leaves the original files
+intact when a numbered name would exceed 255 bytes on the guest filesystem.
+
+A separate 56-case multi-source comparison matched GNU 9.12 including
+missing inputs and occupied backup directories. GNU 9.1 in Linux guests
+agreed on 53. In three simple-backup cases it left no `key~` at the observed
+path. Both GNU versions rejected a repeated target under existing mode.
+All four installations also matched the eight GNU 9.1 overflow cases.
+Compared with `6da3dfae`, installed bytes increased by 400 on ARM64 and
+decreased by 544 on x86_64 for either profile.
 
 ## Transfers and command operands
 
@@ -4942,11 +4980,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,897 | 1,897 |
-| Closures | 1,224 | 1,226 |
+| Functions | 1,894 | 1,894 |
+| Closures | 1,223 | 1,225 |
 | Also checked as decisions | 26 | 26 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,999 | 3,002 |
+| Distinct trace and arithmetic theorems | 2,995 | 2,998 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -5664,8 +5702,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 490 ARM64 callers to 643 callback references
-and 491 x86_64 callers to 645 references.
+`ARCH-callbacks.tsv` index links 488 ARM64 callers to 641 callback references
+and 489 x86_64 callers to 643 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -5741,8 +5779,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,581 paths through 1,010 bodies and
-306 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 4,575 paths through 1,008 bodies and
+304 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
@@ -5865,14 +5903,14 @@ leave the general parser and patch placement algorithms open.
 
 ## Closure operands, filesystem calls, diagnostics and packed words
 
-The [operand reader](bindings.py) checks 882 bodies per architecture using
-725 distinct Lean certificates. It reads closure patterns at the source span
+The [operand reader](bindings.py) checks 881 bodies per architecture using
+724 distinct Lean certificates. It reads closure patterns at the source span
 and single-expression functions from the expanded Rust syntax tree. The
 reader separately traces argument registers, captures, declaration fields,
 reborrows and temporaries through straight-line MIR. Lean compares the source
 operands with the values obtained by following those bindings.
 
-* 658 calls preserve the ordered request and response under a returning
+* 657 calls preserve the ordered request and response under a returning
   callee contract. The reader checks the printed target against the Rust
   spelling and trusts rustc for method resolution, shortened paths and types.
 * 62 other calls check the conversion of each possible response to a Boolean

@@ -19,6 +19,8 @@ def read(files, title="Launch", count=13, extra=("::record_spawn_failure(", "fai
         head, body = item.split("\n",1)
         crate, name, sig = head.split(" ",2)
         if select is None or select(name):
+            if arch == "x86_64":
+                sig = sig.replace("libc::aarch64::stat", "libc::x86_64::stat")
             templates[crate,sig] = name, body
     for crate in sorted({k for k,_ in templates}):
         path, = [p for p in files if p.name.startswith(crate+"-")]
