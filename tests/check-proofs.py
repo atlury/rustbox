@@ -60,6 +60,18 @@ def tlc(name):
     if "Model checking completed. No error has been found." not in text or not match:
         raise RuntimeError(f"incomplete model check in {log}")
     print(name, "TLC passed", match[1], "states", flush=True)
+    if name == "ModuleLifetime":
+        spec = (work / (name+".tla")).read_text()
+        for label, old, new, status, error in (
+            ("Stuck", "Release(i))", "FALSE)", 11, "Deadlock reached"),
+            ("Drop", "IF loaded = {} THEN FALSE ELSE fat", "FALSE", 12, "Invariant Safe is violated"),
+        ):
+            mutant = spec.replace(old,new).replace("MODULE "+name, "MODULE "+label)
+            (work / (label+".tla")).write_text(mutant)
+            log = out / (name+"."+label+".log")
+            trace = run(work, [*command,"-config",name+".cfg",label], log, expected=status)
+            if error not in trace or '"active"' not in trace:
+                raise RuntimeError(f"missing active consumer counterexample in {log}")
     if name == "ArchiveDurability":
         config = (work / (name+".cfg")).read_text()
         for flag in ("SyncFile","SyncDir"):

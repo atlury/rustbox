@@ -31,6 +31,24 @@ def extension (vec literal present overflow more : Bool) : Action :=
   if vec then (if literal then @vl@ else @vm@)
   else (if literal then @sl@ else @sm@)
 
+-- Physical copy length can exceed the logical cursor advance. For
+-- slice copies, the two source/destination range lengths and both room
+-- tests come from the compiled arithmetic. Vec appends a 16-byte array.
+def width (v : Bool) (m : Mode) (d k left : Nat) :=
+  match m with
+  | .lane => if v then 16 else @laneStore@
+  | .tile => if v then 16 else @tileStore@
+  | _ => advance v m d k left
+
+def padded (m : Mode) (n room : Nat) :=
+  decide (n + (if m = .lane then @laneSpace@ else @tileSpace@) ≤ room)
+
+def literalWidth (v : Bool) (action : Action) (n : Nat) : Nat × Nat :=
+  match action with
+  | .fast => if v then (16,16) else (@litRead@,@litStore@)
+  | .exact => (n,n)
+  | _ => (0,0)
+
 theorem lzCopy : ∀ p s f small i o,
     lit true p s f small i o =
       if !p then .skip else if s then .eof else if f then .reject
@@ -44,8 +62,8 @@ theorem blockAppend : ∀ v done short zero far, dist v done short zero far =
   by decide +kernel
 theorem blockInto : ∀ v full, fits v full = !full ∧ base v = 4 := by decide +kernel
 
--- Index zero is the first of the d history bytes. Restrict observation
--- to the initialized prefix, since a 16-byte store can write past it.
+-- Index zero is the first of the d history bytes. Track the logical prefix
+-- and the physical end of each store separately.
 abbrev Bytes := Nat → UInt8
 def Valid (m : Mode) (d left : Nat) : Prop :=
   match m with
@@ -104,11 +122,36 @@ theorem stride (v : Bool) (m : Mode) (d k left : Nat) (pos : 0 < d) (more : 0 < 
     rw [Nat.min_eq_right (by omega : d+k ≤ left),Nat.add_mod,Nat.add_mod_left,align]
     simp
 
+def slack (m : Mode) : Nat :=
+  match m with
+  | .lane | .tile => 15
+  | _ => 0
+
+theorem footprint (v : Bool) (m : Mode) (d k left : Nat) (pos : 0 < d) (more : 0 < left)
+    (ok : Valid m d left) (align : Aligned m d k) :
+    advance v m d k left ≤ width v m d k left ∧
+    width v m d k left ≤ left + slack m := by
+  have bound := (stride v m d k left pos more ok align).2.2
+  cases m <;> simp_all [width,slack,advance] <;> omega
+
+-- The slice room comparisons protect the entire physical write. A
+-- growing vector needs the same headroom for its temporary append.
+theorem capacity (v : Bool) (d n cap : Nat) (fits : d+n ≤ cap)
+    (growth : v → d+n+15 ≤ cap) :
+    let space := padded .lane n (cap-d)
+    space = padded .tile n (cap-d) ∧
+    d+n+slack (mode v d n space) ≤ cap := by
+  dsimp only [padded]
+  refine ⟨rfl,?_⟩
+  have wide := (dispatch v (decide (n+16 ≤ cap-d)) d n).2
+  cases h : mode v d n (decide (n+16 ≤ cap-d)) <;> rw [h] at wide <;>
+    cases v <;> simp_all [slack] <;> omega
+
 theorem source (v : Bool) (m : Mode) (d k left j : Nat) (seed buf : Bytes)
     (pos : 0 < d) (ok : Valid m d left) (align : Aligned m d k)
-    (ready : Prefix seed buf d k) (inside : j < advance v m d k left) :
+    (ready : Prefix seed buf d k) (inside : j < width v m d k left) :
     readByte m buf d k j = seed ((k+j)%d) := by
-  cases m <;> simp only [Valid,Aligned,readByte,advance,ite_self] at *
+  cases m <;> simp only [Valid,Aligned,readByte,width,advance,ite_self] at *
   · exact ready _ (by omega)
   · rw [ready j (by omega),Nat.add_mod,align.resolve_left (by decide)]
     simp
@@ -121,57 +164,88 @@ theorem source (v : Bool) (m : Mode) (d k left j : Nat) (seed buf : Bytes)
   · rw [ready j (by omega),Nat.add_mod,align.resolve_left (by decide)]
     simp
 
-def write (m : Mode) (buf : Bytes) (d k : Nat) : Bytes :=
-  fun i => if i < d+k then buf i else readByte m buf d k (i-(d+k))
+def write (m : Mode) (buf : Bytes) (d k len : Nat) : Bytes :=
+  fun i => if d+k ≤ i ∧ i < d+k+len then readByte m buf d k (i-(d+k)) else buf i
 
--- Only the initialized prefix is observable after an iteration.
-def loop (v : Bool) (m : Mode) (d : Nat) : Nat → Nat → Nat → Bytes → Option Bytes
+-- The checked interpreter fails if any physical store would exceed cap.
+def loop (v : Bool) (m : Mode) (d cap : Nat) : Nat → Nat → Nat → Bytes → Option Bytes
   | _, _, 0, buf => some buf
   | 0, _, _+1, _ => none
   | fuel+1, k, left+1, buf =>
     let a := advance v m d k (left+1)
-    loop v m d fuel (k+a) (left+1-a) (write m buf d k)
+    let w := width v m d k (left+1)
+    if d+k+w ≤ cap then loop v m d cap fuel (k+a) (left+1-a) (write m buf d k w) else none
 
-theorem progress (v : Bool) (m : Mode) (d fuel k left : Nat) (seed buf : Bytes)
+theorem progress (v : Bool) (m : Mode) (d cap fuel k left : Nat) (seed buf : Bytes)
     (pos : 0 < d) (ok : Valid m d left) (align : Aligned m d k)
-    (ready : Prefix seed buf d k) (enough : left ≤ fuel) :
-    ∃ final, loop v m d fuel k left buf = some final ∧ Prefix seed final d (k+left) := by
+    (ready : Prefix seed buf d k) (enough : left ≤ fuel) (room : d+k+left+slack m ≤ cap) :
+    ∃ final, loop v m d cap fuel k left buf = some final ∧ Prefix seed final d (k+left) ∧
+      ∀ i ≥ d+k+left+slack m, final i = buf i := by
   induction fuel generalizing k left buf with
   | zero =>
     have : left = 0 := by omega
     subst left
-    exact ⟨buf,rfl,ready⟩
+    exact ⟨buf,rfl,ready,fun _ _ => rfl⟩
   | succ fuel ih =>
     cases left with
-    | zero => exact ⟨buf,rfl,ready⟩
+    | zero => exact ⟨buf,rfl,ready,fun _ _ => rfl⟩
     | succ n =>
       let a := advance v m d k (n+1)
+      let w := width v m d k (n+1)
       obtain ⟨positive,next,_⟩ := stride v m d k (n+1) pos (by omega) ok align
+      have range : a ≤ w ∧ w ≤ n+1+slack m := footprint v m d k _ pos (by omega) ok align
       change 0 < a at positive
-      have keep : Prefix seed (write m buf d k) d (k+a) := by
+      have safe : d+k+w ≤ cap := by omega
+      have keep : Prefix seed (write m buf d k w) d (k+a) := by
         intro i bound
         unfold write
         split
-        · exact ready i (by omega)
-        · rw [source v m d k (n+1) _ seed buf pos ok align ready (by change _ < a; omega)]
+        · rw [source v m d k (n+1) _ seed buf pos ok align ready (by change _ < w; omega)]
           conv => rhs; rw [show i = d+(k+(i-(d+k))) by omega,Nat.add_mod_left]
-      rw [loop]
+        · exact ready i (by omega)
+      have tail : ∀ i ≥ d+k+(n+1)+slack m, write m buf d k w i = buf i := by
+        intro i hi
+        exact ite_eq_right (by omega)
+      rw [loop,ite_eq_left safe]
       by_cases h : a < n+1
       · obtain ⟨al,va⟩ := next h
+        obtain ⟨out,eq,pre,post⟩ := ih (k+a) (n+1-a) _ va al keep (by omega) (by omega)
         rw [show k+(n+1) = k+a+(n+1-a) by omega]
-        exact ih (k+a) (n+1-a) _ va al keep (by omega)
+        exact ⟨out,eq,pre,fun i hi => (post i (by omega)).trans (tail i (by omega))⟩
       · have stop : n+1-a = 0 := by omega
-        change ∃ final, loop v m d fuel (k+a) (n+1-a) _ = some final ∧ _
+        change ∃ final, loop v m d cap fuel (k+a) (n+1-a) _ = some final ∧ _
         rw [stop]
-        exact ⟨_,by rw [loop],fun i hi => keep i (by omega)⟩
+        exact ⟨_,by rw [loop],fun i hi => keep i (by omega),tail⟩
+
+def limit (v space : Bool) (d n : Nat) := d+n+slack (mode v d n space)
 
 theorem bytes (v space : Bool) (seed : Bytes) (d n : Nat) (pos : 0 < d) :
-    ∃ out, loop v (mode v d n space) d n 0 n seed = some out ∧
+    ∃ out, loop v (mode v d n space) d (limit v space d n) n 0 n seed = some out ∧
       (∀ j < d, out j = seed j) ∧ (∀ j < n, out (d+j) = seed (j%d)) := by
-  obtain ⟨out,eq,h⟩ := progress v _ d n 0 n seed seed pos (dispatch v space d n).1
-    (.inr (by simp)) (by intro i hi; rw [Nat.mod_eq_of_lt (by omega : i < d)]) (by omega)
+  obtain ⟨out,eq,h,_⟩ := progress v _ d (limit v space d n) n 0 n seed seed pos (dispatch v space d n).1
+    (.inr (by simp)) (by intro i hi; rw [Nat.mod_eq_of_lt (by omega : i < d)]) (by omega) (by simp [limit])
   exact ⟨out,eq,fun j hj => by rw [h _ (by omega),Nat.mod_eq_of_lt hj],
     fun j hj => by rw [h _ (by omega),Nat.add_mod_left]⟩
+
+-- For a fixed output slice, derive space from its actual remaining
+-- capacity. The prefix includes the history and the entire new match.
+theorem sliceMatch (seed : Bytes) (d n cap : Nat) (pos : 0 < d) (room : d+n ≤ cap) :
+    let m := mode false d n (padded .lane n (cap-d))
+    ∃ out, loop false m d cap n 0 n seed = some out ∧ Prefix seed out d n ∧
+      ∀ i ≥ d+n+slack m, out i = seed i := by
+  have fits := (capacity false d n cap room (by simp)).2
+  simpa using progress false _ d cap n 0 n seed seed pos
+    (dispatch false (padded .lane n (cap-d)) d n).1 (.inr (by simp))
+    (by intro i hi; rw [Nat.mod_eq_of_lt (by omega : i < d)]) (by omega) (by simpa using fits)
+
+-- Literal fast paths can read and store more than the token requests.
+-- Only the vector path can allocate extra space on demand.
+theorem literalBounds (v : Bool) (n src dst : Nat) (input : n ≤ src) (output : n ≤ dst) :
+    let act := lit v (decide (0 < n)) false false (decide (n ≤ 16))
+                    (decide (16 ≤ src)) (decide (16 ≤ dst))
+    let (reads,writes) := literalWidth v act n
+    reads = writes ∧ reads ≤ src ∧ n ≤ writes ∧ writes ≤ n+15 ∧ (v = false → writes ≤ dst) := by
+  cases v <;> simp [lzCopy,copyWithin] <;> grind [literalWidth]
 
 theorem extensionStep : ∀ v l present overflow more,
     extension v l present overflow more =
@@ -221,7 +295,7 @@ def longMatch (v space : Bool) (seed : Bytes) (history d room : Nat) (input : Li
   let (extra,tail) ← extend v false 15 input
   let n := base v + extra
   guard (fits v (decide (room < n)))
-  let out ← loop v (mode v d n space) d n 0 n seed
+  let out ← loop v (mode v d n space) d (limit v space d n) n 0 n seed
   return (out,n,tail)
 
 -- The observable contract is sequential. At byte j, read the byte

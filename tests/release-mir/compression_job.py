@@ -18,9 +18,11 @@ def promoted(text,run):
     require(test,"_3 = no_retag copy (*_2); _4 = no_retag copy ((*_1).0: &[u8]); "
             "_0 = core::slice::<impl [u8]>::ends_with(move _3, move _4) -> [return: bb1, unwind unreachable];\nreturn;")
     defs = {k:graph(b) for k,b in re.findall(
-        r"^const compress::(run(?:::\{closure#(?:2|10)\})?::promoted\[(?:0|10)\]): [^\n]+ = \{\n(.*?)^\}",
+        r"^const compress::(run(?:::\{closure#(?:2|10)\})?::promoted\[(?:0|1|2|4|10)\]): [^\n]+ = \{\n(.*?)^\}",
         text,re.S|re.M)}
     require(defs["run::promoted[10]"],'_1 = const b"stdout"; _0 = &_1; return;')
+    for i in (1,2,4):
+        require(defs[f"run::promoted[{i}]"],'_1 = const b"-"; _0 = &_1; return;')
     bounds = {}
     for i,key,ty in [(2,"xz","u32"),(10,"zstd","i64")]:
         body = defs[f"run::{{closure#{i}}}::promoted[0]"]
@@ -50,6 +52,24 @@ def extract(c):
     def replaceFlag(pc):
         flag, = re.findall(r"rename_noreplace\(.*const (true|false)\)",h[pc][-1])
         return flag
+    # Follow keep and both "-" comparisons through the job tuple and the
+    # captured field used again after the sink returns.
+    require(r[687][0],"_296 = copy _11;")
+    require(r[688][0],"_298 = &_292;")
+    require("::eq(move _298, const compress::run::promoted[4])" in r[688][-1],True)
+    require(r[691][0].startswith('_299 = const b"-" ') and "to_vec(move _299)" in r[691][-1],True)
+    require(r[720][0],"_327 = copy _16;")
+    require(r[721][0],"_329 = &_293;")
+    require(r[723][0],"_330 = &_292;")
+    for pc,local,ref,prom in ((721,328,329,2),(723,326,330,1)):
+        require(r[pc][-1].startswith(f"_{local} = ") and
+                f"::ne(move _{ref}, const compress::run::promoted[{prom}])" in r[pc][-1],True)
+    fallback, = re.findall(r"_326 = const (true|false);",r[725][0])
+    require(r[737][2],"_343 = (copy _292, move _344, move _326);")
+    require(r[802][2].startswith("_420 = copy (((_415 as Some)") and r[802][2].endswith(".2: bool);"),True)
+    require("_431 = &_420;" in r[802] and "remove: copy _431," in r[802][-2],True)
+    require(l[11][:2],["_79 = no_retag copy (_1.5: &bool);","_11 = copy (*_79);"])
+    require(l[53][-1].startswith("switchInt(copy _11)"),True)
     sink,parent = c["sink"],c["syncParent"]
     require("sync_parent(copy _87, move _47)" in l[57][-1],True)
     require("::slot(copy _1, move _2, const true)" in parent[0][-1],True)
@@ -64,6 +84,8 @@ def extract(c):
         suffix=project(c["destination"],{0:"decode",6:"more",10:"matched",12:"empty",14:"slash",
                        18:"same",31:"already"},{},0,{19:".tar",23:".again",24:".strip",32:".reject",34:".append"}),
         **operands(r),
+        toPipe=project(r,{687:"stdout",689:"stdin"},{},687,{691:"true",693:"false"}),
+        removalFlag=project(r,{720:"keep",722:"namedOut"},{},720,{725:fallback,723:"namedIn"}),
         paths="["+",".join(paths)+"]",follow=follow,
         slots=f"{last} + 1 - {first}",claimFlag=replaceFlag(15),restoreFlag=replaceFlag(47),
         dataOnly=dataOnly(sink[65]),dirDataOnly=dataOnly(parent[14]),
@@ -108,6 +130,11 @@ def validate(arch,files,out):
         ("compressRun",593,"bb604","bb594","pop true true true false false = false"),
         ("compressRun",597,"bb601","bb598","pop true true false true false = false"),
         ("compressRun",630,"bb631","bb634","accept true false true false = false"),
+        ("compressRun",687,"bb691","bb688","toPipe true false = true"),
+        ("compressRun",689,"bb690","bb693","toPipe false true = true"),
+        ("compressRun",720,"bb725","bb721","requested true true true = false"),
+        ("compressRun",722,"bb724","bb723","requested false false true = false"),
+        ("compressRun",(725,0),"false","true","requested false false false = false"),
         ("compressRun",782,"bb783","bb786","collision true false false true true true = [.collect,.stat,.reject]"),
         ("job",10,"bb11","bb13","dictionary true true true false = [.fail]"),
         ("job",17,"bb20","bb19","dictionary true true false true = [.read,.fail]"),

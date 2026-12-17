@@ -53,17 +53,32 @@ def history (s : Loaded) : List Action → List String
     let (ok, after) := step s a
     row (command a) ok after :: history after rest
 
-def expected : List String :=
-  let boot := (step (step {} loadV).2 loadM).2
-  row "init both" true boot :: history boot
-    [dropF, dropV, dropF, dropM, dropF, loadM, loadV, loadM, dropM, dropV, dropF]
+def boot := (step (step {} loadV).2 loadM).2
+def basic := [dropF, dropV, dropF, dropM, dropF, loadM, loadV, loadM, dropM, dropV, dropF]
+def matrix := basic ++
+  [dropF, dropM, dropV, loadV, loadV, dropF, dropM, loadM, loadV, dropV,
+   loadM, dropV, dropM, dropM, dropV, loadM, dropM, loadV, dropV, dropF]
+
+def visits (s : Loaded) : List Action → List (Loaded × Action)
+  | [] => []
+  | a :: rest => (s,a) :: visits (step s a).2 rest
+
+theorem complete (f m v : Bool) (a : Action) :
+    closed ⟨f,m,v⟩ → (⟨f,m,v⟩,a) ∈ visits boot matrix := by
+  unfold closed
+  cases f <;> cases m <;> cases v <;> cases a <;> decide +kernel
+
+def expected (full : Bool) : List String :=
+  row "init both" true boot :: history boot (if full then matrix else basic)
 end ModuleLifetime
 
 def main (paths : List String) : IO Unit := do
+  let full := paths.head? == some "--matrix"
+  let paths := if full then paths.drop 1 else paths
   if paths.isEmpty then throw (IO.userError "expected guest logs")
   for path in paths do
     let rows := (← IO.FS.lines path).toList.map (·.trimAscii.toString)
     let observed := rows.filter (·.startsWith "RBMOD ")
-    unless observed == ModuleLifetime.expected do
+    unless observed == ModuleLifetime.expected full do
       throw (IO.userError s!"{path} unexpected module history {observed}")
     IO.println s!"{path} matched {observed.length} states and command results"

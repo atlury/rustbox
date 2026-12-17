@@ -18,6 +18,8 @@ def xzSize (n : Nat) : Prop := @xz@
 def dictSize (n : Nat) : Prop := @zstd@
 def dictionary (regular sized alias io : Bool) : Trace := @dictionary@
 def terminal (pipe test decode force tty : Bool) : Bool := @terminal@
+def toPipe (stdout stdin : Bool) : Bool := @toPipe@
+def requested (keep namedOut namedIn : Bool) : Bool := @removalFlag@
 def canRemove (remove single bad regular : Bool) : Bool := @guard@
 def target (pipe regular same : Bool) : Trace := @target@
 def jobTrace (failed remove dirErr bad changed ctime nanos retireErr : Bool) : Trace := @publish@
@@ -79,6 +81,15 @@ theorem parentSync : ∀ l o, directory l o =
     if l then [.lookup,.fail] else [.lookup,.openDir,if o then .fail else .syncDir] := by decide +kernel
 theorem claimGate : ∀ f r d b c sec ns e, .claim ∈ jobTrace f r d b c sec ns e ↔
     (!f && r && !d && !b && !c && !sec && !ns) = true := by decide +kernel
+theorem requestedRemoval : ∀ k o i, requested k o i = (!k && o && i) := by decide +kernel
+-- No explicit output argument. A derived file destination is named.
+theorem implicitRemoval : ∀ k o i,
+    requested k (!(toPipe o i)) (!i) = (!k && !o && !i) := by decide +kernel
+theorem retainedInput (k o i f d b c sec ns e : Bool) (h : k || !o || !i) :
+    .claim ∉ jobTrace f (requested k o i) d b c sec ns e := by
+  rw [requestedRemoval]
+  have off : (!k && o && i) = false := by cases k <;> cases o <;> cases i <;> simp_all
+  simp [claimGate, off]
 theorem heldGate : ∀ s t n, safeHeld s t n = (s && t && n) := by decide +kernel
 
 theorem launch : ∀ f r b c u, publish f r b c u =

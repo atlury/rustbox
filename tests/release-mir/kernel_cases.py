@@ -92,6 +92,10 @@ observe() {
             bits="$bits 0"
         fi
     done
+    for mod in msdos vfat; do
+        holder="/sys/module/fat/holders/$mod"
+        if test -d "/sys/module/$mod"; then test -d "$holder"; else test ! -e "$holder"; fi
+    done
     echo "RBMOD $cmd $arg $ok$bits"
 }
 /rb/modprobe vfat
@@ -108,6 +112,38 @@ observe modprobe msdos
 observe rmmod msdos
 observe rmmod vfat
 observe rmmod fat
+for m in fat msdos vfat; do observe rmmod "$m"; done
+for m in vfat vfat; do observe modprobe "$m"; done
+observe rmmod fat
+observe rmmod msdos
+observe modprobe msdos
+observe modprobe vfat
+observe rmmod vfat
+observe modprobe msdos
+for m in vfat msdos msdos vfat; do observe rmmod "$m"; done
+for m in msdos vfat; do
+    observe modprobe "$m"
+    observe rmmod "$m"
+done
+observe rmmod fat
+# Join both real consumers before releasing either.
+for round in 1 2 3 4; do
+    /rb/modprobe msdos & x=$!
+    /rb/modprobe vfat & y=$!
+    wait "$x"
+    wait "$y"
+    loaded fat
+    for m in msdos vfat; do loaded "$m"; test -d "/sys/module/fat/holders/$m"; done
+    /rb/rmmod msdos & x=$!
+    /rb/rmmod vfat & y=$!
+    wait "$x"
+    wait "$y"
+    absent msdos
+    absent vfat
+    /rb/rmmod fat
+    absent fat
+done
+echo SHARED_OK
 trap - EXIT
 echo WAVE_PASS
 exec $B sleep 100
@@ -120,10 +156,13 @@ def verify(log):
     errors = [line for line in lines if "Linux errno" in line]
     if errors!=[f"insmod: /lib/modules/{version}/loop.ko: Linux errno 17",
                 "rmmod: loop: Linux errno 2","insmod: /loop.ko.gz: Linux errno 95",
-                "rmmod: jbd2: Linux errno 11",*(["rmmod: fat: Linux errno 11"]*2)]:
+                "rmmod: jbd2: Linux errno 11",*(["rmmod: fat: Linux errno 11"]*2),
+                *(f"rmmod: {m}: Linux errno {e}" for m,e in (
+                    ("fat",2),("msdos",2),("vfat",2),("fat",11),("msdos",2),
+                    ("vfat",2),("msdos",2),("vfat",2)))]:
         raise ValueError((log,errors))
-    subprocess.run(["lean","--run","proofs/ModuleLifetime.lean",log],check=True)
-    for marker in ("LOOP_OK","USER_DECODE_OK","DEPENDENCIES_OK","WAVE_PASS"):
+    subprocess.run(["lean","--run","proofs/ModuleLifetime.lean","--matrix",log],check=True)
+    for marker in ("LOOP_OK","USER_DECODE_OK","DEPENDENCIES_OK","SHARED_OK","WAVE_PASS"):
         if lines.count(marker)!=1 or "WAVE_FAIL" in lines:
             raise ValueError((log,marker))
 

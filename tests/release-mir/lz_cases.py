@@ -11,12 +11,14 @@ def record(data):
     return len(data).to_bytes(4,"little")+data
 
 
-def streams():
+def streams(sizes=None):
     # One distance per block. Independently expand references one byte
     # at a time, including matches that read newly written history.
     blocks,plain = bytearray(),bytearray()
     for d in (*range(1,19),31,32,63,64,65,269,270,271):
         for n in (4,15,16,17,18,19,20,63,64,65,273,274,275,4096):
+            if sizes is not None:
+                sizes.extend((d+n+8).to_bytes(4,"little"))
             seed = bytes((i*37+d)%251 for i in range(d))
             token = min(d,15)*16+min(n-4,15)
             blocks.extend(record(bytes([token])+lengths(d)+seed+d.to_bytes(2,"little")+
@@ -33,7 +35,15 @@ def prepare(root,arch,stage,packages):
     shutil.copy(stage/"rustbox-archive",root/"rb")
     for cmd in ("lz4","gzip","gunzip","unlz4"):
         (root/"rb"/cmd).symlink_to(os.readlink(stage/cmd))
-    plain,legacy,frame = streams()
+    sizes = bytearray()
+    plain,legacy,frame = streams(sizes)
+    (root/"sizes").write_bytes(sizes)
+    env = os.environ.copy()
+    if "RUSTBOX_LLVM_LIB" in env:
+        env["DYLD_LIBRARY_PATH"] = env["RUSTBOX_LLVM_LIB"]
+    subprocess.run(["rustc","--edition=2024","-O","-Coverflow-checks=yes","-Clinker=rust-lld",
+                    "--target",arch+"-unknown-linux-musl","tests/release-mir/lz_bounds.rs",
+                    "-o",root/"bounds"],check=True,env=env)
     for name,stream in (("legacy",legacy),("frame",frame)):
         if subprocess.check_output(["lz4","-qdc"],input=stream)!=plain:
             raise ValueError(name)
@@ -53,6 +63,7 @@ trap 'echo WAVE_FAIL; exec /bin/busybox sleep 100' EXIT
 $B mount -t proc proc /proc
 $B mount -t devtmpfs dev /dev
 cd /
+/bounds
 for f in legacy frame; do
     /rb/lz4 -dc "$f" >out
     $B cmp a out
@@ -62,6 +73,25 @@ for f in bad*; do
     $B cmp a out
 done
 echo MATCH_OK
+$B cp a.gz src.gz
+echo occupied >src.gz.~1~
+for flags in -dc "--stdout -d" "-d -o -"; do
+    /rb/gzip $flags src.gz >out
+    $B cmp a out
+    $B cmp src.gz a.gz
+    test ! -e src
+done
+for flags in -dk "-d --rm --keep"; do
+    /rb/gzip $flags src.gz
+    $B cmp a src
+    $B cmp src.gz a.gz
+    $B rm src
+done
+/rb/gzip -dk --rm src.gz
+test ! -e src.gz
+$B cmp a src
+test "$($B cat src.gz.~1~)" = occupied
+echo RETENTION_OK
 /rb/unlz4 -f -- -one.lz4 -two.lz4
 $B cmp a ./-one
 $B cmp a ./-two
@@ -116,7 +146,7 @@ def verify(log):
     raw = base64.b64decode(encoded,validate=True)
     if raw[:4]!=b"\x02\x21\x4c\x18" or subprocess.check_output(["lz4","-qdc"],input=raw)!=streams()[0]:
         raise ValueError((log,"Kbuild stream"))
-    for marker in ("MATCH_OK","PINNED_OK","WRITERS_OK","WAVE_PASS"):
+    for marker in ("LZ_BOUNDS 364","MATCH_OK","RETENTION_OK","PINNED_OK","WRITERS_OK","WAVE_PASS"):
         if lines.count(marker)!=1 or "WAVE_FAIL" in lines:
             raise ValueError((log,marker))
 

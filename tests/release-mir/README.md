@@ -2812,8 +2812,8 @@ run checks the following properties separately on both targets.
 
 | Reader | Theorems | Isolated mutations | What is checked |
 | --- | ---: | ---: | --- |
-| [Command arguments](compression_args.py) | 13 | 17 | Seven gzip and LZ4 names, option switches, protected pairs, delimiter, output selection and Kbuild |
-| [LZ4 blocks](lz_match.py) | 14 | 17 | Literal, offset and capacity decisions, continuation lengths and overlapping matches |
+| [Command arguments](compression_args.py) | 14 | 19 | Seven gzip and LZ4 names, option switches, protected pairs, delimiter, output selection and Kbuild |
+| [LZ4 blocks](lz_match.py) | 18 | 23 | Literal, offset and capacity decisions, continuation lengths and overlapping matches |
 | [Kernel bindings](module_kernel.py) | 7 | 20 | File acquisition, job checks, C strings, syscall arguments, status before cleanup, dry runs and duplicate loads |
 
 The [command model](CompressionArgs.lean.in) uses UTF-8 arguments and
@@ -2829,10 +2829,14 @@ bytes. Byte j of the match equals the byte d places before it, including
 when that byte was produced in the same match. The long-match proof
 composes the continuation run, remaining input, capacity check and copy.
 The projection binds branch targets, stride arithmetic and minimum
-operations. The byte model assumes the mapping from Rust copies to writes
-of initialized prefixes, valid history, allocation and representable
-index arithmetic. Frame parsing, speculative writes past the logical end,
-the complete decoder and the encoder still need independent refinement.
+operations. It also reads the literal ranges, both slice space checks
+and both wide store lengths. Lean bounds the physical read and write
+widths. Each modeled match store stays inside the slice and writes at
+most 15 bytes beyond the logical end. The proof preserves the tail
+beyond that bound. It assumes valid history, representable indices,
+successful vector growth and the specified behavior of Rust slice and
+vector operations. Full token sequencing, frame parsing and encoding
+remain open.
 
 [ArchiveVisibility](../../proofs/ArchiveVisibility.tla) models two writers
 sharing a destination and a reader holding a descriptor. Only the first
@@ -2878,7 +2882,12 @@ barriers and no competing destination changes. It covers data and the
 published name. It excludes metadata durability, automatic cleanup of
 leftover siblings, persistent input removal and storage device faults.
 
-The [compiled path proof](CompressionJob.lean.in) links the named limited
+The [compiled path proof](CompressionJob.lean.in) follows the final keep
+flag and both dash comparisons through the job tuple and closure.
+For any modeled failure or change result, keep mode, stdin or stdout
+excludes the input claim. The parser separately checks keep and removal
+precedence. These checks assume the parsed operands reach the job intact.
+The proof links the named limited
 decode, sync calls, publication outcomes, change checks and unlink decision.
 It uses the observed change time before claim because rename changes
 that timestamp. It compares size and modification time after claim.
@@ -2905,9 +2914,29 @@ after each successful sync also preserved the input. The first left
 the completed temporary file. These tests used guest memory filesystems.
 They did not simulate power loss on physical storage.
 
+The [disk test](durability_cases.py) uses QEMU's
+[blklogwrites](https://github.com/qemu/qemu/blob/master/block/blklogwrites.c)
+and e2fsprogs on private image files. Each guest overwrites an existing
+destination on a fresh ext4 filesystem. The test replays each logged
+write or flush in order and runs [journal recovery](https://man7.org/linux/man-pages/man8/e2fsck.8.html)
+with `e2fsck -p -E journal_only` on a separate copy. It reads both names
+with debugfs, requires an intact source until publication and checks the
+new bytes independently with Python gzip or the original payload.
+The full log must reproduce the final disk image exactly.
+
+The eight gzip encode and decode runs passed 200 prefixes including
+initial states, with eight flushes per run. Prefix counts vary with
+scheduling. Every trace advanced from the original pair to the source
+and complete new output, then to the new output alone. Separate invalid
+images with a missing destination, lost last copy, truncated publication
+or changed input were rejected. The final guest sync records deletion.
+The checks exclude arbitrary device reordering, torn writes, power loss
+on hardware and persistence of metadata or temporary names.
+
 Run these from the repository root with the same directories as stream_cases.py.
 
 ```sh
+python3 tests/release-mir/durability_cases.py STAGE PACKAGES LOGS
 python3 tests/release-mir/lz_cases.py STAGE PACKAGES LOGS
 python3 tests/release-mir/kernel_cases.py STAGE PACKAGES LOGS
 ```
@@ -2917,6 +2946,12 @@ formats. The one-byte reference expansion and host lz4 agreed. Four invalid
 blocks left a prior destination intact. The host also decoded the Kbuild
 legacy stream. A reader held across replacement recovered the old bytes.
 Two writers retained one complete result in each replacement mode.
+Each guest checked the six keep, removal and stream cases with an occupied
+sibling. A separate [overflow-checked probe](lz_bounds.rs) compiled the
+production decoder source for each guest. It checked 364 vector appends,
+6,552 slice decodes with 0 through 17 extra bytes and 6,552 corresponding
+one-byte-short limits. The latter required a corruption error. Both slice
+paths checked sentinel bytes outside the allowed write region.
 
 The [kernel model](ModuleKernel.lean.in) assumes the libc result contract,
 descriptor ownership, format detection and filesystem effects. In four
@@ -2927,9 +2962,20 @@ its dependencies and observed busy removal. The kernel fixtures lack
 Direct gzip insertion returned EOPNOTSUPP and left loop absent. Explicit
 Rustbox gzip decompression recovered the original module, which loaded.
 The harness also checked [nonblocking removal](https://man7.org/linux/man-pages/man2/delete_module.2.html).
-[ModuleLifetime](../../proofs/ModuleLifetime.lean) matched all 12 FAT
-states and results per guest. The harness established the initial two
-consumers explicitly. These observations are specific to the tested kernels.
+[ModuleLifetime](../../proofs/ModuleLifetime.lean) with `--matrix`
+matched 32 FAT observations per guest, including the original 12 boot
+observations. Lean proves the trace exercises all 25 pairs of a closed
+state and an action. The guest checked both holder links after each
+step and then ran four pairs of concurrent loads and removals. The
+harness established the initial two consumers explicitly. The model
+covers one shared provider, two consumers and no outside users.
+
+The [concurrent model](../../proofs/ModuleLifetime.tla) explored 65
+states with deadlock detection and an idle step only after completion.
+Progress assumes weak fairness and returning kernel calls. The suite
+requires a deadlock if release is disabled and a safety violation if a
+busy provider can be dropped. Atomic kernel dependency checks are an
+assumption. Live results are specific to the tested kernels.
 
 ### Archive command paths
 
@@ -2945,7 +2991,7 @@ rows have the following checks on each architecture.
 | [Dispatch and input](archive_front.py) | 12 | 15 | 16 | Name switches, status, retries and buffered byte order |
 | [Creation](arch_create.py) | 21 | 27 | 24 | Member selection, traversal decisions, name stripping, counts and finalization |
 | [Extraction](newc_path.py) | 12 | 26 | 20 | Hard-link delivery, replay, segment reset and deferred links |
-| [Compression jobs](compression_job.py) | 9 | 31 | 47 | LZ4 operands, conflicts, dictionary limits, sync, commit, input changes and restore |
+| [Compression jobs](compression_job.py) | 9 | 34 | 52 | LZ4 operands, conflicts, dictionary limits, sync, commit, input changes and restore |
 | [Modules](module_path.py) | 24 | 30 | 27 | Metadata, dependency ordering, index publication and inspection mode |
 
 The [newc proof](NewcPath.lean.in) compares the visitor counts for a

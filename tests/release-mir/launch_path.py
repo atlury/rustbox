@@ -210,12 +210,14 @@ def verify(arch,out,title,c,hits,extract,first,changes):
     # witness to fail on behalf of a change that it did not exercise.
     changed, lines = release.split("namespace Checked")[0], []
     for i,(name,pc,old,new,witness) in enumerate(changes):
+        # Most mutations target terminators. Arithmetic can occur earlier.
+        pc,index = pc if isinstance(pc,tuple) else (pc,-1)
         block = c[name][pc]
-        term = block[-1]
+        term = block[index]
         require(term.count(old),1)
-        block[-1] = term.replace(old,new)
+        block[index] = term.replace(old,new)
         body = emit().split("theorem "+first)[0].split("namespace Checked")[1]
-        block[-1] = term
+        block[index] = term
         changed += f"namespace Change{i}\n"+body
         lines.append(str(changed.count("\n")+1))
         changed += example(witness)+f"end Change{i}\n"

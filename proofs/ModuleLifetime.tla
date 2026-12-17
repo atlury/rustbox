@@ -21,10 +21,12 @@ Release(i) == /\ phase[i] = "active"
 Remove == /\ ~removed /\ removed' = TRUE
           /\ fat' = IF loaded = {} THEN FALSE ELSE fat
           /\ UNCHANGED <<loaded, phase>>
-Next == Remove \/ (\E i \in Users : Provide(i) \/ Use(i) \/ Release(i))
+Done == removed /\ \A i \in Users : phase[i] \in {"done", "failed"}
+Next == (Done /\ UNCHANGED vars)
+        \/ Remove \/ (\E i \in Users : Provide(i) \/ Use(i) \/ Release(i))
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 Safe == /\ (loaded # {} => fat)
         /\ loaded = {i \in Users : phase[i] = "active"}
 Held == [][loaded # {} => fat']_vars
-Terminates == <> (removed /\ \A i \in Users : phase[i] \in {"done", "failed"})
+Terminates == <>Done
 ==========================================================================

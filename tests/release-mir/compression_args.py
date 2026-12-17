@@ -71,6 +71,10 @@ def extract(c):
         363:"single",362:"reject",361:"reject",360:"reject",359:"reject",358:"reject",357:"reject",
         355:"output",356:"xzCheck",556:"quiet",513:"noName",512:"multi",511:"ell",
         514:"keep",515:"force",516:"test",517:"stdout",518:"encode",519:"decode",520:"threads"}
+    for pc in (110,111,372,373,514):
+        require(r[pc][0],"_16 = const "+("false;" if pc in (110,372) else "true;"))
+    for pc in (379,517):
+        require(r[pc][0],"_11 = const true;")
     flags = words(r,119,120) | words(r,415,271) | words(r,326,327)
     flags.update(("-"+chr(k),v) for k,v in arms(r[506])[0].items())
     options = [f'("{k}",.{actions[v]})' for k,v in sorted(flags.items())]
@@ -126,6 +130,8 @@ def validate(arch,files,out):
     pair = '["a.lz4","b.lz4"]'
     cases = (
         (101,"bb102","bb73",'aliases.lookup "unlz4" = some (".lz4",true,false,false,true)'),
+        (506,"107: bb514","107: bb515",'options.lookup "-k" = some .keep'),
+        (506,"99: bb517","99: bb515",'options.lookup "-c" = some .stdout'),
         (506,"100: bb519","100: bb518",'options.lookup "-d" = some .decode'),
         (506,"108: bb511","108: bb514",'options.lookup "-l" = some .ell'),
         (270,"bb368","bb367",'options.lookup "--favor-decSpeed" = some .favor'),

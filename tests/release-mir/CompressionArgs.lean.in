@@ -249,3 +249,10 @@ theorem regressions :
       some (true,true,1,some 6) ∧
     (run "gzip" ["-l","--compress","x.gz"]).map (fun p => (p.list,p.decode,p.stdout)) =
       some (true,true,true) := by decide +kernel
+
+theorem retentionFlags :
+    (run "gzip" ["-k","a"]).map (·.keep) = some true ∧
+    (run "gzip" ["--rm","--keep","a"]).map (·.keep) = some true ∧
+    (run "gzip" ["-k","--rm","a"]).map (·.keep) = some false ∧
+    (run "gzip" ["-c","a"]).map (·.stdout) = some true ∧
+    (run "gzip" ["--stdout","a"]).map (·.stdout) = some true := by decide +kernel
