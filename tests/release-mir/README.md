@@ -40,7 +40,9 @@ leaves three real files unchanged. Neither covers every possible I/O error.
 All 325 PID 1 bodies in those groups also have [compiled path
 checks](#pid-1-graph-contracts). The remaining 2,994 belong to 38 other
 groups. These figures describe the shared reader and can overlap with
-other checks.
+other checks. [Operand availability](#operand-availability) covers all
+43 groups and reports the 1,759 outside the PID 1 and Try subsets
+separately.
 
 Other readers check properties such as expression equivalence under
 callee contracts. The inventory counts bodies with a check of any of
@@ -543,6 +545,61 @@ Two newline predicates in `cmp` were replaced by calls to the checked
 371 to 369. The reader additionally requires two calls with byte 10 in
 `cmp`. Checking those arguments does not establish the input ranges,
 the diagnostic formatting or overall correctness of the caller.
+
+### Operand availability
+
+[The reader](availability.py) preserves StorageLive and StorageDead,
+unlike the normalized compiler graphs. It records ordered uses, whole
+moves and drops, storage invalidations and assignments. A projected place
+requires its base local. Assignments evaluate operands before making the
+destination available on the normal edge. When an ordinary branch could
+take several edges, all are retained. Only direct Boolean switches whose
+local is used exclusively by literal assignments and those switches are
+split by value. This matters for a conditional destructor after a partial
+setup or a move.
+
+For each block and tracked Boolean combination, the reader intersects
+the available locals over incoming paths. [Lean](Availability.lean)
+checks the entry, each instruction sequence and closure of those facts
+under all modeled successors. The proof permits a fact to forget a live
+slot. It must never invent one. By induction over finite reachable paths,
+every modeled read and whole move has a value available, including after
+back edges. The kernel checks this general theorem. The interpreter checks
+the emitted certificates. `ARCH-locals.graphs` encodes the initial mask
+and each block's branch selector, targets, operations and incoming facts.
+`ARCH-locals.tsv` joins these counts and the mutation coordinates to
+the original inventory.
+
+The full command runs a second strict build per target with
+`-Zprint-type-sizes -Zvalidate-mir=yes` in an empty temporary directory.
+It requires the same multiset of MIR function hashes per crate and the
+same 14 executable byte strings. The initial values include arguments
+and 118 omitted stores per target. The compiler reports size zero for
+109 closure values and six Paths values. Three empty byte arrays have
+length zero. The proof assumes these types are inhabited.
+
+| Per target | ARM64 | x86_64 |
+| --- | ---: | ---: |
+| Functions | 14,314 | 14,314 |
+| Block and flag combinations | 291,290 | 291,272 |
+| Explicit non-consuming uses including value returns | 233,917 | 233,732 |
+| Consuming uses including whole drops | 225,505 | 225,495 |
+| Tracked Boolean slots in 285 functions | 473 | 473 |
+| Blocks in the 1,759-body subset | 69,634 | 69,621 |
+| Independently rejected mutations in that subset | 1,759 | 1,759 |
+
+The original graph groups partition into 325 PID 1 bodies, 1,235 other
+bodies with Try paths and 1,759 with neither. Of the latter, 1,755 have a
+reachable operand use. The negative run invalidates that slot immediately
+before the use and recomputes the incoming facts. The other four
+(`byteError`, `paths`, `cold` and `debugFits`) must be bare unit-like
+returns. Their mutations add a read of the unwritten return place.
+Malformed certificates are errors even in the negative run.
+
+This property concerns whole locals. It does not track ownership of
+individual fields, pointee initialization, aliases, validity of memory
+accesses, callee implementations or correctness of a computed value.
+It cannot establish the separate named algorithmic claims on its own.
 
 ### Result assignments and error returns
 

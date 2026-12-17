@@ -834,6 +834,8 @@ if __name__ == "__main__":
             restart_path.validate(arch, out)
             archive_path.validate(arch, out)
             init_paths.validate(arch, files, out)
+            import availability
+            availability.validate(arch, files, out)
         altered = regression(arch, *texts)
         verify(arch, altered, "-negative")
         verify(arch, altered, "-witness")

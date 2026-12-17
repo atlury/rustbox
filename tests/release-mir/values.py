@@ -79,7 +79,7 @@ def bodies(text):
         yield match.start(), header, body
 
 
-def instructions(body):
+def instructions(body, *, storage=False):
     prefix, sep, suffix = body.partition("    bb0: {")
     if not sep or any(not l.strip().startswith(("let ", "debug ", "scope ", "}"))
                       for l in prefix.splitlines() if l.strip()):
@@ -92,7 +92,7 @@ def instructions(body):
             return []
         start = block.end()
         rows.append([s for s in map(str.strip, block[2].splitlines())
-                     if not re.fullmatch(r"Storage(?:Live|Dead)\(_\d+\);", s)])
+                     if storage or not re.fullmatch(r"Storage(?:Live|Dead)\(_\d+\);", s)])
     return rows if start == len(code) else []
 
 

@@ -55,6 +55,7 @@ def certify(arch, out, files, family, title, table, crates, count, names, x86=()
     dest.write_text((here/(title+".lean.in")).read_text() +
                     "".join("#print axioms "+n+"\n" for n in names)+"end Checked\n")
     check_lean(dest,names)
+    dest.with_suffix(".claims").write_text("\n".join(names)+"\n")
     print(arch,len(hits),family,"contracts")
     return hits
 
