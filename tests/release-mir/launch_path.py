@@ -28,7 +28,7 @@ def read(files):
         else:
             continue
         code[name] = instructions(b)
-    require((templates,len(hits),len(code)),({},8,9))
+    require((templates,len(hits),len(code)),({},13,14))
     return code,hits
 
 
@@ -108,6 +108,32 @@ def extract(c):
                            81:"finish",85:"finalize"})
             key = "removed" if phase==1 and pending>=3 else tag
             require(result.setdefault(key,row),row)
+    # A normal exit reaches policy selection only after PID and pipe cleanup.
+    result["exit"] = project(c["exit"],{9:"recheck",11:"held",13:"(!socket)",15:"gate",
+        21:"once",23:"held",24:"bad",28:"manual",29:"manual",35:"socket",36:"bad",
+        45:"bad",46:"onFailure",47:"always",62:"bad"},
+        {0:"clearPid closeNotify",1:"deadlines",5:"unlink",8:"cgroup",11:"clear",16:"pending",
+         19:"stopped",24:"clear",25:"oneshot",26:"failed",31:"clear",32:"stopped",
+         33:"starting again",37:"stopped",38:"failed",50:"retry",61:"starting again",
+         63:"stopped",64:"failed"})
+    for action,key in enumerate(("finalize","finalize","finalize","remove","replace")):
+        row = project(c["finalize"],{3:action,12:"present",20:"socket",21:"held",22:"again",
+                      23:"recheck",24:"bad",26:"(!never)",28:"recheck",29:"long",30:"bad",37:"again"},
+                      {6:"cleanup",7:"cleanup",8:"register",9:"prune",10:"dirty",
+                       17:"policy",31:"zero",32:"delay",33:"reset",38:"unregister",40:"prune"})
+        require(result.setdefault(key,row),row)
+    result["cleanup"] = project(c["cleanup"],{13:"present",14:"pid"},
+        {5:"unlink",7:"cgroup",8:"unlisten",9:"unregister",12:"take",15:"unindex",20:"prune",21:"dirty"})
+    # A loop backedge must return to the next iterator sample. An early
+    # function return is distinct from reaching that sample.
+    for key,head,tests,events in (
+        ("prune",3,{4:"more",9:"(!present)",12:"active",17:"running",20:1,21:"rd",25:"wr",33:1,34:"wr"},
+         {19:"take",22:"closeReader",26:"closeWriter",35:"closeWriter",37:"invalidate"}),
+        ("closePipes",2,{3:"more",7:"present",8:"rd",12:"wr"},
+         {5:"take",9:"closeReader",13:"closeWriter"})):
+        require(edges(c[key][head]),[head+1])
+        require(project(c[key],{}, {},0,{head:"next"}),"next")
+        result[key] = project(c[key],tests,events,head+1,{head:"[.next]"})
     return result
 
 
@@ -148,7 +174,17 @@ def validate(arch,files,out):
         ("failure",2,"0: bb9","0: bb3","failure false true true false = [.failed]"),
         ("processExit",16,"0: bb17","0: bb18","setupExit false false false false false false = [.clearPid,.zero,.finalize]"),
         ("processExit",45,"otherwise: bb46","otherwise: bb47",
-         "runExit true true false true true = [.clearPid,.original,.finalize]")):
+         "runExit true true false true true = [.clearPid,.original,.finalize]"),
+        ("exit",45,"0: bb62","0: bb48",
+         "leave false false false true false false false true false = cleared ++ [.stopped]"),
+        ("finalize",21,"otherwise: bb37","otherwise: bb22",
+         "final true true true false false false false true = [.policy,.unregister,.prune]"),
+        ("finalize",3,"4: bb6","4: bb7","replacement = [.cleanup,.register,.prune,.dirty]"),
+        ("cleanup",14,"1: bb15","1: bb17",
+         "discard true true = [.unlink,.cgroup,.unlisten,.unregister,.take,.unindex,.prune,.dirty]"),
+        ("prune",12,"otherwise: bb13","otherwise: bb14","sweep true true true false true true = [.next]"),
+        ("closePipes",12,"otherwise: bb13","otherwise: bb16",
+         "release true true false true = [.take,.closeWriter,.next]")):
         block = c[name][pc]
         require(block[-1].count(old),1)
         block[-1] = block[-1].replace(old,new)

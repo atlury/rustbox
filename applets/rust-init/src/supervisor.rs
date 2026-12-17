@@ -1108,11 +1108,7 @@ impl Supervisor {
             .unwrap_or(PendingAction::None);
 
         match pending_action {
-            PendingAction::Remove => {
-                self.cleanup_removed_by_id(id);
-                self.prune_unused_log_pipes();
-                return;
-            }
+            PendingAction::Remove => return self.cleanup_removed_by_id(id),
             PendingAction::Replace(new_cfg) => {
                 self.cleanup_removed_by_id(id);
                 self.register_scheduled_service(&new_cfg);

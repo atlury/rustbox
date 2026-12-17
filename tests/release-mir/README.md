@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,335 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,330 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -207,7 +207,7 @@ mounts, permissions or signal installation succeed. The graph reader,
 operand translation, allocation, library and Linux contracts are trusted.
 
 Each target has 825 applet, 152 init-core and 367 init ABI bodies with
-local checks. Of these, 341 use the shared graph reader, including
+local checks. Of these, 336 use the shared graph reader, including
 run_init, whose initial segment also has the composed proof above.
 The rest of the boot sequence, supervisor interleavings and shutdown
 still lack a single proof connecting executable behavior to a PID 1
@@ -215,17 +215,17 @@ specification.
 
 ### Service launch and recovery
 
-[The launch reader](launch_path.py) checks eight compiled bodies with
-568 blocks per target. Seven previously had separate graph and lemma
-checks. The eighth is the shared launch handler. The reader follows
+[The launch reader](launch_path.py) checks 13 compiled bodies with
+771 blocks per target. Twelve previously had separate graph and lemma
+checks. The remaining body is the shared launch handler. The reader follows
 successors to construct Lean expressions for ordered effects. It merges
 unobserved branches only when their projected effects agree. For example,
 a failed TTY check must return an error before pipe creation or spawn.
 A failed spawn after pipe creation must request both closes.
 
-[The 15 local theorems](Launch.lean.in) cover validation, hooks, admission,
+[The 25 local theorems](Launch.lean.in) cover validation, hooks, admission,
 readiness descriptors, child registration, retry policy and exit routing.
-Twelve changed branch targets must each produce a false observation in Lean.
+Eighteen changed branch targets must each produce a false observation in Lean.
 [Two further proofs](LaunchRecovery.lean.in) reuse the launch expressions
 inside the restart check. For a persistent service with automatic retries
 enabled, a rejected attempt contributes a new attempt at its position in
@@ -244,7 +244,7 @@ eventual cooldown expiry and no external stop. TLC checked 87 states.
 Three altered transitions violated safety and a stalled delay violated
 progress.
 
-In the previous ARM64 guest an invalid TTY produced 3,510 repeated error
+In the ARM64 guest at `3a436f65` an invalid TTY produced 3,510 repeated error
 messages in one captured boot. After successful setup it instead left
 a service starting without a PID. The [guest test](restart_cases.py)
 checks a terminal direct error, rejection before setup for a missing
@@ -253,6 +253,35 @@ queued connection. Both profiles on both targets
 passed. Only an eligible non-socket service with restart set to always
 retries a rejected launch automatically. The on-failure policy applies
 to a child that started and exited unsuccessfully.
+
+### Service exit and log pipes
+
+The exit projection checks the priority of condition rechecks, oneshot
+completion, manual stop, manual restart, socket activation and automatic
+restart. It feeds the returned restart decision into the notification
+and listener checks for manual restart and condition recheck. Removal
+and replacement first request cleanup of the old slot. Only replacement
+requests registration of another service. The projection takes the
+pending action from the checked callback and assumes a consistent PID
+index and matching slot, logger and pipe vector lengths.
+
+The pipe projection distinguishes a loop backedge from early return.
+For any finite list, closeAll requests each nonnegative read end before
+the corresponding write end. With stable logger and PID flags, a second
+prune requests no further closes. An inactive live logger keeps the read
+end while PID 1 closes and invalidates its writer. Removal now relies
+on the scan inside cleanup_removed_by_id. Replacement still checks the
+pipes after registering the new configuration.
+
+[The log-pipe model](../../proofs/InitLogPipe.tla) explored 39 states for
+one producer and one logger, up to two messages, successful closes, no
+new attachments and weak fairness of cleanup, exit and drain. TLC rejected
+a stale writer slot, premature reader close, early EOF and retained writer.
+In each guest, a live reload removed the worker while retaining its
+logger definition. The observer counted two references to the pipe in
+PID 1 before reload and zero after EOF, checked the last worker message
+and verified removal of both PID files and the socket. No proof yet
+connects arbitrary concurrent descriptor reuse to Linux execution.
 
 ### Supervisor shutdown
 
@@ -391,8 +420,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,316 | 14,316 |
-| Blocks | 275,636 | 275,618 |
-| Blocks in bodies with local checks | 275,636 | 275,618 |
+| Blocks | 275,635 | 275,617 |
+| Blocks in bodies with local checks | 275,635 | 275,617 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,864 | 1,863 |
 | Acyclic without local checks | 0 | 0 |
@@ -2114,7 +2143,7 @@ bounds. Installed binaries were byte-identical.
 
 ## PID 1 service events
 
-[The reader](initevents.py) checks 80 rust-init bodies, 3,556 blocks,
+[The reader](initevents.py) checks 75 rust-init bodies, 3,352 blocks,
 63 promoted constants and the ordered recipients on five paths for
 service signals. One crontab graph differs between targets.
 [Lean](InitEvents.lean.in) checks selected service, timer and logging

@@ -68,9 +68,9 @@ def validate(arch, files, out):
         "notify::NotifyManager": "named sockets",
     })
     names = ("conditionParse conditionCheck conditions serviceNew stopSignal killSignal signalPid "
-             "commandOption env exit insert new intern sorted bindControl allocate "
-             "schedule register pipes pipeFilter prune closePipes drainChanges advance dependencies "
-             "settled failed conflict conflictFilter reap finalize cleanup applyEvents pollPipe "
+             "commandOption env insert new intern sorted bindControl allocate "
+             "schedule register pipes pipeFilter drainChanges advance dependencies "
+             "settled failed conflict conflictFilter reap applyEvents pollPipe "
              "step poll timeout timeoutItem dispatch stop startRequest restart "
              "pollConditions restarts triggers formatStatus writeStatus reloadCheck reload stopAll waitGroup "
              "reply bindAt nextTimeout deadline acceptPending collectReady writeFirst writeClosure reserve "

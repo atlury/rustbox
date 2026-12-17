@@ -18,7 +18,14 @@ def prepare(root, arch, binaries, packages):
                    input=b'fn main() { std::os::unix::net::UnixStream::connect(std::env::args().nth(1).unwrap()).unwrap(); }')
     (root/"etc/init.toml").write_text("""
 [[service]]
+name = "sink"
+exec = "/bin/sh /sink"
+runlevel = "boot"
+restart = "never"
+
+[[service]]
 name = "worker"
+log_service = "sink"
 runlevel = "boot"
 exec = "/bin/sh /worker"
 restart = "never"
@@ -63,9 +70,15 @@ exec = "/bin/sh /observe"
 restart = "never"
 """)
     (root/"setup").write_text("echo $$ >>/run/setups\n")
+    (root/"sink").write_text("""set -eu
+/bin/busybox readlink /proc/$$/fd/0 >/run/pipe
+/bin/busybox cat >>/run/messages
+echo eof >/run/eof
+""")
     (root/"worker").write_text("""set -eu
 test "$LISTEN_FDS" = 1
 test -S /proc/$$/fd/3
+echo "worker $$"
 echo "$$ $(/bin/busybox readlink /proc/$$/fd/3)" >>/run/starts
 exec /bin/busybox sleep 120
 """)
@@ -128,6 +141,35 @@ test "$($B wc -l </run/setups)" = 1
 twice() { test "$($B wc -l </run/setups)" = 2; }
 wait_for twice
 wait_for state hook failed 0
+# Remove the live writer but leave its logger configured. PID 1 must
+# drop its writer, let the logger see EOF and retire both pipe ends.
+pipe=$($B cat /run/pipe)
+case "$pipe" in pipe:*) ;; *) exit 1 ;; esac
+copies() {
+    count=0
+    for fd in /proc/1/fd/*; do
+        if test "$($B readlink "$fd")" = "$pipe"; then count=$((count+1)); fi
+    done
+    test "$count" = "$1"
+}
+copies 2
+test ! -e /run/eof
+test -s /run/sink.pid
+test -s /run/worker.pid
+$B sed '/^name = "worker"$/,/^name = "observer"$/c\name = "observer"' /etc/init.toml >/etc/new
+$B mv /etc/new /etc/init.toml
+/init reload
+wait_for test ! -d "/proc/$activated"
+wait_for test -s /run/eof
+wait_for test ! -e /run/sink.pid
+test ! -e /run/worker.sock
+test ! -e /run/worker.pid
+$B grep -qx "worker $activated" /run/messages
+/init ps >/run/after
+$B grep -q '^observer .*running' /run/after
+if $B grep -q '^worker ' /run/after; then exit 1; fi
+copies 0
+echo "Logger reached EOF and PID 1 released both ends of $pipe"
 echo "PID 1 restarted $old as $new, reaped both, then activated $activated on $listener"
 trap - EXIT
 echo WAVE_PASS

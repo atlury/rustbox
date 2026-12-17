@@ -6,6 +6,8 @@ inductive Event where
   | pid | setup | run | finish | running | starting | stopping | failed | dirty | retry | record
   | delay | reset | unregister | index | result | listener | trigger | clear | initial | after
   | clearPid | finalize | zero | original | saved | log
+  | closeNotify | deadlines | unlink | cgroup | pending | stopped | oneshot | again | cleanup
+  | prune | register | policy | unlisten | take | unindex | invalidate | next
   deriving DecidableEq, Repr
 abbrev Trace := List Event
 
@@ -23,6 +25,15 @@ def setupExit (failed empty held shutdown free launchErr : Bool) : Trace := @set
 def runExit (shutdown configured hookErr started pid : Bool) : Trace := @runExit@
 def removed : Trace := @removed@
 def finishExit : Trace := @finishExit@
+
+def cleared : Trace := [.clearPid,.closeNotify,.deadlines,.unlink,.cgroup]
+def leave (recheck once held gate manual socket always onFailure bad : Bool) : Trace := @exit@
+def final (present socket held again recheck bad never long : Bool) : Trace := @finalize@
+def removal : Trace := @remove@
+def replacement : Trace := @replace@
+def discard (present pid : Bool) : Trace := @cleanup@
+def sweep (more present active running rd wr : Bool) : Trace := @prune@
+def release (more present rd wr : Bool) : Trace := @closePipes@
 
 theorem validName : ∀ ok : Bool, checkedName ok = [if ok then .ok else .error] := by decide +kernel
 
@@ -115,3 +126,83 @@ def badTty (socket : Bool) :=
 theorem postSetupError : badTty true =
     ([.clearPid,.after,.log], [.failed], [.dirty,.run,.record,.delay,.reset,.unregister,.result]) :=
   by decide +kernel
+
+-- In the following priority order a condition recheck supersedes completion,
+-- a oneshot completes once, and a held service cannot be restarted.
+set_option maxRecDepth 4096 in
+theorem exit : ∀ recheck once held gate manual socket always onFailure bad : Bool,
+    leave recheck once held gate manual socket always onFailure bad =
+      cleared ++
+        (if recheck then [.clear, if gate && !held && !socket then .pending else .stopped]
+         else if once then [.clear, if bad then .failed else .oneshot]
+         else if held then (if manual then [.clear,.stopped] else [.stopped])
+         else if manual then [.starting,.again]
+         else if !socket && (always || (bad && onFailure)) then [.retry,.starting,.again]
+         else [if bad then .failed else .stopped]) := by decide +kernel
+
+theorem finalize : ∀ present socket held again recheck bad never long : Bool,
+    final present socket held again recheck bad never long =
+      if !present then [] else [.policy] ++
+        (if socket && !held && !again && (recheck || !bad || !never)
+         then [if recheck || (long && !bad) then .zero else .delay,.reset] else []) ++
+        (if again then [] else [.unregister]) ++ [.prune] := by decide +kernel
+
+theorem cleanup : ∀ present pid : Bool, discard present pid =
+    [.unlink,.cgroup,.unlisten,.unregister,.take] ++
+    (if present && pid then [.unindex] else []) ++ [.prune,.dirty] := by decide +kernel
+
+theorem replaceAfterRemoval : removal = [.cleanup] ∧
+    replacement = [.cleanup,.register,.prune,.dirty] := by decide +kernel
+
+-- Link the callee return to notification retention and socket rearming.
+-- A manual restart of a persistent service cannot race an automatic reset.
+theorem manualExit : ∀ bad held never long : Bool,
+    let effects := leave false false held true true true false false bad
+    final true true held (effects.contains .again) false bad never long =
+      if held then [.policy,.unregister,.prune] else [.policy,.prune] := by decide +kernel
+
+theorem recheckExit : ∀ once gate bad never long : Bool,
+    let effects := leave true once false gate false true false false bad
+    effects = cleared ++ [.clear,.stopped] ∧
+    final true true false (effects.contains .again) true bad never long =
+      [.policy,.zero,.reset,.unregister,.prune] := by decide +kernel
+
+def closes (rd wr : Bool) : Trace :=
+  (if rd then [.closeReader] else []) ++ (if wr then [.closeWriter] else [])
+
+theorem prune : ∀ more present active running rd wr : Bool,
+    sweep more present active running rd wr =
+      if !more then [] else
+        (if active || !present then []
+         else if !running then [.take] ++ closes rd wr
+         else if wr then [.closeWriter,.invalidate] else []) ++ [.next] := by decide +kernel
+
+theorem closePipes : ∀ more present rd wr : Bool,
+    release more present rd wr =
+      if more then [.take] ++ closes (present && rd) (present && wr) ++ [.next] else [] := by decide +kernel
+
+-- Under stable liveness flags, a second prune requests no further closes.
+-- A writer closed in a running slot must have been invalidated in that slot.
+theorem pruneTwice : ∀ present active running rd wr : Bool,
+    let first := sweep true present active running rd wr
+    sweep true (present && !first.contains .take) active running rd
+      (wr && !first.contains .invalidate) = [.next] := by decide +kernel
+
+abbrev Slot := Bool × Bool × Bool
+def closeAll : List Slot → Trace
+  | [] => release false false false false
+  | (present,rd,wr) :: more =>
+    let row := release true present rd wr
+    row ++ (if row.contains .next then closeAll more else [])
+
+theorem closeOrder (slots : List Slot) :
+    closeAll slots = slots.flatMap fun (present,rd,wr) =>
+      [.take] ++ closes (present && rd) (present && wr) ++ [.next] := by
+  induction slots with
+  | nil => rfl
+  | cons row rest ih =>
+    obtain ⟨present, rd, wr⟩ := row
+    have more : ∀ p r w : Bool, (release true p r w).contains .next := by decide +kernel
+    simp only [closeAll, more, ↓reduceIte, ih, List.flatMap_cons]
+    rw [closePipes]
+    rfl

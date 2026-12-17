@@ -42,12 +42,6 @@ theorem commandOption (name tty : Nat) :
 theorem env (args : List (Nat × Nat)) (k : Nat) :
     k ∈ args.map Prod.fst ↔ ∃ v, (k,v) ∈ args := by simp
 
-def requeue (held socket gate : Bool) := !held && !socket && gate
-
-theorem exit (held socket gate : Bool) :
-    requeue held socket gate = false ↔ held ∨ socket ∨ ¬gate := by
-  cases held <;> cases socket <;> cases gate <;> decide
-
 -- Replacing an existing owner keeps the sorted PID keys unchanged.
 theorem insert (l r : List (Nat × Nat)) (pid old newId : Nat) :
     (l ++ (pid,newId)::r).map Prod.fst =
@@ -84,14 +78,6 @@ theorem pipes (tty disabled : Bool) :
 theorem pipeFilter (i : Option Nat) (config : Nat → Nat) :
     (i.map config).isSome = i.isSome := by cases i <;> rfl
 
-theorem prune (active running : Bool) :
-    (if active then false else !running) = !(active || running) := by
-  cases active <;> cases running <;> decide
-
-theorem closePipes (rd wr : Int) :
-    (if rd ≥ 0 then 1 else 0) + (if wr ≥ 0 then 1 else 0) = 0 ↔
-    rd < 0 ∧ wr < 0 := by split <;> split <;> omega
-
 theorem drainChanges (n : Nat) (h : 0 < n) (fits : n ≤ 512) :
     n-1 < 512 := by omega
 
@@ -118,14 +104,6 @@ theorem conflictFilter (active : Nat → Bool) (svc : Option Nat) :
   cases svc <;> simp
 
 theorem reap (p : Int) : ¬ (p ≤ 0) ↔ p.toNat ≥ 1 := by omega
-
--- When rearming socket activation, condition loss bypasses retry delay.
-theorem finalize (recheck : Bool) (elapsed status : Nat) :
-    ¬ (recheck ∨ (elapsed ≥ 1000 ∧ status = 0)) ↔
-    ¬recheck ∧ (elapsed < 1000 ∨ status ≠ 0) := by grind
-
-theorem cleanup (slots : List (Option Nat)) (i : Nat) (present : i < slots.length) :
-    (slots.set i none)[i]? = some none := by simp [present]
 
 theorem applyEvents (pid self : Nat) :
     ¬(pid ≤ 2 ∨ pid > 2147483647 ∨ pid = self) ↔

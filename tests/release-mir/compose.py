@@ -11,7 +11,7 @@ from graph_group import check_layouts
 def read(arch, out):
     # The full run first validates the named graph and call-trace families.
     wanted = {"fileops": "missing target", "sysplatform": "publish dropFile sorted replace update", "startup": "caps initArgs",
-              "initevents": "exit", "zstddecode": "pushFinish"}
+              "launch": "exit", "zstddecode": "pushFinish"}
     archive_names = {"metadata", "stage", "publish", "publish::{closure#0}", "publish::{closure#1}", "stage::{closure#0}"}
     indexed = {}
     with (out / (arch+".tsv")).open() as f:

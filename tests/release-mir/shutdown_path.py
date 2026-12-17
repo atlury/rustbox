@@ -25,7 +25,7 @@ def read(files):
             hits[path.name, text.count("\n",0,pos)+1, sig] = "shutdown", name
         elif any("::"+name+"(" in sig for name in ("step_once","poll_once","next_poll_timeout_ms","dispatch_control_request",
                                                  "stop_all","handle_service_process_exit")):
-            # The initevents and launch readers checks the surrounding graph.
+            # The initevents and launch readers check the surrounding graph.
             name = sig.split("::")[-1].split("(")[0]
         else:
             continue

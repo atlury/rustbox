@@ -54,8 +54,8 @@ The native install includes getconf, pidof, renice and run-parts in rustbox-prim
 
 | Native installation | Names in usr/bin | Executables | ARM64 bytes | x86_64 bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Compact | 309 | 13 | 5,131,016 | 6,106,688 |
-| Full | 310 | 14 | 5,596,320 | 6,598,192 |
+| Compact | 309 | 13 | 5,131,000 | 6,106,688 |
+| Full | 310 | 14 | 5,596,304 | 6,598,192 |
 
 The size table reflects the [installed release checks](tests/release-mir/README.md#installed-builds) after the PID 1 shutdown changes. Earlier workload results below apply to the revisions tested.
 
@@ -547,7 +547,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 1. Specify the intended behavior and prove in Lean that every line of implementation logic conforms to it. Require complete, executable logic and proofs without placeholders.
 2. Use AFL++ for differential fuzzing against reference implementations. Model concurrent behavior in TLA+ and use TLC to check for invariant violations, deadlocks, and race conditions. Run AddressSanitizer, Valgrind, and UBSan checks to detect memory errors and undefined behavior.
 
-Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 76 modules. TLC 2.19 checked 40 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
+Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 76 modules. TLC 2.19 checked 41 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
 
 ### Release MIR and proof coverage
 
@@ -555,13 +555,15 @@ Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-pro
 
 [Output delivery](tests/release-mir/README.md#from-output-requests-to-process-status) adds eight composed theorems and three negative checks per architecture. They cover finite write replies, normal CRT diagnostics, true and false output status, and the init formatter through normal CLI return. Before this change, rust-init --version returned 0 when /dev/full rejected every byte. A failed stdout print now suppresses later fragments and sets status 1 on normal return without interrupting cleanup. Diagnostics remain best effort. The change added 144 bytes to each ARM64 installation and 96 bytes to each x86_64 installation relative to `e7f8acca`.
 
-[Startup](tests/release-mir/README.md#startup-and-pid-1) adds eight local theorems, two composed proofs and six negative checks per architecture. The entry proof distinguishes PID 1 from CLI dispatch. The boot proof follows both virtual mount results through signal setup. Of 1,344 locally checked bodies across rust-init, init-core and the init ABI, 341 use the shared graph reader. Complete PID 1 refinement remains open.
+[Startup](tests/release-mir/README.md#startup-and-pid-1) adds eight local theorems, two composed proofs and six negative checks per architecture. The entry proof distinguishes PID 1 from CLI dispatch. The boot proof follows both virtual mount results through signal setup. Of 1,344 locally checked bodies across rust-init, init-core and the init ABI, 336 use the shared graph reader. Complete PID 1 refinement remains open.
 
 A closed stdout previously allowed rust-init --version, printf and cat to silently discard output and exit 0. Both CLI runtimes now reserve an unwritable slot that closes on exec. All 68 offline suite runs passed across both profiles and targets. Compared with `29c98214`, full and compact grew by 240 and 208 bytes on ARM64 and 456 and 424 bytes on x86_64.
 
 [Supervisor shutdown](tests/release-mir/README.md#supervisor-shutdown) adds 13 theorems and nine negative checks per architecture. PID 1 now drains notifications before checking the shutdown file and rejects later commands after accepting shutdown. Both helper waits share a deadline check and distinguish reaped children from timeouts. Both profiles on both architectures passed the 17 offline suites, the service events boot and three shutdown boots per installation. All 71 init unit tests and 18 integration tests passed per architecture. Relative to `bc64850b`, rust-init shrank by 144 bytes on ARM64 and 320 bytes on x86_64. Unbounded event interleavings, arbitrary callee failures and physical shutdown still need independent evidence.
 
-[Service launch and recovery](tests/release-mir/README.md#service-launch-and-recovery) covers eight bodies with 15 local and two composed theorems per target. An invalid TTY caused repeated launch attempts in one scheduling pass and could leave a service starting without a child after setup. Both paths now handle errors before and during spawn together. The four installed builds passed direct failure, timed retry and socket recovery tests. Compared with `3a436f65`, production Rust shrank by 25 lines and rust-init shrank by 32 bytes on ARM64 and 96 bytes on x86_64.
+[Service launch and recovery](tests/release-mir/README.md#service-launch-and-recovery) covers 13 bodies with 25 local and two composed theorems per target. An invalid TTY caused repeated launch attempts in one scheduling pass and could leave a service starting without a child after setup. Both paths now handle errors before and during spawn together. The four installed builds passed direct failure, timed retry and socket recovery tests. Compared with `3a436f65`, production Rust shrank by 29 lines and rust-init shrank by 48 bytes on ARM64 and 96 bytes on x86_64.
+
+The [exit and cleanup checks](tests/release-mir/README.md#service-exit-and-log-pipes) cover retry precedence, removal, replacement and log-pipe close requests. The duplicate pipe scan on removal is gone. Four live reloads in disposable Linux guests confirmed delivery of the last message, logger EOF, both PID files removed, the socket removed and zero copies of the pipe left in PID 1.
 
 Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The release builds after the launch correction each emitted 14,316 MIR function bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
 
@@ -606,8 +608,8 @@ Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh
 | [PID 1 service administration](tests/release-mir/README.md#pid-1-service-administration) | 93 | 93 |
 | [PID 1 boot and size formatting](tests/release-mir/README.md#pid-1-boot-and-size-formatting) | 92 | 92 |
 | [PID 1 Linux interfaces](tests/release-mir/README.md#pid-1-linux-interfaces) | 45 | 45 |
-| [PID 1 service events](tests/release-mir/README.md#pid-1-service-events) | 80 | 80 |
-| [Service launch and recovery](tests/release-mir/README.md#service-launch-and-recovery) | 8 | 8 |
+| [PID 1 service events](tests/release-mir/README.md#pid-1-service-events) | 75 | 75 |
+| [Service launch and recovery](tests/release-mir/README.md#service-launch-and-recovery) | 13 | 13 |
 | [Supervisor shutdown](tests/release-mir/README.md#supervisor-shutdown) | 5 | 5 |
 | [Digests, records and streams](tests/release-mir/README.md#digests-records-and-streams) | 86 | 86 |
 | [Shared numeric and text operations](tests/release-mir/README.md#shared-numeric-and-text-operations) | 61 | 61 |
@@ -743,7 +745,7 @@ The [installation check](tests/release-mir/README.md#installed-builds) matched a
 
 [Guest checks](tests/release-mir/README.md#byte-and-option-checks) on Linux 6.12.121 matched all 2,304 ASCII comparisons per target. The four installations produced identical output across 53 help requests and passed 24 repeated-delimiter and ten tail cases each. GNU coreutils 9.1 passed the same 34 cases per architecture. An initial x86_64 guest panicked during boot before the probe. Three boots of the same image passed on retry. The cause remains unknown. The latest boots also passed 27 decimal and eight merge cases per installation with a writable `/tmp`. Both installation profiles also passed 119 GNU comparisons, 28 independent checks and the 561 reference checks on each target. The [28 raw archive failures](tests/qualification/README.md) remain uncredited.
 
-The [source review](engines/OPTIMIZATION.md#source-evidence) at `b0c81f79` covered 218,000 Rust lines in the four production trees, including their tests and comments. The same trees now contain 217,810 Rust lines in 512 tracked files. Line attribution and item roles provide evidence for review. Necessity of every line and full implementation refinement remain open.
+The [source review](engines/OPTIMIZATION.md#source-evidence) at `b0c81f79` covered 218,000 Rust lines in the four production trees, including their tests and comments. The same trees now contain 217,806 Rust lines in 512 tracked files. Line attribution and item roles provide evidence for review. Necessity of every line and full implementation refinement remain open.
 
 The [CRC and I/O checks](tests/release-mir/README.md#crc-and-io-checks) cover both slicing-by-eight CRC loops for arbitrary starting states and byte lists. Lean checked 4,608 distinct table entries across four CRC variants. The eight transfer loops cover finite sequences of replies. A separate Linux probe compared four release CRC functions to bitwise references on 65,536 inputs each per architecture.
 
@@ -786,7 +788,7 @@ Sharing month lengths between ZIP, date and the time library removed three unche
 
 Using fixed paths in PID 1 removed the per-poll path formatting and reduced each installation by 128 bytes on ARM64 and 192 on x86_64 compared with `8d918fe1`. The installed compact and full init binaries booted as PID 1 on both targets. A service requested poweroff in each compact guest and reboot in each full guest using the trigger files. All four kernel outcomes matched.
 
-Every inventoried body has a local check. The [proof boundary](tests/release-mir/README.md#what-a-checked-body-means) matters for interpreting that count. For 3,335 bodies per target, a shared reader matches the compiler graph and checks a separately stated Lean claim. The association alone cannot establish that the body implements the claim. A forwarding proof preserves the requested call and its response under the callee contract. It provides no proof of that callee's implementation. Whole-command refinement remains open.
+Every inventoried body has a local check. The [proof boundary](tests/release-mir/README.md#what-a-checked-body-means) matters for interpreting that count. For 3,330 bodies per target, a shared reader matches the compiler graph and checks a separately stated Lean claim. The association alone cannot establish that the body implements the claim. A forwarding proof preserves the requested call and its response under the callee contract. It provides no proof of that callee's implementation. Whole-command refinement remains open.
 
 The [init file checks](tests/release-mir/README.md#init-file-opening) include a composed request and result proof, four mutation witnesses and a separate PID 1 probe that passed under QEMU on both Linux 6.12 kernels. The value checks include agreement with source expressions and declarations. These counts do not measure how much of an applet's intended behavior has been proved.
 
