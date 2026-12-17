@@ -34,7 +34,7 @@ def publication():
     subprocess.run(['/bin/busybox','mount','-t','tmpfs','tmpfs',root],check=True)
     try:
         assert src.stat().st_dev != root.stat().st_dev
-        for tool in ('install', 'install -s', 'mv'):
+        for tool in ('install', 'install -s', 'mv', 'cp', 'cp --remove-destination'):
             for option in ('', '-b', '--backup=numbered'):
                 for kind in ('missing', 'file', 'symlink'):
                     with tempfile.TemporaryDirectory(dir=root) as td:
@@ -46,8 +46,10 @@ def publication():
                         elif kind == 'symlink':
                             dst.symlink_to('old')
                         before = {f.name:f.lstat().st_ino for f in d.iterdir()}
-                        run([*(tool+' '+option).split(),src,dst],rc=1,
-                            err=b'Invalid Magic Bytes' if '-s' in tool else b'File too large',
+                        refusal = tool == 'cp' and kind == 'symlink'
+                        error = b'Invalid Magic Bytes' if '-s' in tool else b'File too large'
+                        run([*tool.split(),*option.split(),src,dst],rc=1,
+                            err=b'refusing destination symlink' if refusal else error,
                             preexec_fn=None if '-s' in tool else limit)
                         assert before == {f.name:f.lstat().st_ino for f in d.iterdir()}, (tool, option, kind)
                         assert src.read_bytes()==data and old.read_bytes()==b'old'
@@ -65,6 +67,38 @@ def publication():
         assert dst.samefile(root/'peer') and dst.read_bytes()==b'old'
         assert sorted(p.name for p in root.iterdir())==['dst','peer']
         (root/'peer').unlink()
+        os.link(dst,root/'alias')
+        dst.chmod(0o600)
+        run(['cp',src,dst])
+        assert dst.read_bytes()==data and dst.stat().st_mode & 0o777 == 0o600
+        assert (root/'alias').read_bytes()==b'old' and not (root/'alias').samefile(dst)
+        dst.unlink()
+        for target in ('alias','missing'):
+            dst.symlink_to(target)
+            for flag in ([],['-f'],['-b']):
+                run(['cp',*flag,src,dst],rc=1,err=b'refusing destination symlink')
+                assert os.readlink(dst)==target and not (root/'dst~').exists()
+            run(['cp','--remove-destination',src,dst])
+            assert not dst.is_symlink() and dst.read_bytes()==data
+            assert (root/'alias').read_bytes()==b'old' and not (root/'missing').exists()
+            dst.unlink()
+        (root/'alias').rename(dst)
+        run(['cp','--reflink=always',src,dst],rc=1,err=b'failed to clone')
+        assert dst.read_bytes()==b'old' and not any(p.name.startswith('.rb-') for p in root.iterdir())
+        run(['cp',src,'absent'],rc=1,err=b'File too large',preexec_fn=limit)
+        assert not Path('absent').exists()
+        tree = Path('copies')
+        tree.mkdir()
+        os.link(src,tree/'a')
+        os.link(src,tree/'b')
+        run(['cp','-a',tree,root])
+        a,b = root/tree/'a',root/tree/'b'
+        assert a.samefile(b) and a.read_bytes()==data
+        run(['cp','-R',tree,root],rc=1,err=b'File too large',preexec_fn=limit)
+        assert a.samefile(b) and b.read_bytes()==data and sorted(x.name for x in a.parent.iterdir())==['a','b']
+        a.unlink()
+        b.unlink()
+        a.parent.rmdir()
         run(['mv','-n',src,dst])
         assert src.read_bytes()==data and dst.read_bytes()==b'old'
         run(['install','-bm','0640',src,dst])

@@ -19,7 +19,7 @@ use super::copy_common::{
 };
 use crate::common::{
     BACKUP_SUFFIX_NOTE, UPDATE_PARAMETERS_NOTE, current_locale, emit_err, emit_stderr,
-    emit_stdout_exit, err_try_help, gnu_help, is_posixly_correct, match_opt, write_stdout_checked,
+    emit_stdout_exit, err_try_help, gnu_help, match_opt, write_stdout_checked,
 };
 
 const AUTHORS: [Author; 3] = [
@@ -152,7 +152,7 @@ regular file.\n"
         b" [OPTION]... [-T] SOURCE DEST\n\
   or:  @PROG@ [OPTION]... SOURCE... DIRECTORY\n\
   or:  @PROG@ [OPTION]... -t DIRECTORY SOURCE...\n\
-Copy SOURCE to DEST, or multiple SOURCE(s) to DIRECTORY.\n\n\
+Copy SOURCE to DEST, or multiple SOURCE(s) to DIRECTORY.\nRegular files replace only the named entry after copying succeeds. Other\nhard links keep their contents. Use --remove-destination to replace a symlink.\n\n\
 Mandatory arguments to long options are mandatory for short options too.\n\
   -a, --archive\n         same as -dR --preserve=all\n\
       --attributes-only\n         don't copy the file data, just the attributes\n\
@@ -161,7 +161,7 @@ Mandatory arguments to long options are mandatory for short options too.\n\
       --copy-contents\n         copy contents of special files when recursive\n\
   -d\n         same as --no-dereference --preserve=links\n\
       --debug\n         explain how a file is copied.  Implies -v\n\
-  -f, --force\n         if an existing destination file cannot be opened, remove it and try\n         again (this option is ignored when the -n option is also used)\n\
+  -f, --force\n         allow replacing an unwritable regular file unless -n is given\n\
   -i, --interactive\n         prompt before overwrite (overrides a previous -n option)\n\
   -H\n         follow command-line symbolic links in SOURCE\n\
   -L, --dereference\n         always follow symbolic links in SOURCE\n\
@@ -175,7 +175,7 @@ Mandatory arguments to long options are mandatory for short options too.\n\
       --parents\n         use full source file name under DIRECTORY\n\
   -R, -r, --recursive\n         copy directories recursively\n\
       --reflink[=WHEN]\n         control clone/CoW copies. See below\n\
-      --remove-destination\n         remove each existing destination file before attempting to open it\n         (contrast with --force)\n\
+      --remove-destination\n         replace the destination entry, including a final symbolic link\n\
       --sparse=WHEN\n         control creation of sparse files. See below\n\
       --strip-trailing-slashes\n         remove any trailing slashes from each SOURCE argument\n\
   -s, --symbolic-link\n         make symbolic links instead of copying\n\
@@ -216,7 +216,6 @@ struct CpOpts {
     debug: bool,
     parents: bool,
     keep_dir_symlink: bool,
-    open_dangling_dest_symlink: bool,
     sparse: SparseMode,
     reflink: ReflinkMode,
     strip_slashes: bool,
@@ -573,6 +572,7 @@ fn copy_one(
     state: &mut CopyState,
     first_dir_created: &mut bool,
     verbose_out: &mut Vec<u8>,
+    stage: &[u8],
 ) -> bool {
     let follow = match opts.deref {
         DerefMode::Always => true,
@@ -608,13 +608,8 @@ fn copy_one(
     }
 
     let data_copy_required = !opts.attributes_only;
-    let use_lstat = (ftype != 0o100000
-        && (!opts.copy_as_regular || (is_dir && !opts.keep_dir_symlink) || is_symlink))
-        || opts.symbolic_link
-        || opts.hard_link
-        || opts.backup_type != BackupType::None
-        || opts.remove_dest;
-
+    let staged = !is_dir && data_copy_required;
+    let use_lstat = !is_dir || !opts.keep_dir_symlink;
     let mut dst_existing: Option<FileStat> = None;
     let mut new_dst = false;
     let mut have_dst_lstat = false;
@@ -680,18 +675,6 @@ fn copy_one(
         }
 
         if opts.update == UpdateMode::Older && !is_dir && is_newer_or_same_mtime(&src_st, dst_st) {
-            let key = (src_st.st_dev, src_st.st_ino);
-            if let Some(prev) = state.seen_links.get(&key) {
-                let _ = sys.unlink(dst);
-                if sys.linkat_follow(prev, dst, follow).is_err() {
-                    return false;
-                }
-                if opts.verbose {
-                    emit_verbose_arrow(verbose_out, b"", prev, b" -> ", dst, None, locale);
-                }
-                return true;
-            }
-            state.seen_links.insert(key, dst.to_vec());
             emit_skipped(verbose_out);
             return true;
         }
@@ -766,6 +749,27 @@ fn copy_one(
             return false;
         }
 
+        if !is_dir {
+            if (opts.hard_link || opts.symbolic_link)
+                && !opts.force && !opts.remove_dest && opts.backup_type == BackupType::None
+                && opts.interactive != InteractiveMode::AskUser {
+                emit_path_err(sys, program_name, b"cannot replace ", dst, Some(17), locale);
+                return false;
+            }
+            match dst_st.st_mode & 0o170000 {
+                0o120000 if staged && opts.remove_dest => {}
+                0o120000 => {
+                    emit_path_err(sys, program_name, b"refusing destination symlink ", dst, None, locale);
+                    return false;
+                }
+                0o100000 if opts.force || opts.remove_dest || opts.backup_type != BackupType::None
+                    || super::copy_common::is_writable_dest(dst, dst_st, sys) => {}
+                _ => {
+                    emit_path_err(sys, program_name, b"cannot replace ", dst, None, locale);
+                    return false;
+                }
+            }
+        }
         if !dst_is_dir_entry && opts.backup_type != BackupType::None {
             if !check_backup_not_src(
                 src,
@@ -780,41 +784,19 @@ fn copy_one(
             ) {
                 return false;
             }
-            match make_backup(
-                dst,
-                opts.backup_type,
-                &opts.backup_suffix,
-                program_name,
-                locale,
-                sys,
-            ) {
-                Ok(b) => backup_note = b,
-                Err(()) => return false,
-            }
-            new_dst = true;
-        } else if !dst_is_dir_entry
-            && (opts.remove_dest
-                || (data_copy_required
-                    && ((opts.preserve_links && dst_st.st_nlink > 1)
-                        || (opts.deref == DerefMode::Never && ftype != 0o100000))))
-        {
-            match sys.unlink(dst) {
-                Ok(()) => {
-                    if opts.verbose {
-                        push_bytes!(
-                            verbose_out,
-                            b"removed ",
-                            &quote_shell_escape_always(dst, locale),
-                            b'\n'
-                        );
-                    }
-                    new_dst = true;
+            if !staged {
+                match make_backup(
+                    dst,
+                    opts.backup_type,
+                    &opts.backup_suffix,
+                    program_name,
+                    locale,
+                    sys,
+                ) {
+                    Ok(b) => backup_note = b,
+                    Err(()) => return false,
                 }
-                Err(2) => new_dst = true,
-                Err(errno) => {
-                    emit_path_err(sys, program_name, b"cannot remove ", dst, Some(errno), locale);
-                    return false;
-                }
+                new_dst = true;
             }
         }
     }
@@ -838,7 +820,7 @@ fn copy_one(
             state.copied_dirs.insert(key, dst.to_vec());
             inserted_copied_dir_key = Some(key);
         }
-    } else if opts.preserve_links
+    } else if staged && opts.preserve_links
         && !opts.hard_link
         && (src_st.st_nlink > 1
             || (is_cli && opts.deref == DerefMode::CliArgs)
@@ -853,100 +835,52 @@ fn copy_one(
         }
     }
 
-    if let Some(prev) = earlier_file {
-        if is_dir {
-            if same_dir_entry(src, &prev, sys) {
-                emit_pair_err(
-                    sys,
-                    program_name,
-                    b"cannot copy a directory, ",
-                    &state.top_src,
-                    b", into itself, ",
-                    &state.top_dst,
-                    b"",
-                    None,
-                    locale,
-                );
-                state.copy_into_self = true;
-                if let Some(bkp) = backup_note {
-                    let _ = sys.rename_noreplace(&bkp, dst, false);
-                }
-                return false;
+    if let Some(prev) = &earlier_file && is_dir {
+        if same_dir_entry(src, prev, sys) {
+            emit_pair_err(
+                sys,
+                program_name,
+                b"cannot copy a directory, ",
+                &state.top_src,
+                b", into itself, ",
+                &state.top_dst,
+                b"",
+                None,
+                locale,
+            );
+            state.copy_into_self = true;
+            if let Some(bkp) = backup_note {
+                let _ = sys.rename_noreplace(&bkp, dst, false);
             }
-            if same_dir_entry(dst, &prev, sys) {
-                let mut msg = b"warning: source directory ".to_vec();
-                push_bytes!(
-                    msg,
-                    &quote_shell_escape_always(&state.top_src, locale),
-                    b" specified more than once"
-                );
-                emit_stderr(sys, &format_error(program_name, None, &msg));
-                return true;
-            }
-            if opts.deref != DerefMode::Always && !(is_cli && opts.deref == DerefMode::CliArgs) {
-                emit_pair_err(
-                    sys,
-                    program_name,
-                    b"will not create hard link ",
-                    dst,
-                    b" to directory ",
-                    &prev,
-                    b"",
-                    None,
-                    locale,
-                );
-                if let Some(bkp) = backup_note {
-                    let _ = sys.rename_noreplace(&bkp, dst, false);
-                }
-                return false;
-            }
-        } else {
-            let _ = sys.unlink(dst);
-            if let Err(errno) = sys.linkat_follow(&prev, dst, follow) {
-                emit_pair_err(
-                    sys,
-                    program_name,
-                    b"cannot create hard link ",
-                    dst,
-                    b" to ",
-                    &prev,
-                    b"",
-                    Some(errno),
-                    locale,
-                );
-                if let Some(bkp) = backup_note {
-                    let _ = sys.rename_noreplace(&bkp, dst, false);
-                }
-                return false;
-            }
-            if opts.verbose {
-                emit_verbose_arrow(
-                    verbose_out,
-                    b"",
-                    src,
-                    b" -> ",
-                    dst,
-                    backup_note.as_deref(),
-                    locale,
-                );
-            }
-            if is_cli {
-                record_just_created(&mut state.created_set, dst, sys);
-            }
+            return false;
+        }
+        if same_dir_entry(dst, prev, sys) {
+            let mut msg = b"warning: source directory ".to_vec();
+            push_bytes!(
+                msg,
+                &quote_shell_escape_always(&state.top_src, locale),
+                b" specified more than once"
+            );
+            emit_stderr(sys, &format_error(program_name, None, &msg));
             return true;
         }
-    }
-
-    if opts.verbose && !is_dir {
-        emit_verbose_arrow(
-            verbose_out,
-            b"",
-            src,
-            b" -> ",
-            dst,
-            backup_note.as_deref(),
-            locale,
-        );
+        if opts.deref != DerefMode::Always && !(is_cli && opts.deref == DerefMode::CliArgs) {
+            emit_pair_err(
+                sys,
+                program_name,
+                b"will not create hard link ",
+                dst,
+                b" to directory ",
+                prev,
+                b"",
+                None,
+                locale,
+            );
+            if let Some(bkp) = backup_note {
+                let _ = sys.rename_noreplace(&bkp, dst, false);
+            }
+            return false;
+        }
     }
 
     let rollback = |sys: &mut Files,
@@ -961,7 +895,7 @@ fn copy_one(
             state.seen_links.remove(&k);
         }
         if let Some(bkp) = backup_note {
-            let _ = sys.rename_noreplace(bkp, dst, false);
+            let _ = sys.rename_noreplace(bkp, dst, true);
         }
     };
 
@@ -1100,6 +1034,7 @@ fn copy_one(
                     state,
                     first_dir_created,
                     verbose_out,
+                    stage,
                 ) {
                     ok = false;
                 }
@@ -1150,247 +1085,140 @@ fn copy_one(
                 }
             }
         }
-        let mut sym_res = sys.symlink(src, dst);
-        if sym_res == Err(17) && opts.force && sys.unlink(dst).is_ok() {
-            sym_res = sys.symlink(src, dst);
-        }
-        if let Err(errno) = sym_res {
-            emit_pair_err(
-                sys,
-                program_name,
-                b"cannot create symbolic link ",
-                dst,
-                b" to ",
-                src,
-                b"",
-                Some(errno),
-                locale,
-            );
-            rollback(
-                sys,
-                state,
-                inserted_copied_dir_key,
-                inserted_link_key,
-                backup_note.as_deref(),
-            );
-            return false;
-        }
-        if is_cli {
-            record_just_created(&mut state.created_set, dst, sys);
-        }
-        return true;
     }
 
-    if opts.hard_link {
-        let mut link_res = sys.linkat_follow(src, dst, follow);
-        if link_res == Err(17) && (opts.force || opts.interactive == InteractiveMode::AskUser) {
-            match sys.unlink(dst) {
-                Ok(()) => {
-                    if opts.verbose {
-                        push_bytes!(
-                            verbose_out,
-                            b"removed ",
-                            &quote_shell_escape_always(dst, locale),
-                            b'\n'
-                        );
-                    }
-                    link_res = sys.linkat_follow(src, dst, follow);
-                }
-                Err(2) => link_res = sys.linkat_follow(src, dst, follow),
-                Err(e) => link_res = Err(e),
-            }
-        }
-        if let Err(errno) = link_res {
-            emit_pair_err(
-                sys,
-                program_name,
-                b"cannot create hard link ",
-                dst,
-                b" to ",
-                src,
-                b"",
-                Some(errno),
-                locale,
-            );
-            rollback(
-                sys,
-                state,
-                inserted_copied_dir_key,
-                inserted_link_key,
-                backup_note.as_deref(),
-            );
+    // Descendants already lie within the declared output tree.
+    let sibling;
+    let out = if !staged {
+        dst
+    } else if is_cli {
+        stage
+    } else {
+        sibling = join_path(split_parent_and_base(dst).0, split_parent_and_base(stage).1);
+        if sibling == dst {
+            emit_stderr(sys, b"cp: staging name conflict");
             return false;
         }
-        if is_cli {
-            record_just_created(&mut state.created_set, dst, sys);
+        &sibling
+    };
+    let mut made = false;
+    let mut ready = if let Some(prev) = earlier_file.as_deref() {
+        if let Some(old) = &dst_existing && let Ok(st) = sys.stat(prev, false)
+            && check_same_file(old, &st) {
+            return true;
         }
-        return true;
-    }
-
-    if is_symlink {
-        let tgt = match sys.readlink(src) {
-            Ok(t) => t,
-            Err(errno) => {
-                emit_path_err(
-                    sys,
-                    program_name,
-                    b"cannot read symbolic link ",
-                    src,
-                    Some(errno),
-                    locale,
-                );
-                rollback(
-                    sys,
-                    state,
-                    inserted_copied_dir_key,
-                    inserted_link_key,
-                    backup_note.as_deref(),
-                );
-                return false;
+        match sys.linkat_follow(prev, out, false) {
+            Ok(()) => {
+                made = true;
+                true
             }
+            Err(e) => {
+                emit_path_err(sys, program_name, b"cannot link ", dst, Some(e), locale);
+                false
+            }
+        }
+    } else if opts.hard_link || opts.symbolic_link || is_symlink
+        || (ftype != 0o100000 && !opts.copy_as_regular) {
+        let mode = dst_mode_bits & !omitted_permissions;
+        let result = if opts.hard_link {
+            sys.linkat_follow(src, out, follow)
+        } else if opts.symbolic_link {
+            sys.symlink(src, out)
+        } else if is_symlink {
+            match sys.readlink(src) {
+                Ok(t) => sys.symlink(&t, out),
+                Err(e) => Err(e),
+            }
+        } else if ftype == 0o010000 {
+            sys.mkfifo(out, mode)
+        } else {
+            sys.mknod(out, ftype | mode, src_st.st_rdev)
         };
-        let mut sym_res = sys.symlink(&tgt, dst);
-        if sym_res == Err(17) && opts.force && sys.unlink(dst).is_ok() {
-            sym_res = sys.symlink(&tgt, dst);
+        match result {
+            Err(e) => {
+                emit_path_err(sys, program_name, b"cannot create ", dst, Some(e), locale);
+                false
+            }
+            Ok(()) => {
+                made = true;
+                opts.hard_link || opts.symbolic_link || opts.finish_attrs(
+                    src, &src_st, out, true, omitted_permissions, false, mode, follow,
+                    opts.explicit_no_preserve_mode, program_name, locale, sys,
+                )
+            }
         }
-        if let Err(errno) = sym_res {
-            emit_path_err(
-                sys,
-                program_name,
-                b"cannot create symbolic link ",
-                dst,
-                Some(errno),
-                locale,
-            );
-            rollback(
-                sys,
-                state,
-                inserted_copied_dir_key,
-                inserted_link_key,
-                backup_note.as_deref(),
-            );
-            return false;
-        }
-        if is_cli {
-            record_just_created(&mut state.created_set, dst, sys);
-        }
-        return opts.finish_attrs(
-            src,
-            &src_st,
-            dst,
-            true,
-            0,
-            false,
-            0o777,
-            false,
-            false,
-            program_name,
-            locale,
-            sys,
-        );
-    }
-
-    if ftype == 0o100000 || opts.copy_as_regular {
+    } else {
         let open_base = dst_mode_bits & !omitted_permissions;
         let temp_w = opts.preserve_xattr && sys.geteuid() != 0 && (open_base & 0o200) == 0;
         let params = CopyRegParams {
             data_copy_required,
-            open_mode: if temp_w { open_base | 0o200 } else { open_base },
+            open_mode: if staged { 0o600 } else if temp_w { open_base | 0o200 } else { open_base },
             sparse: opts.sparse,
             reflink: opts.reflink,
-            unlink_after_fail: opts.force,
-            move_mode: false,
-            open_dangling_dest_symlink: opts.open_dangling_dest_symlink,
-            verbose: opts.verbose,
             debug: opts.debug,
             expected_src_dev_ino: Some((src_st.st_dev, src_st.st_ino)),
         };
-        let Ok(res) = copy_reg_stream(
-            src,
-            dst,
-            new_dst,
-            temp_w,
-            &params,
-            program_name,
-            locale,
-            sys,
-            verbose_out,
-            &mut false,
-        ) else {
-            rollback(
-                sys,
-                state,
-                inserted_copied_dir_key,
-                inserted_link_key,
-                backup_note.as_deref(),
-            );
-            return false;
-        };
-        if is_cli {
-            record_just_created(&mut state.created_set, dst, sys);
+        match copy_reg_stream(
+            src, out, staged || new_dst, temp_w, &params, program_name, locale, sys,
+            verbose_out, &mut made,
+        ) {
+            Err(()) => false,
+            Ok(res) => {
+                let mut done = opts.finish_attrs(
+                    src, &res.src_stat_updated, out, res.new_dst, omitted_permissions,
+                    temp_w, res.dst_mode_now, follow, opts.explicit_no_preserve_mode,
+                    program_name, locale, sys,
+                );
+                if done && staged && !opts.preserve_mode {
+                    let mut mode = dst_mode_bits & 0o777 & !opts.umask;
+                    if opts.explicit_no_preserve_mode {
+                        mode = 0o666 & !opts.umask;
+                    } else if let Some(old) = &dst_existing
+                        && !opts.remove_dest && opts.backup_type == BackupType::None {
+                        mode = old.st_mode & 0o777;
+                    }
+                    if let Err(e) = sys.chmod_path(out, mode) {
+                        emit_path_err(sys, program_name, b"cannot set mode ", dst, Some(e), locale);
+                        done = false;
+                    }
+                }
+                done
+            }
         }
-        return opts.finish_attrs(
-            src,
-            &res.src_stat_updated,
-            dst,
-            res.new_dst,
-            omitted_permissions,
-            temp_w,
-            res.dst_mode_now,
-            follow,
-            opts.explicit_no_preserve_mode,
-            program_name,
-            locale,
-            sys,
-        );
-    }
-
-    let mode = dst_mode_bits & !omitted_permissions;
-    let create_res = if ftype == 0o010000 {
-        sys.mkfifo(dst, mode)
-    } else {
-        sys.mknod(dst, ftype | mode, src_st.st_rdev)
     };
-    if let Err(errno) = create_res {
-        emit_path_err(
-            sys,
-            program_name,
-            if ftype == 0o010000 {
-                b"cannot create fifo "
-            } else {
-                b"cannot create special file "
-            },
-            dst,
-            Some(errno),
-            locale,
-        );
-        rollback(
-            sys,
-            state,
-            inserted_copied_dir_key,
-            inserted_link_key,
-            backup_note.as_deref(),
-        );
+    if ready && staged {
+        if let Some(old) = &dst_existing {
+            match sys.stat(dst, false) {
+                Ok(now) if check_same_file(old, &now) => {}
+                _ => {
+                    emit_path_err(sys, program_name, b"destination changed ", dst, None, locale);
+                    ready = false;
+                }
+            }
+            if ready && opts.backup_type != BackupType::None {
+                match make_backup(dst, opts.backup_type, &opts.backup_suffix, program_name, locale, sys) {
+                    Ok(b) => backup_note = b,
+                    Err(()) => ready = false,
+                }
+            }
+        }
+        if ready && let Err(e) = sys.rename_noreplace(out, dst, dst_existing.is_none() || backup_note.is_some()) {
+            emit_path_err(sys, program_name, b"cannot publish ", dst, Some(e), locale);
+            ready = false;
+        }
+    }
+    if !ready {
+        if made { let _ = sys.unlink(out); }
+        rollback(sys, state, inserted_copied_dir_key, inserted_link_key, backup_note.as_deref());
         return false;
+    }
+    if opts.verbose {
+        emit_verbose_arrow(verbose_out, b"", src, b" -> ", dst, backup_note.as_deref(), locale);
     }
     if is_cli {
         record_just_created(&mut state.created_set, dst, sys);
     }
-    let cur = sys.stat(dst, false).map_or(mode, |s| s.st_mode);
-    opts.finish_attrs(
-        src,
-        &src_st,
-        dst,
-        true,
-        omitted_permissions,
-        false,
-        cur,
-        follow,
-        opts.explicit_no_preserve_mode,
-        program_name,
-        locale,
-        sys,
-    )
+    true
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitives::Sys) -> i32 {
@@ -1441,7 +1269,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         debug: false,
         parents: false,
         keep_dir_symlink: false,
-        open_dangling_dest_symlink: is_posixly_correct(sys),
         sparse: SparseMode::Auto,
         reflink: ReflinkMode::Auto,
         strip_slashes: false,
@@ -1598,6 +1425,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     if opts.reflink == ReflinkMode::Auto && opts.sparse == SparseMode::Never {
         opts.reflink = ReflinkMode::Never;
     }
+    if opts.attributes_only && (opts.remove_dest || make_backups || opts.hard_link || opts.symbolic_link) {
+        return err_try_help(sys, program_name, b"--attributes-only cannot replace or link files");
+    }
     if opts.hard_link && opts.symbolic_link {
         return err_try_help(sys, program_name, b"cannot make both hard and symbolic links");
     }
@@ -1663,16 +1493,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         .iter()
         .map(|p| target_path_for(p, &dst_arg, dst_is_dir, opts.parents))
         .collect();
-    if let Err(e) = sys.prepare(
+    let stages = match super::copy_common::prepare_staged(
+        sys,
         srcs,
-        &dsts,
+        dsts,
         &opts.backup_suffix,
         opts.parents,
         dst_is_dir.then_some(&dst_arg),
     ) {
-        emit_stderr(sys, e.as_bytes());
-        return 1;
-    }
+        Ok(stages) => stages,
+        Err(e) => {
+            emit_stderr(sys, e.as_bytes());
+            return 1;
+        }
+    };
     if opts.parents && !dst_is_dir {
         return err_try_help(
             sys,
@@ -1712,6 +1546,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
                 &mut state,
                 &mut first_dir_created,
                 &mut verbose_out,
+                &stages[0],
             );
             if !verbose_out.is_empty() {
                 if let Err(code) = write_stdout_checked(sys, program_name, &verbose_out, 1) {
@@ -1727,7 +1562,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     let mut ok = true;
     let check_dup_srcs = dst_is_dir && srcs.len() >= 2;
 
-    for &raw_src in srcs {
+    for (&raw_src, stage) in srcs.iter().zip(&stages) {
         let src = if opts.strip_slashes {
             strip_trailing_slashes_slice(raw_src)
         } else {
@@ -1797,6 +1632,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
             &mut state,
             &mut first_dir_created,
             &mut verbose_out,
+            stage,
         ) {
             ok = false;
         }

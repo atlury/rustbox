@@ -44,7 +44,9 @@ def results(log, stage, candidate=False):
     if counts != dict(registered=693, alternate=41, oracle=len(jobs), script=8):
         raise ValueError(counts)
     if candidate and profile_run:
-        if (body.count('OBLIGATIONS 89 and descriptor follow passed\n') != 1
+        if (body.count('OBLIGATIONS 120 and descriptor follow passed\n') != 1
+                or body.count(f'Four publication interleavings passed /{stage}/usr/bin\n') != 1
+                or body.count(f'Write failures and successful controls passed /{stage}/usr/bin\n') != 1
                 or body.count('38 boundary checks passed\n') != 1
                 or body.count('test result: ok. 734 passed; 0 failed; 0 ignored;') != 1):
             raise ValueError(f'incomplete Linux fixture checks in {log} {stage}')

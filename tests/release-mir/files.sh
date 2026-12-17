@@ -27,7 +27,9 @@ for route in link group; do
     printf 'longer old value' >b
     invoke ln b witness
     invoke cp "$leaf" b
-    [[ b -ef witness && $(<witness) == first ]]
+    [[ ! b -ef witness && $(<b) == first && $(<witness) == 'longer old value' ]]
+    invoke unlink witness
+    invoke ln b witness
     invoke install -D "$leaf" 'tree//./level/installed'
     [[ $(<tree/level/installed) == first ]]
     printf old >tree/level/out

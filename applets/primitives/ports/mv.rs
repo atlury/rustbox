@@ -323,11 +323,7 @@ fn copy_move_fallback(
                 open_mode: ((st.st_mode & 0o777) & !omitted) | 0o200,
                 sparse: SparseMode::Auto,
                 reflink: ReflinkMode::Auto,
-                unlink_after_fail: false,
-                move_mode: true,
-                open_dangling_dest_symlink: false,
                 expected_src_dev_ino: Some((st.st_dev, st.st_ino)),
-                verbose,
                 debug: false,
             };
             let Ok(res) = copy_reg_stream(

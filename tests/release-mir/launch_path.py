@@ -47,11 +47,14 @@ def group(files, arch, title, count, reader, select=None):
     return code,{k:(reader,n) for k,(_,n) in hits.items()}
 
 
-def project(code, tests, labels, entry=0, stops=None):
+def project(code, tests, labels, entry=0, stops=None, *, writes=None):
     """Compile successors into Lean conditionals. An unspecified switch is
-    immaterial only if all its reachable arms give the same observation."""
+    immaterial only if all its reachable arms give the same observation.
+    Optional writes track one local across joins. None in tests reads it."""
     @cache
-    def visit(pc):
+    def visit(pc, local=None):
+        if writes and pc in writes:
+            local = writes[pc]
         if stops and pc in stops:
             return stops[pc]
         block = code[pc]
@@ -60,19 +63,19 @@ def project(code, tests, labels, entry=0, stops=None):
             require(block[-1],"return;")
             tail = "[]"
         elif len(dest) == 1:
-            tail = visit(dest[0])
+            tail = visit(dest[0],local)
         else:
             arms = dict(zip(map(int,re.findall(r"(\d+): bb",block[-1])),dest))
             def arm(tag):
-                return visit(arms.get(tag,dest[-1]))
+                return visit(arms.get(tag,dest[-1]),local)
             if pc not in tests:
-                results = {visit(i) for i in dest if code[i][-1] != "unreachable;"}
+                results = {visit(i,local) for i in dest if code[i][-1] != "unreachable;"}
                 require(len(results),1)
                 tail, = results
-            elif isinstance(tests[pc],int):
-                tail = arm(tests[pc])
+            elif isinstance(test := local if tests[pc] is None else tests[pc],int):
+                tail = arm(test)
             else:
-                test = tests[pc]
+                require(test is not None,True)
                 test,on,off = test if isinstance(test,tuple) else (test,1,0)
                 yes,no = arm(on),arm(off)
                 tail = yes if yes == no else f"(if {test} then {yes} else {no})"

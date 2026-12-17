@@ -130,8 +130,8 @@ handler or startup policy. Replay a proof with Lean 4.36.0 on the generated
   observes source close on failed creation. It assumes parsed ordinary
   options, a regular 0644 source when lookup succeeds, and the earlier
   failed-action frame condition. The option parser between dispatch
-  and this loop remains open. A failed exclusive create in `install` is
-  modeled on a private name with a separate failed-action assumption.
+  and this loop remains open. A failed exclusive create in `cp` or
+  `install` is modeled on a private name with a separate failed-action assumption.
   The directory requirement applies to the eventual rename. See
   [staged replacement](#staged-replacement) for the publication branches.
 * [Restart](restart_path.py) follows seven bodies through queue construction,
@@ -526,10 +526,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,320 | 14,320 |
-| Blocks | 276,047 | 276,029 |
-| Blocks in bodies with local checks | 276,047 | 276,029 |
-| Acyclic bodies | 12,452 | 12,453 |
+| Function bodies | 14,319 | 14,319 |
+| Blocks | 275,980 | 275,962 |
+| Blocks in bodies with local checks | 275,980 | 275,962 |
+| Acyclic bodies | 12,451 | 12,452 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -584,12 +584,12 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,320 | 14,320 |
-| Block and flag combinations | 291,714 | 291,696 |
-| Explicit non-consuming uses including value returns | 234,264 | 234,077 |
-| Consuming uses including whole drops | 225,916 | 225,906 |
+| Functions | 14,319 | 14,319 |
+| Block and flag combinations | 291,522 | 291,504 |
+| Explicit non-consuming uses including value returns | 234,211 | 234,023 |
+| Consuming uses including whole drops | 225,789 | 225,779 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,762-body subset | 69,786 | 69,773 |
+| Blocks in the 1,762-body subset | 69,720 | 69,707 |
 | Independently rejected mutations in that subset | 1,762 | 1,762 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
@@ -643,7 +643,7 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,632 bodies per target, `Flow.result` checks that the return place
+For 12,631 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
@@ -2214,7 +2214,7 @@ Each ARM64 installation shrank by 48 bytes. x86_64 sizes stayed constant.
 
 ## File operations and attributes
 
-The [reader](fileops.py) matches 83 graphs, 7,235 blocks and 118 promoted
+The [reader](fileops.py) matches 83 graphs, 7,169 blocks and 116 promoted
 constants. Twenty-seven graphs have separate x86_64 forms. For non-directory
 destinations the reader checks that target_path_for branches directly to
 a clone of its second argument and returns it. The [local proofs](FileOps.lean.in)
@@ -2239,7 +2239,12 @@ copy races and physical extent layout remain outside this result.
 ### Staged replacement
 
 The [publication reader](backup_path.py) uses the two target graphs of
-`install` and `mv` and the common copy wrapper. [Lean](Backup.lean.in)
+`cp`, `install` and `mv` and the common copy wrapper. For ordinary regular
+copies, [Lean](Backup.lean.in) follows the attribute result through the
+mode change, destination identity check, optional backup and publication.
+It rejects three changed paths that ignore a copy failure, an identity
+mismatch or a failed rename. This projection treats helper results as
+inputs and observes the cleanup attempt on a created entry. It also
 checks cleanup after failed exclusive creation, the order of optional
 stripping, timestamps, required metadata, backup and rename, and the
 source unlink guard after EXDEV. Inputs represent callee outcomes.
@@ -2253,10 +2258,22 @@ rename, terminating calls and weak fairness, every writer finishes and
 only complete output can replace the old entry. Exposing partial output
 violates preservation. This model excludes backups and external unlink.
 
-The Linux tests retain the old file on a failed regular-file write or
-strip. Limits include ordinary in-place `cp`, recursive directory moves,
-a process killed with a temporary file outstanding, crash durability,
-and concurrent replacement of a name between checks and actions. On
+For ordinary `cp`, completing a sibling file and renaming it requires
+directory write permission. A successful replacement preserves the old
+regular file's basic permission bits by default. Other hard links and
+open descriptors still refer to the old inode. The replacement has a
+new inode and may change ownership, ACLs and extended attributes.
+Explicit preservation and backup options affect the resulting metadata.
+Use `--remove-destination` to replace a destination file symlink. A
+directory operand may still select a directory through a symlink.
+
+The [Linux checks](../qualification/README.md#linux-fixture-profile)
+retain the old file on a failed regular-file write or strip. Publication
+is per entry. Explicit metadata-only changes can affect the existing
+inode. Limits include recursive directory moves, failure to restore a
+backup, a process killed with a temporary file outstanding, crash
+durability and concurrent changes between the last identity check and
+rename or unlink. On
 tmpfs, both this build and `35a28574` moved a symlink with metadata
 warnings and failed to move a FIFO. The new failure path retained the
 previous regular destination where the old build left a FIFO.
@@ -2321,8 +2338,8 @@ input to replace that result.
 The [reader](backup_path.py) follows selected compiled branches, constants,
 the numbering flag passed to rename and its Linux syscall argument.
 [Lean](Backup.lean.in) proves decimal increment for every length of valid
-ASCII digits and checks the mode distinction. Nine theorems passed and
-sixteen altered paths were rejected per target. [BackupRace](../../proofs/BackupRace.tla)
+ASCII digits and checks the mode distinction. Ten theorems passed and
+nineteen altered paths were rejected per target. [BackupRace](../../proofs/BackupRace.tla)
 checks two competing moves with a fixed parent under atomic no-replace
 semantics. TLC explored 14 states. Allowing replacement violated preservation.
 The proof assumes correct directory enumeration, byte comparison and kernel

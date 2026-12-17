@@ -42,11 +42,11 @@ def read(arch, out):
         "ports::copy_common::UpdateMode": "All None NoneFail Older",
         "ports::copy_common::DerefMode": "CliArgs Always Never",
         "ports::copy_common::CopyRegParams": "named data_copy_required open_mode sparse reflink "
-            "unlink_after_fail move_mode open_dangling_dest_symlink verbose debug expected_src_dev_ino",
+            "debug expected_src_dev_ino",
         "ports::cp::CpOpts": "named recursive deref copy_contents copy_as_regular preserve_mode "
             "explicit_no_preserve_mode preserve_ownership preserve_timestamps preserve_links preserve_xattr "
             "require_preserve require_preserve_xattr hard_link symbolic_link force interactive update verbose "
-            "debug parents keep_dir_symlink open_dangling_dest_symlink sparse reflink strip_slashes remove_dest "
+            "debug parents keep_dir_symlink sparse reflink strip_slashes remove_dest "
             "one_fs attributes_only backup_type backup_suffix umask"})
     wanted = {*TOOLS, *MAP.values(), ROLLBACK, "copy_one", "copy_reg_stream", "copy_reg_bytes"}
     graph, bindings = {}, {}
@@ -72,9 +72,9 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
     stat = [1, 2] + [0]*18
     stat[2 if arch == "aarch64" else 3] = 0o100644
     operands = [SOURCE, DEST]
-    opts = [False]*31
+    opts = [False]*30
     opts[1], opts[3], opts[16] = (1, None), True, (0, None)  # Always, copy_as_regular, All
-    opts[28] = "none"
+    opts[27] = "none"
 
     def run(name, args=()):
         code = graph[name]
@@ -83,7 +83,7 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
         if name in TOOLS:
             pc, = [i for i, b in enumerate(code) if " = check_missing_operands(" in b[-1]]
             v.update(_1=tool, _12="sys", _13="locale", _16=[None, operands])
-            v.update({"cp": dict(_142=operands, _24=NONE, _25=no_target, _27=opts),
+            v.update({"cp": dict(_146=operands, _24=NONE, _25=no_target, _27=opts),
                       "mv": dict(_98=operands, _30=NONE, _31=no_target, _29=False, _25=False,
                                  _27=NONE, _88="none", _89="", _33=False),
                       "install": dict(_269=operands, _42=no_target, _41=NONE, _34=False,
@@ -115,9 +115,9 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
                 return [value(t) for t in x[1:-1].split(", ")]
             if x.startswith("core::result::Result::<CopyRegResult, ()>::Err("):
                 return (1, None)
-            if x.startswith("ports::cp::copy_one::promoted[") and x.endswith(("[12]", "[19]")):
+            if x.startswith("ports::cp::copy_one::promoted[") and x.endswith(("[10]", "[16]")):
                 return "none"  # Checked in FileOpsConstants
-            if x in ("ports::cp::copy_one::promoted[11]", "ports::copy_common::copy_reg_stream::promoted[10]"):
+            if x == "ports::cp::copy_one::promoted[9]":
                 return (0, "symlink")
             if x.startswith("core::mem::drop::<"):
                 return "drop"
@@ -134,7 +134,7 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
                 if fn == "copy_reg_bytes":
                     require(a[:3], [SOURCE, stat, STAGE])
                 else:
-                    require(a[:2], [SOURCE, STAGE] if tool == "install" else operands)
+                    require(a[:2], [SOURCE, STAGE] if fn == "copy_reg_stream" else operands)
                 return run(fn, a)
             if fn == "check_missing_operands":
                 require(a[:3], [operands, NONE, no_target])
@@ -142,15 +142,14 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
             if fn == "target_path_for":
                 require(a, [SOURCE, DEST, False, False])
                 return a[1]
-            if fn in ("prepare", "prepare_staged"):
-                require(fn, "prepare" if tool == "cp" else "prepare_staged")
+            if fn == "prepare_staged":
                 require(a[:3], ["sys", [SOURCE], [DEST]])
                 require(a[4:], [False, NONE])
                 events.append("prepare")
-                return (int(fail == 1), None if tool == "cp" else [STAGE])
+                return (int(fail == 1), [STAGE])
             if fn == "stat":
                 require(a[0], "sys")
-                require(a[2], tool != "mv" if a[1] == SOURCE else tool == "cp")
+                require(a[2], a[1] == SOURCE and tool != "mv")
                 events.append(a[1])
                 if a[1] == DEST:
                     return (1, lookup)
@@ -169,8 +168,8 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
                 events.append("fstat")
                 return (0, stat)
             if fn == "open_create_mode":
-                require(a, ["sys", STAGE if tool == "install" else DEST, 0o644 if tool == "cp" else 0o600, False, True])
-                events.append("stage" if tool == "install" else "create")
+                require(a, ["sys", STAGE, 0o600, False, True])
+                events.append("stage")
                 return (1, errno)
             if fn == "rename_noreplace":
                 require(a, ["sys", SOURCE, DEST, False])
@@ -204,9 +203,6 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
             if fn == "index":
                 require(a[1], [1])
                 return a[0][:1]
-            if fn == "ends_with":
-                require(a, [STAGE if tool == "install" else DEST, 'b"/" as &[u8] (PointerCoercion(Unsize, Implicit))'])
-                return slash and tool != "install"
             raise ValueError((name, pc, fn, x))
 
         for _ in range(len(code)+3):
@@ -242,10 +238,6 @@ def rows(graph, bindings, arch):
             for errno, no_target, slash in product(errors, (False, True), (False, True)):
                 rc, events = observe(graph, bindings, arch, tool, scenario, 2 if scenario == 4 else 20,
                                      errno, no_target, slash)
-                # EEXIST probes the entry again before failing. Check that
-                # extra read before grouping by the first failure site.
-                if "create" in events and errno == 17:
-                    require(events.pop(events.index("create")+1), "kind")
                 seen.add((rc, tuple(events)))
             (rc, events), = seen
             result.append(f"({rc}, [{', '.join('.'+e for e in events)}])")
@@ -267,10 +259,10 @@ def validate(arch, out):
     # Change the failure accumulator on cp's copy_one rejection, and
     # bypass the source-descriptor close on failed creation. These affect
     # independent observables, so each proof must fail by computation.
-    require(graph["cp"][313][0], "_243 = const false;")
-    graph["cp"][313][0] = "_243 = const true;"
-    require("::close_fd(" in graph["copy_reg_stream"][110][-1], True)
-    graph["copy_reg_stream"][110] = ["goto -> bb111;"]
+    require(graph["cp"][323][0], "_250 = const false;")
+    graph["cp"][323][0] = "_250 = const true;"
+    require("::close_fd(" in graph["copy_reg_stream"][52][-1], True)
+    graph["copy_reg_stream"][52] = ["goto -> bb53;"]
     bad = out/(arch+"-copy-status-negative.lean")
     text = body.replace("-- ROWS", rows(graph, bindings, arch))
     bad.write_text(text)

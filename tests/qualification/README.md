@@ -40,7 +40,7 @@ expectation changes, with no new credit against the original assertions.
 
 A Rust test can exit successfully without checking the result. For example,
 the archive's `tail -f` test only creates a file. [Additional checks](obligations.py)
-require 89 command outcomes and a running file follower in each guest.
+require 120 command outcomes and a running file follower in each guest.
 They exercise prompt refusal, ownership and permission failures, timestamps,
 process selection and priorities, signals, pipes and terminals. The follower
 must stay on the original descriptor across a rename, emit appended bytes
@@ -48,32 +48,36 @@ and restart at zero after an observed shrink. The checks also reject a
 missing input to `tail -n0` and `tail -c0`. This work does not establish
 that every assertion elsewhere in the archive is sufficient.
 
-Thirty-two of these outcomes cover file publication on a separate tmpfs.
-For `install` and `mv`, set a 4 KiB file limit on the child writing 24 KiB
-and check for the file-size error. For `install -s`, use invalid object
-bytes and require a strip error. Cross these failures with three destination
-states (absent, hard link, symbolic link) and three backup policies (none,
-simple, numbered). Compare directory entries, inode numbers and file
-contents after each command. Also require rollback with `cp -b` and
-unchanged entries when an unprivileged installation can create the
-temporary file but cannot set its owner. The three controls check `mv -n`, installation
-with mode and backup, and moving two names for the same inode.
+Sixty-three outcomes cover file publication. Test `install`, `install -s`,
+cross-filesystem `mv`, `cp` and `cp --remove-destination` with absent,
+hard-linked and symbolic-link destinations and three backup policies
+(none, simple, numbered). These 45 cases require the expected diagnostic
+for a 4 KiB write limit on 24 KiB of data, invalid strip input or a
+refused symlink. Compare directory entries, inode numbers and contents.
+The other 18 include ownership denial, mode preservation, failed cloning,
+hard links, dangling symlinks, recursive copying and no-clobber moves.
 
-In the disposable Linux guest, run
-`python3 publication.py /full/usr/bin` and repeat with `/compact/usr/bin`.
 [The interleaving check](publication.py) stops the first process once
 its private file appears and verifies the window again after SIGSTOP.
-A second install must publish complete contents before the first resumes.
-A competing creator must survive `mv -n`. A new source inode must survive
-the old inode's transfer. Four missed windows fail the run. Each profile
-and architecture passed three runs. The final source lookup and unlink
-are separate calls, so this test leaves a narrower race open.
+A concurrent replacement of the destination with a symlink must make
+`cp` fail without changing the link or its target. A second install
+must publish complete contents before the first resumes. A competing
+creator must survive `mv -n`. A new source inode must survive the old
+inode's transfer. Four missed attempts at any window fail the run.
+Separate identity checks and rename or unlink calls still leave races.
 
-In a separate 4 KiB write-limit comparison, Rustbox and GNU coreutils 9.1
-both exited 1 and left 4 KiB visible through both hard links with plain
-`cp`. With `--remove-destination` only the destination changed. With
-`-b` both restored the original inode. Treat an ordinary failed copy
-as a potentially modified destination.
+[Write failures](writes.py) pairs a 4 KiB limit with a successful control
+for 14 more commands. Check directory contents and inode numbers after
+failed writes by `sort -o`, `sed -i`, `patch`, `tar`, `strip`, `objcopy`,
+five decompressors and `zip`. For direct writes by `tee` and `dd`, require
+a diagnostic, failure status and the exact 4 KiB prefix. Also check all
+of `tee`'s standard output.
+
+In a separate 4 KiB write-limit comparison, both implementations exited
+1. GNU coreutils 9.1 left 4 KiB visible through both hard links with
+plain `cp`, changed only the destination with `--remove-destination` and
+restored the original inode with `-b`. Rustbox preserved both names and
+all three original bytes in each case on both targets and profiles.
 
 Prepare the two Linux binaries from the repository root with the same
 toolchain and linkers used for the archived driver below.
@@ -88,7 +92,7 @@ done
 
 Run the [guest procedure](#reproduce) twice, using the archived `posix`
 executable first and the matching `profile` executable as /qa/posix
-second. Include `obligations.py` in both. Pass the resulting logs in pairs.
+second. Include `obligations.py`, `publication.py` and `writes.py` in both. Pass the resulting logs in pairs.
 
 ```sh
 python3 tests/qualification/report.py --profile "$OUT" \

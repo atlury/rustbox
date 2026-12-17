@@ -30,6 +30,8 @@ def protect (link numbered : Bool) := kernelFlag (if link then @linkFlag@ else @
 def finish (failed : Bool) : List Action := @failure@
 def sameFile (numbered : Bool) : List Action := @same@
 
+def copyOps (failed attrs modeErr present statErr same backup backupErr renameErr owned : Bool) :
+    List Action := @copy@
 def cleanOnError (failed owned : Bool) : List Action := @cleanup@
 def installOps (failed strip stripErr times timeErr attrErr backup backupErr renameErr saved : Bool) :
     List Action := @install@
@@ -90,4 +92,18 @@ theorem move (ready err owned saved statErr same : Bool) :
        else (if ready then [.publish] else []) ++ (if owned then [.clean] else []) ++
          (if saved then [.restore] else [])) := by
   revert ready err owned saved statErr same
+  decide
+
+-- Regular data copy, ordinary mode selection. Failure before rename must
+-- never reach publication. Only clean an entry created by this operation.
+theorem copyOne (failed attrs modeErr present statErr same backup backupErr renameErr owned : Bool) :
+    copyOps failed attrs modeErr present statErr same backup backupErr renameErr owned =
+      (let reject : List Action := if owned then [.clean,.reject] else [.reject]
+       if failed || !attrs || modeErr then reject else
+       (if present then [.inspect] else []) ++
+       (if present && (statErr || !same) then reject else
+        (if present && backup then [.reserve] else []) ++
+        (if present && backup && backupErr then reject else
+         .publish :: (if renameErr then reject else [.record])))) := by
+  revert failed attrs modeErr present statErr same backup backupErr renameErr owned
   decide

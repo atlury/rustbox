@@ -67,7 +67,7 @@ theorem fileExit {A : Type} (argc : Int) (args : CRT.Checked.Args)
     (step : (A × A) → Action → (A × A))
     (frame : ∀ s a e, w.run a = .error e → step s a = s)
     (files : A × A) (tool : Tool) (scenario : Fin 5) (tmp : Bytes)
-    (rejected : tool = .install → refused w (rb_open_create_mode w tmp 384 false true)) :
+    (rejected : tool ≠ .mv → refused w (rb_open_create_mode w tmp 384 false true)) :
     let d := selected src dst noTarget
     let after := (fileAttempt tool scenario w src d tmp).foldl step files
     let rc := (copyRow tool scenario).1

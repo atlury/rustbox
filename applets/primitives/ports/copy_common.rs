@@ -9,7 +9,7 @@ use rustbox_core::fxhash::FxSet;
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
 use rustbox_core::quote::quote_shell_escape_always;
-use rustbox_sys::primitives::{FileKind, FileStat, Files, Sys};
+use rustbox_sys::primitives::{FileStat, Files, Sys};
 
 use crate::common::{emit_stderr, err_try_help, read_yesno};
 use crate::stat::format_mode_string;
@@ -357,10 +357,6 @@ pub fn copy_reg_bytes(
         open_mode: 0o600,
         sparse: SparseMode::Auto,
         reflink: ReflinkMode::Auto,
-        unlink_after_fail: false,
-        move_mode: true,
-        open_dangling_dest_symlink: false,
-        verbose: false,
         debug: false,
         expected_src_dev_ino: Some((st.st_dev, st.st_ino)),
     };
@@ -424,10 +420,6 @@ pub struct CopyRegParams {
     pub open_mode: u32,
     pub sparse: SparseMode,
     pub reflink: ReflinkMode,
-    pub unlink_after_fail: bool,
-    pub move_mode: bool,
-    pub open_dangling_dest_symlink: bool,
-    pub verbose: bool,
     pub debug: bool,
     pub expected_src_dev_ino: Option<(u64, u64)>,
 }
@@ -442,7 +434,7 @@ pub struct CopyRegResult {
 pub fn copy_reg_stream(
     src: &[u8],
     dst: &[u8],
-    mut new_dst: bool,
+    new_dst: bool,
     extra_perm: bool,
     params: &CopyRegParams,
     program_name: &[u8],
@@ -486,92 +478,22 @@ pub fn copy_reg_stream(
         fst
     };
 
-    let mut dst_fd_opt: Option<i32> = None;
-    let mut dst_errno = 0i32;
-
-    if !new_dst {
-        match sys.open_wr_only_existing(dst) {
-            Ok(fd) => dst_fd_opt = Some(fd),
-            Err(errno) => {
-                dst_errno = errno;
-                if dst_errno != 2 && params.unlink_after_fail {
-                    match sys.unlink(dst) {
-                        Ok(()) => {
-                            if params.verbose {
-                                push_bytes!(
-                                    verbose_lines,
-                                    b"removed ",
-                                    &quote_shell_escape_always(dst, locale),
-                                    b'\n'
-                                );
-                            }
-                            dst_errno = 2;
-                        }
-                        Err(2) => dst_errno = 2,
-                        Err(uerr) => {
-                            let _ = sys.close_fd(sfd);
-                            emit_path_err(
-                                sys,
-                                program_name,
-                                b"cannot remove ",
-                                dst,
-                                Some(uerr),
-                                locale,
-                            );
-                            return Err(());
-                        }
-                    }
-                }
-                if dst_errno == 2 {
-                    new_dst = true;
-                }
-            }
+    // Only metadata-only copies may open an existing inode for writing.
+    let opened = if new_dst || params.data_copy_required {
+        sys.open_create_mode(dst, params.open_mode, false, true)
+    } else {
+        sys.open_wr_only_existing(dst)
+    };
+    let dst_fd = match opened {
+        Ok(fd) => {
+            *created = new_dst || params.data_copy_required;
+            fd
         }
-    }
-
-    if new_dst {
-        match sys.open_create_mode(dst, params.open_mode, false, true) {
-            Ok(fd) => {
-                *created = true;
-                dst_fd_opt = Some(fd);
-            }
-            Err(17) if !params.move_mode && sys.lstat_kind(dst) == Ok(FileKind::Symlink) => {
-                if params.open_dangling_dest_symlink {
-                    match sys.open_create_mode(dst, params.open_mode, false, false) {
-                        Ok(fd) => dst_fd_opt = Some(fd),
-                        Err(e2) => dst_errno = e2,
-                    }
-                } else {
-                    let _ = sys.close_fd(sfd);
-                    emit_path_err(
-                        sys,
-                        program_name,
-                        b"not writing through dangling symlink ",
-                        dst,
-                        None,
-                        locale,
-                    );
-                    return Err(());
-                }
-            }
-            Err(errno) => dst_errno = errno,
+        Err(errno) => {
+            let _ = sys.close_fd(sfd);
+            emit_path_err(sys, program_name, b"cannot open output ", dst, Some(errno), locale);
+            return Err(());
         }
-        if dst_fd_opt.is_none() && dst_errno == 21 && dst.ends_with(b"/") {
-            dst_errno = 20;
-        }
-    }
-
-    let Some(dst_fd) = dst_fd_opt else {
-        let _ = sys.close_fd(sfd);
-        emit_path_err(
-            sys,
-            program_name,
-            b"cannot create regular file ",
-            dst,
-            Some(dst_errno),
-            locale,
-        );
-        return Err(());
     };
 
     let dst_stat = match sys.fstat_fd(dst_fd) {
@@ -621,9 +543,6 @@ pub fn copy_reg_stream(
                         Some(errno),
                         locale,
                     );
-                    if new_dst {
-                        let _ = sys.unlink(dst);
-                    }
                     return Err(());
                 }
                 reflink_status = "no";
@@ -641,17 +560,6 @@ pub fn copy_reg_stream(
 
     let dst_is_reg = (dst_mode_now & 0o170000) == 0o100000;
     if data_copy {
-        if dst_is_reg
-            && let Err(e) = sys.ftruncate_fd(dst_fd, 0)
-        {
-            let _ = sys.close_fd(dst_fd);
-            let _ = sys.close_fd(sfd);
-            emit_stderr(
-                sys,
-                &format_error(program_name, Some(e), b"cannot truncate destination"),
-            );
-            return Err(());
-        }
         let sparse_always = dst_is_reg && params.sparse == SparseMode::Always;
         if sparse_always {
             sparse_status = "zeros";

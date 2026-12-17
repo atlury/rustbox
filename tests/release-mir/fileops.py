@@ -45,7 +45,7 @@ def validate(arch, files, out):
                 "missing justCreated justLink backupSrc sameEntry sameFile writable prompt metadata "
                 "parents restore copyOne cp mkdirs install stageBytes").split()
     hits = certify(arch, out, files, "fileops", "FileOps", "FileOpsConstants",
-                   crates, 118, names, variants, scope, stat)
+                   crates, 116, names, variants, scope, stat)
     # On the non-directory path, the returned bytes must come directly
     # from the destination argument, before any source path processing.
     target, = [graph(b).splitlines() for _, s, b in bodies(text) if s.startswith("fn target_path_for(")]

@@ -14,7 +14,11 @@ def staging():
 
 
 def compete(case):
-    if case == 'noclobber':
+    if case == 'copy':
+        assert dst.read_bytes() == b'previous'
+        dst.rename(dst.parent/'held')
+        dst.symlink_to('held')
+    elif case == 'noclobber':
         assert not dst.exists()
         dst.write_bytes(b'other')
     else:
@@ -50,10 +54,16 @@ def check(case, *args):
             if p.poll() is None:
                 p.kill()
                 p.wait()
-        assert not out and list(dst.parent.iterdir()) == [dst]
+        expected = {dst, dst.parent/'held'} if observed and case == 'copy' else {dst}
+        assert not out and set(dst.parent.iterdir()) == expected
         if observed:
             assert p.returncode == (case != 'install') and bool(err) == (case != 'install'), (case,err)
-            assert dst.read_bytes() == (b'other' if case == 'noclobber' else data)
+            if case == 'copy':
+                assert os.readlink(dst) == 'held' and dst.read_bytes() == b'previous'
+                assert b'destination changed' in err
+                (dst.parent/'held').unlink()
+            else:
+                assert dst.read_bytes() == (b'other' if case == 'noclobber' else data)
             assert src.read_bytes() == (b'rebound' if case == 'source' else data)
             if case == 'source':
                 assert Path('original').read_bytes() == data
@@ -70,9 +80,10 @@ with tempfile.TemporaryDirectory() as work:
     subprocess.run(['/bin/busybox','mount','-t','tmpfs','tmpfs',dst.parent],check=True)
     try:
         assert dst.parent.stat().st_dev != Path('.').stat().st_dev
+        check('copy','cp')
         check('install','install')
         check('noclobber','mv','-n')
         check('source','mv')
     finally:
         subprocess.run(['/bin/busybox','umount',dst.parent],check=True)
-print('Three publication interleavings passed',stage)
+print('Four publication interleavings passed',stage)

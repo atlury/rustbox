@@ -942,10 +942,11 @@ def validate(arch, deps, out, types):
     # checks digits inline. Both Key constructors and group projections remain required.
     # The private BitMasks pair and its SVE projection are gone.
     # classify_reg subsumes fp_immidx_code. emit_atomic uses the raw opcode without an AtomicOp clone.
+    # Staged cp no longer projects st_mode from a second special-file stat.
     floor = Counter(ctor=1112, clone=391, marker=266, payload_hash=3,
                     tags=154, record_eq=87, record_debug=199, unit_debug=12,
                     enum_debug=74, byte=371, digit=46, record_clone=76, record_default=88,
-                    record_hash=8, tag_hash=21, message=270, nonempty=65, project=170,
+                    record_hash=8, tag_hash=21, message=270, nonempty=65, project=169,
                     increment=25, payload_clone=49, payload_fmt=57, partial_order=17,
                     unit_clone=13, unit_default=13, variant_default=5, accessor=58, setter=18,
                     format=104, owned_message=65, to_string=37, errno=46, discard=34,
