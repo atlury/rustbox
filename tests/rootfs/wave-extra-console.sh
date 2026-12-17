@@ -41,6 +41,15 @@ if printf x | /rb/utmpdump; then exit 1; fi
 printf 'input-token\n' | /rb/script -qec 'test -t 0 && test -t 1 && test -t 2 && read -r line && test "$line" = input-token && printf received' transcript >screen
 printf received | cmp - transcript
 cmp screen transcript
+# Install a single synthetic session only in this empty guest.
+mkdir -p /var/run
+put 8 'console'
+(set -C; cat record >/var/run/utmp)
+[ "$(/rb/logname </dev/console)" = jane ]
+rm /var/run/utmp
+/rb/script -qec '/rb/stty rows 37 cols 92 && /rb/stty size' sizes </dev/null >display
+tr -d '\r' <sizes | grep -Fx '37 92'
+echo TERMINAL_PASS
 rc=0
 /rb/script -qe -c 'printf done >&2; exit 23' -O second </dev/null >screen || rc=$?
 [ "$rc" = 23 ]

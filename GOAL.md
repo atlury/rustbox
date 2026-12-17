@@ -10,6 +10,8 @@
 
 Start with the workloads needed to boot, administer and develop on a compact Linux system. Prioritize rebuilding the kernel, glibc, GCC and binutils under the in-tree init. Focus production work on the existing commands, shared engines and in-tree init. An alternative Rust libc, user-space drivers and Mesa are deferred. Track [bootstrap regressions](tests/toolchain/README.md#production-qualification) alongside the real builds.
 
+The [installed command sweep](tests/qualification/README.md#installed-command-sweep) requires behavioral evidence for every installed name. It exercised 310 full and 309 compact names on both targets at `233c7bea`. Track option coverage, failure paths and formal guarantees separately.
+
 1. Derive algorithm invariants, worst-case time and space, and a termination argument from published results. Account for every local variation. See the [Two-Way search case](tests/release-mir/README.md#two-way-search).
 2. Identify observable requirements independently from POSIX.1-2024, the relevant Linux UAPI or protocol RFCs. Test failure outcomes and state preservation as well as success.
 3. Compare GNU, util-linux and other named, versioned implementations for the behaviors that matter to consumers. Record intentional omissions and external providers. Use [the reference inventory](tests/toolchain/README.md#archived-reference-profile) to expose missing names and cases. Do not infer conformance from a command name, a passing build or the number of extracted rows.
@@ -549,7 +551,7 @@ For Kbuild, `ar --build-root DIR` pins the build directory and uses Landlock to 
 1. Specify the intended behavior and prove in Lean that every line of implementation logic conforms to it. Require complete, executable logic and proofs without placeholders.
 2. Use AFL++ for differential fuzzing against reference implementations. Model concurrent behavior in TLA+ and use TLC to check for invariant violations, deadlocks, and race conditions. Run AddressSanitizer, Valgrind, and UBSan checks to detect memory errors and undefined behavior.
 
-Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 77 modules. TLC 2.19 checked 46 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
+Run `TLA_JAR=/path/to/tla2tools.jar python3 tests/check-proofs.py target/new-proof-run` with Lean and Java on PATH. The [runner](tests/check-proofs.py) uses a fresh output directory, orders Lean imports, rejects declarations using sorry and checks every paired TLC model and configuration. Lean 4.36.0 checked 77 modules. TLC 2.19 checked 47 models. This verifies the formal statements in the repository under their assumptions. Executable traces require the workload tests above. Complete Rust implementation refinement remains open.
 
 ### Release MIR and proof coverage
 

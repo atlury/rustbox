@@ -2233,6 +2233,31 @@ on a test file just transferred to uid 200 failed with EACCES. The passing
 attribute round trips use files owned by the caller. Cross-owner writes,
 copy races and physical extent layout remain outside this result.
 
+### Link and unlink
+
+[The reader](link_trace.py) projects ordinary operand paths for `link` and
+`unlink` from the release MIR. [Lean](LinkTrace.lean.in) checks all natural
+operand counts and Boolean parser, preparation, admission and operation
+outcomes on those paths. Only an admitted pair or singleton respectively
+can request the operation. A request must use the entry itself. A failure
+requires a diagnostic and status 1. Eight altered paths per target test
+the bounds, admission, operation flags and error branches.
+
+The directory model assumes only a successful request changes the named
+entry. Under this assumption Lean proves preservation elsewhere and that
+linking to an absent name then unlinking it restores the mapping. This
+omits timestamps, concurrent modifications and the kernel implementation.
+[EntryRace](../../proofs/EntryRace.tla) separately checks two callers with
+possible faults, atomic entry updates and weak fairness. TLC visits 74
+states. Disabling the atomic precondition must break the invariant.
+
+The [installed sweep](../qualification/README.md#installed-command-sweep)
+replays 20 operand counts, statuses and diagnostic flags per installation
+against the projection. Observations alone cannot distinguish preparation
+failure from a failed request. Guest checks also compare symlink identity,
+link counts and contents, and run eight pairs of creators and eight pairs
+of removers. Either caller can win. Scheduling may serialize the pair.
+
 ### Numbered backups
 
 A backup numbered `18446744073709551615` exposed data loss in `cp`, `mv`,

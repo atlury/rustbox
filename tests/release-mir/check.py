@@ -141,6 +141,7 @@ import macros
 import predicates
 import xargs_path
 import backup_path
+import link_trace
 import textstreams
 import operands
 import fileops
@@ -838,6 +839,7 @@ if __name__ == "__main__":
             restart_path.validate(arch, out)
             xargs_path.validate(arch, files, out)
             backup_path.validate(arch, files, out)
+            link_trace.validate(arch, files, out)
             archive_path.validate(arch, out)
             archive_io.validate(arch, files, out)
             workers = worker_path.validate(arch, files, out)

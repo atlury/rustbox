@@ -23,6 +23,7 @@ grep '^login:x:1000:1000:' /etc/passwd
 ! /rb/useradd -u 3022 conflict || exit 1
 ! /rb/passwd -u demo || exit 1
 /rb/passwd -S demo | grep '^demo L '
+/rb/rustbox-accounts passwd -S demo | grep '^demo L '
 stty -g </dev/console >/tmp/tty
 /rb/passwd demo </dev/console
 stty -g </dev/console | cmp - /tmp/tty

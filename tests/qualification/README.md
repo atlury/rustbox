@@ -26,6 +26,51 @@ guest observations, see [xargs](../release-mir/README.md#xargs-dispatch-and-chil
 Its 62 XCU, 101 GNU and 110 HTML rows include overlapping material.
 The checks claim only the specific behaviors listed there.
 
+## Installed command sweep
+
+Run [sweep.py](sweep.py) from the repository root with a fresh output directory.
+It checks all installed names including aliases and dispatchers. Help, version
+and rejected input alone earn no credit. A defined result can be nonzero,
+as with `false`. The sweep is separate from the archived 706/734 result.
+
+```sh
+python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
+  "$guests" "$release" "$bind_json" "$gnu_bin" "$out"
+```
+
+* For each `arch` in `aarch64 x86_64`, supply `stage/arch/{full,compact}/usr/bin`,
+  `proofs/arch/{build,arch.tsv}` and `compact/arch` as in
+  [installed builds](../release-mir/README.md#installed-builds). Use Lean on PATH.
+* Use `packages/virt-arch`, the release toolchain archives and dependencies
+  for the [guest workloads](../rootfs/README.md#boot-and-administration-expansion).
+  Supply the reference JSON recorded by [dns.py](../rootfs/dns.py) with BIND
+  and a host directory with GNU coreutils.
+* Supply a disposable Debian fixture per `guests/arch`. The driver copies
+  bin, lib, lib64 if present, etc and usr. Include BusyBox and /bin/sh, Bash,
+  /bin/sleep, /bin/echo, GNU sum and cksum, Python 3.11 with its standard
+  library and the required shared libraries. Only run the guest scripts
+  inside the disposable initramfs.
+
+| Per architecture at `233c7bea` | Full | Compact |
+| --- | ---: | ---: |
+| Direct checks in [effects.py](effects.py) | 357 | 356 |
+| Distinct names in those checks | 258 | 257 |
+| Additional names in integration suites | 52 | 52 |
+| Installed names exercised | 310 | 309 |
+
+The 65 filesystem rejection cases compare status, diagnostic presence, empty
+stdout and before/after directory snapshots. Snapshots include inode, link
+count, mode, owner, group, modification time, contents and symlink targets.
+Other cases range from output patterns to byte comparisons and live kernel
+effects. Integration labels identify the suite whose success is required.
+Nine names have both direct rejection and successful integration checks.
+
+The driver checks executable bytes against the builds, requires the same
+direct cases on both targets and checks installed names and hashes again
+at the end. It writes guest logs, [link proofs](../release-mir/README.md#link-and-unlink)
+and `effects.csv` with one row per target, profile and name. A row identifies
+the checks run. Untested options, inputs and schedules remain open.
+
 ## Probe strength
 
 The [index](index.py) records five counts per command in `commands.csv`.

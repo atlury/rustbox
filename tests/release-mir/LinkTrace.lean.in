@@ -1,0 +1,48 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | diagnose | request | follow | failed | ok
+  deriving DecidableEq
+
+def reject : List Event := [.diagnose,.failed]
+def make (n : Nat) (parseError setupError denied ioError : Bool) : List Event := @link@
+def remove (n : Nat) (parseError denied ioError : Bool) : List Event := @unlink@
+
+def spec (admitted : Prop) [Decidable admitted] (err : Bool) : List Event :=
+  if admitted then .request :: (if err then reject else [.ok]) else reject
+
+theorem link (n : Nat) (p s d e : Bool) :
+    make n p s d e = spec (n = 2 ∧ ¬p ∧ ¬s ∧ ¬d) e := by
+  by_cases h : n = 2
+  · subst n; cases p <;> cases s <;> cases d <;> cases e <;> rfl
+  · have : n = 0 ∨ n = 1 ∨ n > 2 := by omega
+    rcases this with h0|h1|h2 <;> simp_all [make,spec,reject]
+
+theorem unlink (n : Nat) (p d e : Bool) :
+    remove n p d e = spec (n = 1 ∧ ¬p ∧ ¬d) e := by
+  by_cases h : n = 1
+  · subst n; cases p <;> cases d <;> cases e <;> rfl
+  · have : n = 0 ∨ n > 1 := by omega
+    rcases this with h0|h1 <;> simp_all [remove,spec,reject]
+
+-- A name maps to the inode of the entry itself, even for symbolic links.
+abbrev Directory := Nat → Option Nat
+def commit (before : Directory) (dst : Nat) (value : Option Nat) (events : List Event) : Directory :=
+  fun key => if key = dst ∧ events = [.request,.ok] then value else before key
+
+theorem untouched (fs : Directory) (dst : Nat) (v : Option Nat) (events : List Event)
+    (k : Nat) (h : k ≠ dst ∨ events ≠ [.request,.ok]) :
+    commit fs dst v events k = fs k := by
+  unfold commit
+  split <;> simp_all
+
+theorem roundTrip (fs : Directory) (src dst : Nat) (fresh : fs dst = none)
+    (present : fs src ≠ none) :
+    let made := commit fs dst (fs src) (make 2 false false false false)
+    made src = fs src ∧ made dst = fs src ∧
+      commit made dst none (remove 1 false false false) = fs := by
+  have neq : src ≠ dst := by intro eq; exact present (eq ▸ fresh)
+  simp [commit, make, remove, neq]
+  funext k
+  by_cases h : k = dst <;> simp_all [commit]

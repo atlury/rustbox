@@ -62,12 +62,13 @@ class Stream(socketserver.StreamRequestHandler):
             self.wfile.write(struct.pack('!H',len(body))+body)
 class TCP(socketserver.ThreadingTCPServer):
     allow_reuse_address=True
-    daemon_threads=True
 tcp=TCP((peer,0 if reference else 53),Stream)
 port=tcp.server_address[1]
 udp=socketserver.UDPServer((peer,port),Datagram)
-for server in [tcp,udp]:
-    threading.Thread(target=server.serve_forever,daemon=True).start()
+servers = (tcp,udp)
+threads = [threading.Thread(target=s.serve_forever,daemon=True) for s in servers]
+for thread in threads:
+    thread.start()
 
 def call(tool,*args,ok=0):
     opts=[] if not reference else (['-port='+str(port)] if tool=='nslookup' else ['-p',str(port)])
@@ -93,7 +94,6 @@ assert all(rows[:8]) and not any(rows[8:10]) and all(rows[10:]),rows
 trace=Path(sys.argv[2])
 if reference:
     trace.write_text(json.dumps(rows,indent=2)+'\n')
-    print('BIND observations recorded')
 else:
     assert rows==json.loads(trace.read_text()),rows
     assert not call('dig','@'+peer,'+short','other.test')
@@ -112,4 +112,8 @@ else:
                 for kind in ['A','AAAA']:
                     answer_text=call('dig','@'+peer,'+short',f'case{case}.test',kind)
                     print(case,kind,*answer_text.split(),file=f)
-    print('14 BIND comparisons and 12 independent DNS checks passed')
+for server,thread in zip(servers,threads):
+    server.shutdown()
+    server.server_close()
+    thread.join()
+print('BIND observations recorded' if reference else '14 BIND comparisons and 12 independent DNS checks passed')

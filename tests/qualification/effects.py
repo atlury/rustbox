@@ -1,0 +1,390 @@
+"""Observable command checks in an offline, disposable Linux guest."""
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import hashlib, os, re, shlex, stat, subprocess, sys, tarfile, time, zipfile
+
+stage = Path(sys.argv[1]).resolve(strict=True)
+if sys.platform != 'linux' or stage not in (Path('/full/usr/bin'), Path('/compact/usr/bin')):
+    sys.exit('requires the disposable Linux qualification guest')
+env = dict(PATH=str(stage), LC_ALL='C', TZ='UTC0', HOME='/tmp')
+seen = set()
+failed = 0
+
+
+@contextmanager
+def workspace():
+    parent = Path.cwd()
+    with TemporaryDirectory() as d:
+        try:
+            os.chdir(d)
+            yield d
+        finally:
+            os.chdir(parent)
+
+
+def record(name, label, ok, detail):
+    global failed
+    if (name, label) in seen:
+        raise ValueError((name,label))
+    seen.add((name,label))
+    if not ok:
+        failed += 1
+    print('EFFECT',name,label,'pass' if ok else 'FAIL', '' if ok else repr(detail)[:220])
+
+
+def run(cmd, data=b''):
+    p = subprocess.run([stage/cmd[0], *cmd[1:]], input=data, capture_output=True,
+                       env=env, timeout=6)
+    if cmd[0] in ('link','unlink'):
+        print('ENTRY',cmd[0],len(cmd)-1,p.returncode,int(bool(p.stderr)))
+    return p
+
+
+def snapshot():
+    result = {}
+    for f in Path('.').rglob('*'):
+        s = f.lstat()
+        data = (os.readlink(f) if f.is_symlink() else f.read_bytes() if f.is_file() else None)
+        result[str(f)] = (s.st_ino,s.st_nlink,s.st_mode,s.st_uid,s.st_gid,s.st_mtime_ns,data)
+    return result
+
+
+def files():
+    Path('src').write_bytes(b'new')
+    Path('dst').write_bytes(b'old')
+    Path('empty').mkdir()
+    Path('dir').mkdir()
+    Path('dir/file').write_bytes(b'keep')
+    Path('sym').symlink_to('dst')
+    os.link('dst','alias')
+
+
+def reject(cmd, label, args):
+    with workspace():
+        files()
+        before = snapshot()
+        p = run([cmd,*args])
+        after = snapshot()
+        changed = [f for f in before.keys()|after.keys() if before.get(f)!=after.get(f)]
+        record(cmd,label,p.returncode==1 and p.stderr and not p.stdout and not changed,
+               (p.returncode,changed,p.stdout,p.stderr))
+
+
+for name in 'cp mv ln install ginstall link'.split():
+    for suffix in ('/','//','/.','/./.'):
+        reject(name,'directory'+suffix,(['-f'] if name=='ln' else [])+['src','dst'+suffix])
+    reject(name,'absent-source',['missing','dst'])
+for name in 'rm unlink rmdir mkdir mkfifo touch chmod chown chgrp truncate'.split():
+    prefix = dict(chmod=['600'],chown=['1'],chgrp=['1'],truncate=['-s','0']).get(name,[])
+    for suffix in ('/','/.'):
+        reject(name,'directory'+suffix,prefix+['dst'+suffix])
+for name in 'rm unlink rmdir'.split():
+    reject(name,'nonempty',['dir'])
+for name in 'mkdir mkfifo'.split():
+    reject(name,'occupied',['dst'])
+for name in 'cp mv install ginstall link'.split():
+    reject(name,'same-name',['src','src'])
+    reject(name,'hardlink',['dst','alias'])
+
+
+def change(name, args, check, data=b''):
+    with workspace():
+        files()
+        p = run([name,*args],data)
+        record(name,'success',p.returncode==0 and not p.stderr and
+               (name in ('tee','mktemp') or not p.stdout) and check(p),
+               (p.returncode,p.stdout,p.stderr))
+
+
+src, dst, result = map(Path, ('src','dst','result'))
+def eq(f, content):
+    return f.is_file() and f.read_bytes()==content
+
+
+for name in 'cp mv install ginstall'.split():
+    change(name,['src','result'],lambda p: eq(result,b'new') and
+           (not src.exists() if name=='mv' else eq(src,b'new')) and eq(dst,b'old'))
+for name in 'link ln'.split():
+    change(name,['src','result'],lambda p: result.samefile(src) and src.stat().st_nlink==2)
+for name in 'unlink rm'.split():
+    change(name,['sym'],lambda p: not os.path.lexists('sym') and eq(dst,b'old'))
+change("rmdir",["empty"],lambda p: not Path("empty").exists() and Path("dir").is_dir())
+change('mkdir',['-m','710','result'],lambda p: result.is_dir() and result.stat().st_mode&511==0o710)
+change('mkfifo',['result'],lambda p: stat.S_ISFIFO(result.stat().st_mode))
+change('touch',['-d','@12345','src'],lambda p: eq(src,b'new') and src.stat().st_mtime==12345)
+change('truncate',['-s','5','src'],lambda p: eq(src,b'new\0\0'))
+change('chmod',['604','src'],lambda p: src.stat().st_mode&511==0o604)
+change('chown',['42','src'],lambda p: src.stat().st_uid==42 and src.stat().st_gid==0)
+change('chgrp',['43','src'],lambda p: src.stat().st_gid==43 and src.stat().st_uid==0)
+change('tee',['-a','src'],lambda p: eq(src,b'newend') and p.stdout==b'end',b'end')
+change('dd',['if=src','of=result','bs=1','skip=1','status=none'],lambda p: eq(result,b'ew'))
+change('split',['-b','2','src','x'],lambda p: eq(Path('xaa'),b'ne') and eq(Path('xab'),b'w'))
+change('shred',['-u','-n','0','-z','src'],lambda p: not src.exists() and eq(dst,b'old'))
+change('fallocate',['-l','4096','src'],lambda p: src.stat().st_size==4096 and src.read_bytes()[:3]==b'new')
+change('mktemp',['item.XXXXXX'],lambda p: Path(p.stdout.decode().strip()).stat().st_mode&511==0o600)
+change('sync',['src'],lambda p: eq(src,b'new') and not p.stdout)
+
+def exact(cmd, want, data=b'', status=0, label='output'):
+    args = shlex.split(cmd)
+    p = run(args,data)
+    record(args[0],label,p.returncode==status and p.stdout==want and not p.stderr,
+           (p.returncode,p.stdout,p.stderr))
+
+
+with workspace() as tmp:
+    files()
+    for command,expected in [
+        ('basename /tmp/name.rs .rs','name'),('dirname /tmp/a','/tmp'),('readlink sym','dst'),
+        ('realpath sym',tmp+'/dst'),('pwd',tmp),('stat -c %s src','3'),('cat src',None),
+        ('du -b src','3\tsrc'),('wc -c src','3 src'),('find dir -type f','dir/file'),
+        ('ls -1 dir','file'),('dir dir','file'),('echo -n new',None),('printf %s new',None),
+        ('seq 2 2 6','2\n4\n6'),('expr 10 - 3','7'),('factor 84','84: 2 2 3 7'),
+        ('numfmt --to=iec 1024','1.0K'),('date -u -d @0 +%F','1970-01-01'),
+        ('id -u','0'),('whoami','root'),('printenv LC_ALL','C'),('uname -m',os.uname().machine),
+        ('arch',os.uname().machine),('hostname',os.uname().nodename),('getconf PAGESIZE',str(os.sysconf('SC_PAGE_SIZE'))),
+        ('which cat',str(stage/'cat')),('env -i X=Y','X=Y'),('sleep 0',''),('true',''),
+        ('test -f src',''),('[ src -ef src ]',''),('pathchk src',''),('cmp src src',''),
+        ('rustbox-env true',''),('rustbox-primitives true',''),
+    ]:
+        exact(command,b'new' if expected is None else (expected+'\n' if expected else '').encode())
+    for cmd in ('nice','nohup','timeout 2','setsid','flock lock','prlimit -n=64','chroot /'):
+        exact(cmd+' /bin/sh -c "exit 7"',b'',status=7,label='child')
+    exact('false',b'',status=1,label='value')
+    for cmd in ('test -d src','[ -d src ]','printenv NO_SUCH','which NOT_HERE'):
+        exact(cmd,b'',status=1,label='negative')
+    for names, data, wanted in [
+        ('sort',b'c\na\nb\n',b'a\nb\nc\n'),
+        ('uniq',b'c\nc\nb\n',b'c\nb\n'),('tac',b'a\nb\n',b'b\na\n'),
+        ('rev',b'abc\n',b'cba\n'),('head -n1',b'a\nb\n',b'a\n'),
+        ('tail -n1',b'a\nb\n',b'b\n'),('cut -d: -f2',b'a:b:c\n',b'b\n'),
+        ('tr a-z A-Z',b'abc\n',b'ABC\n'),('paste -sd,',b'a\nb\n',b'a,b\n'),
+        ('fold -w2',b'abcd\n',b'ab\ncd\n'),('fmt -w 5',b'ab cd ef\n',b'ab\ncd ef\n'),
+        ('expand -t4',b'a\tb',b'a   b'),('unexpand -t4',b'    a',b'\ta'),
+        ('sed s/b/x/g',b'abc',b'axc'),("awk '{print $2}'|gawk '{print $2}'",b'abc 42\n',b'42\n'),
+        ('grep abc|fgrep abc|egrep a.c',b'no\nabc\n',b'abc\n'),
+        ('bc',b'7*6\n',b'42\n'),('dc',b'7 6 * p\n',b'42\n'),('m4',b'eval(7*6)\n',b'42\n'),
+        ('jq .a',b'{"a":42}',b'42\n'),('xargs -n1 /bin/echo',b'a b\n',b'a\nb\n'),
+        ('less|more',b'a\nb\n',b'a\nb\n'),('xxd -p',b'AB',b'4142\n'),
+        ('base64|basenc --base64',b'abc',b'YWJj\n'),('base32',b'abc',b'MFRGG===\n'),
+        ('tsort',b'one two\ntwo three\n',b'one\ntwo\nthree\n'),
+    ]:
+        for command in names.split('|'):
+            exact(command,wanted,data,label='bytes')
+    for name in ('md5','sha1','sha224','sha256','sha384','sha512','blake2b'):
+        exact(('b2' if name=='blake2b' else name)+'sum src',
+              hashlib.new(name,b'new').hexdigest().encode()+b'  src\n')
+
+def matches(command, pattern, data=b'', status=0):
+    args = shlex.split(command)
+    p = run(args,data)
+    ok = p.returncode==status and re.search(pattern,p.stdout,re.M)
+    record(args[0],'format',ok,(p.returncode,p.stderr,p.stdout))
+
+
+with workspace() as tmp:
+    files()
+    # Symlink operands are themselves directory entries. The referent must survive.
+    for name,args in [('link',['sym','second']),('unlink',['second'])]:
+        p = run([name,*args])
+        second = Path('second')
+        valid = (second.is_symlink() and second.lstat().st_ino==Path('sym').lstat().st_ino
+                 if name=='link' else not os.path.lexists(second))
+        record(name,'symlink',p.returncode==0 and not p.stdout and not p.stderr and valid
+               and Path('sym').lstat().st_nlink==(2 if name=='link' else 1)
+               and eq(dst,b'old'),p.stderr)
+    for cmd in ('link','unlink'):
+        for argc in range(4):
+            if argc!=(2 if cmd=='link' else 1):
+                reject(cmd,'arity'+str(argc),['src','result','dst'][:argc])
+    # Two callers contend for one directory entry. Accept either winner.
+    for i in range(8):
+        for name in ('link','unlink'):
+            cmds = ([['link',f,'race'] for f in ('src','dst')] if name=='link'
+                    else [['unlink','race']]*2)
+            ps = [subprocess.Popen([stage/name,*c[1:]],env=env,
+                                   stdout=subprocess.PIPE,stderr=subprocess.PIPE) for c in cmds]
+            replies = [p.communicate(timeout=6) for p in ps]
+            rc = [p.returncode for p in ps]
+            ok = sorted(rc)==[0,1] and all(not out and bool(err)==bool(code)
+                                           for (out,err),code in zip(replies,rc))
+            if ok:
+                ok = (Path('race').samefile(cmds[rc.index(0)][1]) if name=='link'
+                      else not os.path.lexists('race'))
+            record(name,'contend'+str(i),ok and eq(src,b'new') and eq(dst,b'old'),(rc,replies))
+    Path('change').write_bytes(b'--- a\n+++ a\n@@ -1,2 +1,2 @@\n-1 a\n+1 b\n 2 b\n')
+    Path('a').write_bytes(b'1 a\n2 b\n')
+    Path('b').write_bytes(b'2 c\n3 d\n')
+    for cmd,want in [
+        ('join a b',b'2 b c\n'),('comm -12 a a',Path('a').read_bytes()),
+        ('diff a a',b''),('sdiff -s a a',b''),('diff3 a a a',b''),
+        ('rustbox-text cat src',b'new'),('rustbox-encode base64 src',b'bmV3\n'),
+        ('rustbox-hash md5sum src',b'22af645d1859cb5ca6da0c484f1f37ea  src\n'),
+        ('rustbox-elf strings -n 2 src',b'new\n'),('strings -n 2 src',b'new\n'),
+        ('shuf -n1 src',b'new\n'),('pr -T a',Path('a').read_bytes()),
+        ('getopt -o a -- -a hi',b" -a -- 'hi'\n"),('groups',b'root\n'),
+        ('sysctl -n kernel.ostype',b'Linux\n'),('users',b''),('who',b''),
+        ('mountpoint -q /proc',b''),('kill -0 1',b''),('run-parts --test empty',b''),
+        ('nproc',str(len(os.sched_getaffinity(0))).encode()+b'\n'),
+        ('cksum src',subprocess.check_output(['/usr/bin/cksum','src'])),
+        ('sum src',subprocess.check_output(['/usr/bin/sum','src'])),
+    ]:
+        exact(cmd,want)
+    for cmd,pattern in [
+        ('vdir dir',br' file$'),('file src',br'ASCII text'),('df -P /',br' +/$'),
+        ('du -a dir',br'dir/file$'),('lsns',br'\bpid\b'),('lsmod',br'^Module'),
+        ('ps -ef',br'\b1\b'),('pstree',br'init|sh'),
+        ('free -k',br'^Mem: +'+Path('/proc/meminfo').read_bytes().split()[1]+br' '),
+        ('uptime',br'load average'),('vmstat',br'\bid\b'),('lscpu',os.uname().machine.encode()),
+        ('findmnt -n /proc',br'proc'),('stat -c %F sym',br'symbolic link'),
+        ('ip link show lo',br'\blo\b'),('ss -l',br'State|Netid'),('dmesg',br'Linux version'),
+        ('lsmem',br'Memory|RANGE'),
+        ('cal 2 2024',br'\b29\b'),('ncal 2 2024',br'\b29\b'),
+        ('uuidgen',br'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+        ('uuidparse 550e8400-e29b-41d4-a716-446655440000',br'550e8400-e29b-41d4-a716-446655440000'),
+        ('mcookie',br'^[0-9a-f]{32}$'),('hostid',br'^[0-9a-f]{8}$'),
+        ('getfacl src',br'^user::rw-'),('getfattr -d src',br'^$'),
+        ('nl a',br'1\s+1 a'),('od -An -tx1 src',br'6e 65 77'),
+        ('hexdump -C src',br'6e 65 77'),('column -t a',br'^1 +a$'),
+        ('dircolors -b',br'LS_COLORS'),('ptx a',br'1|2'),('clear',br'\x1b\['),
+        ('readelf -h /bin/sh',br'ELF64'),('size /bin/sh',br'\btext\b'),
+        ('addr2line -e /bin/sh 0',br'\?\?:'),('ldd /bin/bash',br'libc\.so'),
+
+    ]:
+        matches(cmd,pattern)
+    for n in ('rustbox-kmod','kmod'):
+        matches(n+' lsmod',br'^Module')
+    if (stage/'objdump').exists():
+        matches('objdump -f /bin/sh',br'elf64')
+    for cmd in ('chrt -o 0','ionice -c 3','taskset -c 0','setpriv --no-new-privs','unshare -m'):
+        exact(cmd+' /bin/sh -c "exit 7"',b'',status=7,label='child')
+    for cmd in ('rustbox-archive gzip','rustbox-compress gzip','gzip','xz','bzip2','lz4','lz4c','zstd'):
+        name=cmd.split()[0]
+        raw = bytes(range(256))*17
+        p=run([*cmd.split(),'-c'],raw)
+        q=run([*cmd.split(),'-dc'],p.stdout)
+        record(name,'roundtrip',p.returncode==q.returncode==0 and q.stdout==raw,(p.stderr,q.stderr))
+        for alias in {'gzip':'gunzip zcat','xz':'unxz xzcat','bzip2':'bunzip2 bzcat',
+                      'lz4':'unlz4 lz4cat','zstd':'unzstd zstdcat'}.get(name,'').split():
+            exact(alias+' -c',raw,p.stdout,label='decode')
+
+    def effect(cmd, valid, data=b''):
+        args = shlex.split(cmd)
+        p = run(args,data)
+        record(args[0],'effect',p.returncode==0 and valid(p.stdout),(p.returncode,p.stderr,p.stdout))
+
+    effect('rustbox-fs cp src copy',lambda _: eq(Path('copy'),b'new') and eq(src,b'new'))
+    effect('patch a change',lambda _: eq(Path('a'),b'1 b\n2 b\n'))
+    effect('csplit -s b 2',lambda _: eq(Path('xx00'),b'2 c\n') and eq(Path('xx01'),b'3 d\n'))
+    effect('ar rc lib.a src',lambda _: Path('lib.a').read_bytes().endswith(b'new\n'))
+    effect('ranlib lib.a',lambda _: run(['ar','t','lib.a']).stdout==b'src\n')
+    effect('tar cf bundle.tar src',lambda _: tarfile.open('bundle.tar').extractfile('src').read()==b'new')
+    effect('zip bundle.zip src',lambda _: zipfile.ZipFile('bundle.zip').read('src')==b'new')
+    exact('unzip -p bundle.zip src',b'new')
+    matches('zipinfo -1 bundle.zip',br'^src$')
+    effect('cpio -o -H newc',lambda out: out.startswith(b'070701') and b'src\0' in out and b'TRAILER!!!' in out,b'src\n')
+    effect('mkinitramfs -o image.gz dir',lambda _: Path('image.gz').read_bytes().startswith(b'\x1f\x8b'))
+    matches('lsinitramfs image.gz',br'file$')
+    missing = run(['unmkinitramfs','image.gz','unpacked'])
+    record('unmkinitramfs','absent',missing.returncode==1 and not Path('unpacked').exists(),missing.stderr)
+    Path('unpacked').mkdir()
+    effect('unmkinitramfs image.gz unpacked',lambda _: any(eq(f,b'keep') for f in Path('unpacked').rglob('file')))
+    effect('rsync -a dir/ dest/',lambda _: eq(Path('dest/file'),b'keep'))
+    effect('setfattr -n user.test -v keep src',lambda _: os.getxattr(src,'user.test')==b'keep')
+    exact('getfattr --only-values -n user.test src',b'keep',label='value')
+    matches('attr -g test src',br'keep')
+    effect('setfacl -m u:42:r-- src',lambda _: b'user:42:r--' in run(['getfacl','-n','src']).stdout)
+    matches('chacl -l src',br'u:42:r--')
+    effect('setcap cap_net_bind_service=i src',lambda _: bool(os.getxattr(src,'security.capability')))
+    exact('getcap src',b'src cap_net_bind_service=i\n')
+    effect('mknod pipe p',lambda _: stat.S_ISFIFO(Path('pipe').stat().st_mode))
+    effect('updatedb -U '+tmp+'/dir -o index',lambda _: Path('index').stat().st_size>0)
+    exact('locate -d index -c file',b'1\n')
+    Path('file.1').write_text('.TH FILE 1\n.SH NAME\nfixturetext\n')
+    matches('nroff -man file.1',br'fixturetext')
+    matches('man ./file.1',br'fixturetext')
+    effect('ed -s b',lambda _: eq(Path('b'),b'3 d\n'),b'1d\nw\nq\n')
+    effect('vi a',lambda _: eq(Path('a'),b'2 b\n'),b'dd:wq\n')
+    Path('scan.l').write_text('%%\na return 1;\n%%\n')
+    Path('parse.y').write_text('%token A\n%%\ninput: A ;\n%%\n')
+    effect('flex -o scan.c scan.l',lambda _: b'yylex' in Path('scan.c').read_bytes())
+    effect('bison -o parse.c parse.y',lambda _: b'yyparse' in Path('parse.c').read_bytes())
+    Path('unit.pc').write_text('Name: demo\nDescription: probe\nVersion: 1.9\n')
+    env['PKG_CONFIG_LIBDIR']=tmp
+    for name in ('pkgconf','pkg-config'):
+        exact(name+' --modversion unit',b'1.9\n')
+    del env['PKG_CONFIG_LIBDIR']
+    for name in ('objcopy','strip'):
+        cmd = 'objcopy /bin/bash clone' if name=='objcopy' else 'strip -o clone2 /bin/bash'
+        effect(cmd,lambda _: Path(cmd.split()[-1]).read_bytes().startswith(b'\x7fELF'))
+    matches('nm -D /bin/bash',br'\bfree\b')
+    effect('time -p /bin/echo tick',lambda out: out==b'tick\n')
+    matches('top -bn1 -p 1',br'^ *1 ')
+    matches('watch -xt -q 1 -n 0.1 /bin/echo checked',br'checked')
+    matches('capsh --print',br'^Uid:\s+0\s+0\s+0\s+0$')
+    matches('iostat',br'cpu')
+    matches('lsblk',br'NAME')
+    matches('lspci',br'[0-9a-f]{2}:')
+    matches('reset',br'\x1b')
+    matches('pinky',br'^Login +Name +TTY +Idle +When +Where$')
+    exact('tty',b'not a tty\n',status=1)
+    Path('emptylog').touch()
+    exact('utmpdump emptylog',b'')
+
+    # Query a test process with the same unprivileged identity as its observer.
+    os.chmod('.',0o755)
+    prefix = [stage/'setpriv','--reuid=3022','--regid=3022','--clear-groups']
+    with src.open('rb') as stream, subprocess.Popen([*prefix,'/bin/sleep','60'],stdin=stream) as task:
+        try:
+            pid = str(task.pid)
+            for _ in range(200):
+                if Path('/proc',pid,'comm').read_text().strip()=='sleep':
+                    break
+                time.sleep(.01)
+            for name,args,pattern in [('pmap',[pid],br'^ total [1-9]'),
+                                      ('lsof',['-p',pid,'-a','-d','0'],br'/src$'),
+                                      ('fuser',['src'],pid.encode())]:
+                p=run([*prefix,stage/name,*args])
+                record(name,'process',p.returncode==0 and re.search(pattern,p.stdout,re.M),
+                       (p.returncode,p.stdout,p.stderr))
+            exact('pgrep -P '+str(os.getpid())+' -x sleep',(pid+'\n').encode())
+            exact('pkill -0 -P '+str(os.getpid())+' -x sleep',b'')
+            exact('pidof -s /bin/sleep',(pid+'\n').encode())
+            effect('renice 10 '+pid,lambda _: os.getpriority(os.PRIO_PROCESS,task.pid)==10)
+        finally:
+            task.terminate()
+    exact('nsenter -t 1 -m /bin/sh -c "exit 7"',b'',status=7,label='child')
+    for cmd in ('stty -a','logname'):
+        p=run(cmd.split())
+        record(cmd.split()[0],'no-terminal',p.returncode==1 and p.stderr and not p.stdout,p.stderr)
+    with subprocess.Popen([stage/'yes','once'],stdout=subprocess.PIPE) as task:
+        try:
+            record('yes','lines',task.stdout.read(10)==b'once\nonce\n',None)
+        finally:
+            task.terminate()
+    for cmd in ('fsfreeze -f src','fstrim src','blockdev --getss src','blkdiscard src','swapon src','swapoff src'):
+        p=run(cmd.split())
+        record(cmd.split()[0],'regular-file',p.returncode==1 and p.stderr and eq(src,b'new'),
+               (p.returncode,p.stderr))
+    with Path('disk').open('wb') as disk:
+        disk.truncate(8<<20)
+    effect('sfdisk -q disk',lambda _: Path('disk').read_bytes()[510:512]==b'\x55\xaa',
+           b'label: dos\nlabel-id: 0x12345678\nstart=2048,size=2048,type=83\n')
+    exact('blkid -p -s PTTYPE -o value disk',b'dos\n')
+    exact('partx -rg -o NR,START,END,SECTORS disk',b'1 2048 4095 2048\n')
+    matches('fdisk -l disk',br'0x12345678')
+    disk = Path('disk')
+    original = disk.read_bytes()
+    for cmd in ('wipefs -a disk','mkswap -q disk'):
+        p = run(cmd.split())
+        record(cmd.split()[0],'partitioned',p.returncode==1 and p.stderr and disk.read_bytes()==original,
+               (p.returncode,p.stderr))
+    disk.write_bytes(bytes(len(original)))
+    effect('mkswap -q -L sample disk',lambda _: Path('disk').read_bytes()[4086:4096]==b'SWAPSPACE2')
+    before = disk.read_bytes()
+    effect('wipefs -a disk',lambda _: disk.read_bytes()==before[:4086]+bytes(10)+before[4096:])
+    p=run(['rustbox-accounts','passwd','-S','rb-missing'])
+    record('rustbox-accounts','missing-account',p.returncode==1 and b'passwd' in p.stderr and not p.stdout,
+           (p.returncode,p.stderr))
+print('EFFECTS',len(seen),'failed',failed)
+sys.exit(bool(failed))

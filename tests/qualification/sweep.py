@@ -1,0 +1,179 @@
+"""Run both installed profiles in disposable Linux guests and check the command inventory."""
+import csv, hashlib, os, shutil, subprocess, sys, tempfile
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+
+sys.path[:0] = ['tests/rootfs','tests/release-mir']
+from nine import boot, fixture
+from launch_path import observations
+import link_trace
+
+if len(sys.argv)!=10:
+    sys.exit('sweep.py STAGE PROOFS COMPACT PACKAGES GUESTS TOOLCHAIN BIND_JSON GNU_BIN OUT')
+stage,proofs,compact,packages,guests,tools,dns,gnu,out = (Path(x).resolve() for x in sys.argv[1:])
+out.mkdir(parents=True)
+arches = ('aarch64','x86_64')
+profiles = ('full','compact')
+
+
+def prepare(root,arch,binaries,pkgs):
+    fixture(pkgs,root.parent/'fixture',arch)
+    root.mkdir()
+    for d in ('dev','proc','sys','tmp','root'):
+        (root/d).mkdir()
+    for d in ('lib','lib64','bin','usr','etc'):
+        source = guests/arch/d
+        if source.exists():
+            shutil.copytree(source,root/d,symlinks=True)
+    for mode in profiles:
+        shutil.copytree(stage/arch/mode/'usr/bin',root/mode/'usr/bin',symlinks=True)
+    shutil.copy('tests/rootfs/dns.py',root)
+    shutil.copy(dns,root/'reference.json')
+    shutil.copy(Path(__file__).with_name('effects.py'),root)
+    (root/'init').write_text("""#!/bin/sh
+set -eu
+B=/bin/busybox
+trap 'echo WAVE_FAIL; exec $B sleep 200' EXIT
+export PATH=/usr/bin:/bin LC_ALL=C HOME=/root PYTHONDONTWRITEBYTECODE=1
+$B mount -t devtmpfs devtmpfs /dev
+$B mount -t proc proc /proc
+$B mount -t sysfs sysfs /sys
+exec </dev/null >/dev/console 2>&1
+echo 'root:x:0:0:root:/:/bin/sh' >/etc/passwd
+echo 'root:x:0:' >/etc/group
+cd /tmp
+/full/usr/bin/ip link set lo up
+for mode in full compact; do
+    echo BEGIN "$mode"
+    python3 /dns.py /"$mode"/usr/bin /reference.json
+    python3 -u /effects.py /"$mode"/usr/bin
+    echo END "$mode"
+done
+trap - EXIT
+echo WAVE_PASS
+exec $B sleep 200
+""")
+
+
+# Each external suite must return success before its cases are credited.
+suites = {
+    'dns':'dig host nslookup',
+    'interface':'curl wget',
+    'archive':'modinfo',
+    'kernel':'depmod insmod modprobe rmmod',
+    'nine':'nc nft passwd ping rustbox-accounts ssh ssh-keygen su sudo useradd',
+    'wave':('blkdiscard blockdev fsfreeze fstrim logname stty swapoff swapon '
+            'agetty bridge crontab dmidecode dumpe2fs e2label efibootmgr efivar ethtool findfs '
+            'getty gpgv hwclock keyctl klogd ldconfig logger losetup lsusb mdev mount ntpdig '
+            'pivot_root rfkill rust-init script switch_root syslogd tc udhcpc umount wdctl zramctl'),
+}
+
+
+def invoke(script,*args):
+    subprocess.run([sys.executable,'tests/'+script+'.py',*args],check=True)
+
+
+def inventory():
+    files = {}
+    result = {}
+    for arch in arches:
+        for mode in profiles:
+            folder = stage/arch/mode/'usr/bin'
+            for f in folder.iterdir():
+                binary = f.resolve(strict=True)
+                if binary.parent!=folder or not binary.is_file() or not os.access(f,os.X_OK):
+                    raise ValueError(('invalid installed command',f))
+                if binary not in files:
+                    files[binary] = hashlib.sha256(binary.read_bytes()).hexdigest()
+                result[arch,mode,f.name] = (binary.name,files[binary])
+    return result
+
+
+def direct(arch):
+    bins = [stage/arch/m/'usr/bin' for m in profiles]
+    invoke('release-mir/installed',arch,proofs/arch,compact/arch,*bins)
+    deps = proofs/arch/'build'/(arch+'-unknown-linux-musl')/'release/deps'
+    (out/arch).mkdir()
+    link_trace.validate(arch,sorted(deps.glob('*.mir')),out/arch)
+    log = out/f'{arch}-effects.log'
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        boot(Path(tmp),arch,bins[0],packages/('virt-'+arch),log,prepare,lan=False)
+    lines = log.read_text().splitlines()
+    rows = {}
+    for mode in profiles:
+        begin,end = 'BEGIN '+mode,'END '+mode
+        if lines.count(begin)!=1 or lines.count(end)!=1:
+            raise ValueError((log,mode,'missing or duplicated section'))
+        section = lines[lines.index(begin)+1:lines.index(end)]
+        cases = [s.split()[1:] for s in section if s.startswith('EFFECT ')]
+        checks = {(n,k) for n,k,status in cases if status=='pass'}
+        count = 357 if mode=='full' else 356
+        if (len(cases)!=count or len(checks)!=count or section[-1]!=f'EFFECTS {count} failed 0'
+                or section.count('14 BIND comparisons and 12 independent DNS checks passed')!=1):
+            raise ValueError((log,mode,'incomplete effects'))
+        entries = [s.split()[1:] for s in section if s.startswith('ENTRY ')]
+        claims = []
+        for name,n,rc,diag in entries:
+            # Wrong arity is rejected before any filesystem request. Valid-arity
+            # errors may arise during preparation or at the operation itself.
+            call = {'link':f'make {int(n)} false false','unlink':f'remove {int(n)} false'}[name]
+            outcomes = (['false false'] if rc=='0' else ['false true','true false'])
+            if rc!=diag or rc not in ('0','1'):
+                raise ValueError((name,rc,diag))
+            target = '[.request,.ok]' if rc=='0' else 'reject'
+            alternatives = [f'{call} {args} = {target}' for args in outcomes]
+            if rc=='1':
+                alternatives.append(f'{call} false true = .request :: reject')
+            claims.append('example : ('+' ∨ '.join(alternatives)+') := by decide +kernel')
+        observations('linktrace',out,out/f'{arch}-{mode}.log',claims,20)
+        rows[mode] = checks
+    return rows
+
+
+def integration(arch):
+    for mode in profiles:
+        for kind in ('nine','wave'):
+            args = [arch,stage/arch/mode/'usr/bin',packages/('virt-'+arch),out/f'{arch}-{mode}-{kind}.log']
+            invoke('rootfs/'+kind,*args,*([tools] if kind=='wave' else []))
+
+
+build = inventory()
+with ThreadPoolExecutor(2) as pool:
+    results = dict(zip(arches,pool.map(direct,arches)))
+    list(pool.map(integration,arches))
+for suite in ('archive','kernel'):
+    invoke('release-mir/'+suite+'_cases',stage,packages,out)
+for mode in profiles:
+    root = out/mode
+    for arch in arches:
+        (root/arch).mkdir(parents=True)
+        (root/arch/'full').symlink_to(stage/arch/mode)
+    invoke('release-mir/interface_cases',root,packages,root,gnu)
+
+if inventory()!=build:
+    raise ValueError('installed files changed during sweep')
+positive = set(suites) | set('output bytes child format value effect decode lines process roundtrip success'.split())
+rows = []
+for mode in profiles:
+    checks = results[arches[0]][mode]
+    if results[arches[1]][mode]!=checks:
+        raise ValueError('architecture coverage differs')
+    evidence = {}
+    for name,label in sorted(checks):
+        evidence.setdefault(name,[]).append(label)
+    for suite,names in suites.items():
+        for name in names.split():
+            evidence.setdefault(name,[]).append(suite)
+    for arch in arches:
+        installed = {n for a,m,n in build if (a,m)==(arch,mode)}
+        if installed!=set(evidence):
+            raise ValueError((arch,mode,'unaccounted names',installed^set(evidence)))
+        for name in sorted(installed):
+            if positive.isdisjoint(evidence[name]):
+                raise ValueError((name,'only rejections tested'))
+            rows.append((arch,mode,name,*build[arch,mode,name],' '.join(evidence[name])))
+    print(mode,len(evidence),'installed names exercised per architecture')
+with (out/'effects.csv').open('w',newline='') as f:
+    writer = csv.writer(f)
+    writer.writerow(['arch','profile','name','binary','sha256','checks'])
+    writer.writerows(rows)

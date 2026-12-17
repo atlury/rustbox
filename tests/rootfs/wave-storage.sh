@@ -85,6 +85,26 @@ if [ -e /dev/loop-control ]; then
         cmp ext ext-orig
         if [ -d mounted ]; then
             umount mounted
+            cp ext writable
+            rw=$($B/losetup -f --show "$work/writable")
+            $B/mount -t ext4 "$rw" mounted
+            echo original >mounted/before
+            $B/fsfreeze -f mounted
+            (echo started >ready; echo resumed >mounted/after) &
+            writer=$!
+            while [ ! -e ready ]; do sleep .01; done
+            sleep .1
+            kill -0 "$writer"
+            [ ! -e mounted/after ]
+            $B/fsfreeze -u mounted
+            wait "$writer"
+            [ "$(cat mounted/after)" = resumed ]
+            $B/fstrim -v -m 4096 mounted >trim
+            awk 'END {exit !(NR == 1 && $2 > 0 && $2 < 4194304)}' trim
+            [ "$(cat mounted/before)" = original ]
+            $B/umount mounted
+            $B/losetup -d "$rw"
+            echo STORAGE_THAW_PASS
             for m in ext4 jbd2 mbcache crc16 crc32c_generic; do rmmod "$m"; done
         fi
         $B/losetup -d "$busy"
@@ -95,6 +115,12 @@ if [ -e /dev/loop-control ]; then
     case "$dev" in /dev/loop[0-9]*) ;; *) exit 1;; esac
     [ "$($B/blockdev --getsize64 "$dev")" = 2097152 ]
     [ "$($B/findfs LABEL=wave-swap)" = "$dev" ]
+    $B/swapon -p 17 "$dev"
+    $B/swapon -s | cmp - /proc/swaps
+    awk -v dev="$dev" '$1==dev && $5==17 {found=1} END {exit !found}' /proc/swaps
+    $B/swapoff "$dev"
+    [ "$(wc -l </proc/swaps)" = 1 ]
+    echo STORAGE_SWAP_PASS
     if $B/blkdiscard -o 1 -l 512 "$dev"; then exit 1; fi
     $B/blkdiscard -o 0 -l 4096 "$dev"
     dd if="$dev" bs=4096 count=1 2>/dev/null >actual
