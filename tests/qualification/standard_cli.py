@@ -579,23 +579,30 @@ def stage_pairs(stage,workspace,files,snapshot,record,env,*,cross_parent=False):
                 record(name,'stage-'+case,ok,(p.returncode,p.stdout,p.stderr,sorted(after),unchanged,source))
 
         if cross_parent:
-            for flag in ('-v','--no-copy'):
-                with workspace():
-                    files()
-                    os.link('src','survivor')
-                    # Require that a same-mount rename works in this fixture.
-                    os.rename('src','dir/check')
-                    os.rename('dir/check','src')
-                    before = snapshot()
-                    p = call([flag,'src','dir/new'])
-                    after = snapshot()
-                    out = b"renamed 'src' -> 'dir/new'\n" if flag=='-v' else b''
-                    expected = dict(before)
-                    expected['dir/new'] = expected.pop('src')
-                    intact = (after['dir'][0]==before['dir'][0] and
-                              dict(after,dir=before['dir'])==expected)
-                    record(name,'identity'+flag,not p.returncode and p.stdout==out and not p.stderr and intact,
-                           (p.returncode,p.stdout,p.stderr,intact))
+            layouts = [('same','src','new'),('down','src','dir/new'),
+                       ('up','dir/file','new'),('across','dir/file','empty/new')]
+            for layout,old,new in layouts:
+                for flag in ('-v','--no-copy'):
+                    with workspace():
+                        files()
+                        os.link(old,'survivor')
+                        # Verify that the kernel can rename this exact pair.
+                        os.rename(old,new)
+                        os.rename(new,old)
+                        before = snapshot()
+                        p = call([flag,old,new])
+                        after = snapshot()
+                        out = f"renamed '{old}' -> '{new}'\n".encode() if flag=='-v' else b''
+                        expected = dict(before)
+                        expected[new] = expected.pop(old)
+                        # Only directory timestamps can change besides the names.
+                        for parent in {os.path.dirname(old),os.path.dirname(new)}-{''}:
+                            if parent in after:
+                                expected[parent] = (*before[parent][:5],after[parent][5],before[parent][6])
+                        intact = after==expected
+                        record(name,'identity-'+layout+flag,
+                               not p.returncode and p.stdout==out and not p.stderr and intact,
+                               (p.returncode,p.stdout,p.stderr,intact,after==before))
             continue
 
         if name not in ('cp','mv'):

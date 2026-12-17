@@ -105,7 +105,7 @@ if sys.argv[2:]==['--stage-open']:
 if sys.argv[2:] in (['--stage-pairs'],['--move-identity']):
     cross = sys.argv[2]=='--move-identity'
     standard_cli.stage_pairs(stage,workspace,files,snapshot,record,env,cross_parent=cross)
-    if len(seen)!=(6 if cross else 34):
+    if len(seen)!=(12 if cross else 34):
         raise ValueError(('incomplete staging review',len(seen)))
     print('STAGE_PAIRS',len(seen),failed)
     sys.exit(int(failed!=0))

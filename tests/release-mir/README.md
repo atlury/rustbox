@@ -565,8 +565,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,318 | 14,318 |
-| Blocks | 276,003 | 275,985 |
-| Blocks in bodies with local checks | 276,003 | 275,985 |
+| Blocks | 276,006 | 275,988 |
+| Blocks in bodies with local checks | 276,006 | 275,988 |
 | Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
@@ -623,11 +623,11 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,318 | 14,318 |
-| Block and flag combinations | 291,543 | 291,525 |
-| Explicit non-consuming uses including value returns | 234,279 | 234,091 |
-| Consuming uses including whole drops | 225,850 | 225,840 |
+| Block and flag combinations | 291,546 | 291,528 |
+| Explicit non-consuming uses including value returns | 234,287 | 234,099 |
+| Consuming uses including whole drops | 225,868 | 225,858 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,764-body subset | 69,704 | 69,691 |
+| Blocks in the 1,764-body subset | 69,707 | 69,694 |
 | Independently rejected mutations in that subset | 1,764 | 1,764 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
@@ -2265,7 +2265,7 @@ regular files.
 
 ## File utilities and streaming codecs
 
-The [reader](utilities.py) checks 109 graphs, 8,845 blocks and 163 promoted
+The [reader](utilities.py) checks 109 graphs, 8,846 blocks and 163 promoted
 constants. Ten graphs differ on x86_64. It also verifies that the four
 SHA-2 callbacks each pass the entire chunk to the expected update method
 once before returning success. The [local claims](Utilities.lean.in)
@@ -2327,7 +2327,7 @@ cover concrete arguments, exit codes and visible state.
 
 ## File operations and attributes
 
-The [reader](fileops.py) matches 84 graphs, 7,199 blocks and 117 promoted
+The [reader](fileops.py) matches 84 graphs, 7,201 blocks and 117 promoted
 constants. Twenty-seven graphs have separate x86_64 forms. For non-directory
 destinations the reader checks that target_path_for branches directly to
 a clone of its second argument and returns it. The [local proofs](FileOps.lean.in)
@@ -7199,6 +7199,38 @@ The [word reader](words.py) translates straight-line MIR and a small set of call
 * Changing either device mask, the BSD rotation, the System V addition, register shift, match bias, cache stride or exit mask must produce an executable disagreement in Lean.
 
 Run `bash tests/release-mir/words.sh /absolute/path/to/staged/usr/bin /path/to/fixtures` on Linux. Provide a file named `plain` and its independently compressed `reference.gz`. The QEMU run used the 256 byte values repeated 257 times followed by 11,771 copies of ABC, compressed with host `gzip -cn`. The smoke test checks the installed commands for permissions, empty installation from /dev/null, six child exit codes, external gzip decoding and a local round trip. It does not establish which codec paths execute.
+
+## Copy error destinations
+
+[The reader](copy_names.py) checks eight release graphs and projects
+three control-flow fragments of `copy_reg_stream`. The
+[ten proofs](CopyNames.lean.in) check the following decisions.
+
+* New or data-bearing copies request creation. Metadata-only updates
+  of an existing file request write access. Both use the I/O path.
+  On failure the source close precedes the destination diagnostic.
+* Forced clone failure and EIO both require a failed return after
+  closing output and input in order. The message names the requested
+  destination and the source. Other optional clone failures can fall
+  back to copying.
+* On a write failure both close attempts precede the diagnostic.
+  A failed output close also requires an input close. Only an input
+  close failure after successful output close selects the source name.
+* Operand checks distinguish the I/O and diagnostic arguments in
+  `copy_one`, install's byte copy, the move fallback, metadata and
+  xattr handling. The separate [status reader](copy_status.py) also
+  checks the destination and the unchanged errno at the failed open
+  diagnostic in the one-source execution.
+
+Both architectures rejected 22 changes, including replacing the requested
+name by the private path, swapping descriptor roles, losing the source
+operand and skipping a close. The reader trusts the mapping from the
+matched MIR temporaries to path roles. The projections assume valid
+result tags and returning helpers. They check which paths and descriptors
+reach calls. They do not prove the success of close or cleanup, all
+callee effects, the entire transfer loop or the eventual delivery of a
+diagnostic. The [guest checks](../qualification/README.md#staged-outputs)
+exercise byte-level diagnostics and persistence after interrupted writes.
 
 ## Staged destination preparation
 

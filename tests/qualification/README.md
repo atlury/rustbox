@@ -156,7 +156,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,676 | 3,664 |
+| Direct checks in [effects.py](effects.py) | 3,700 | 3,688 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | Extra lexical outputs replayed in four pairs each | 15 | 15 |
@@ -246,7 +246,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 35 incomplete or misattributed reports.
+to check rejection of 43 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -310,7 +310,7 @@ on each architecture. All 107 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `81627c36` executable set, 64 contracts pass all four checks.
+On the `3f360138` executable set, 64 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers the other
 41. There are 301 names in 31 families with incomplete inventories.
@@ -463,25 +463,58 @@ The 28 and 34 cases are included in the direct checks. The
 covers the decisions through preparation. Later filesystem changes,
 unresponsive peers and arbitrary failures remain open.
 
-Three additional regressions fail on both `1176bd2e` and `81627c36` on
-all four installations. Run each separately in the same guest. All three
-exit 1 and remain outside the passing direct checks.
+The following 24 cases are also included in the direct checks. Each
+installation at `3f360138` passes all 24. On failure require status 1,
+empty stdout, the requested operand and correct errno on stderr, no
+private name in the diagnostic and no residual staging file. Check
+source and destination inode numbers, links, metadata and contents.
+Creating and removing a sibling can update the directory timestamp.
 
-* `--move-identity` fails six of six cases. A rename between directories
-  on the same filesystem must keep the source inode and its other hard
-  link. A direct rename works in the fixture. `mv` copies and removes
-  the source, including with `-t`. Verbose output reports a copy.
-  `--no-copy` reports a cross-device error and leaves the tree unchanged.
-* `--stage-open` fails three of four cases. With nine descriptor slots,
-  `cp`, `install` and `ginstall` name a temporary file in the open error.
-  The requested destination must appear instead. `mv` names both
-  operands. All four return 1, emit no stdout and preserve the tree.
-* `--stage-clone` fails four of four cases. The guest initramfs does
-  not support reflinks. With `--reflink=always`, `cp` reports the
-  temporary name on failure for new, existing, hard-linked and raw
-  byte destinations. The source and existing files survive and no
-  temporary file remains. Creating and removing a sibling may update
-  the parent directory timestamp.
+| Focused run | Expected failure | Failed cases at `81627c36` per installation |
+| --- | --- | ---: |
+| `--stage-open` | Nine descriptor slots, EMFILE | 3 of 4 |
+| `--stage-clone` | `cp --reflink=always` on an initramfs without reflinks | 4 of 4 |
+| `--stage-write` | One-byte file limit, SIGXFSZ ignored, EFBIG | 16 of 16 |
+
+The open diagnostic named a temporary file in `cp`, `install` and
+`ginstall`. The `mv` case failed earlier and named both operands.
+The clone and write cases exercise new, existing, hard-linked and
+non-UTF-8 destinations. For `mv` use a regular file in a private
+directory on devtmpfs as the source and check that the filesystems
+differ. This forces the copy path independently of the same-filesystem
+defect below. The [compiled checks](../release-mir/README.md#copy-error-destinations)
+follow the two names and close attempts.
+
+Run `--stage-peer` separately in the same guest. Block stderr at the
+write error, verify a single byte in the private file and atomically
+replace the final name. Drain or close the pipe. Both schedules must
+preserve the source, the old file through its other hard link and the
+peer's replacement. Require the staging file to disappear. At `81627c36`
+the four drained messages named the temporary file. All eight cases
+pass at `3f360138` per installation.
+
+[StageFailure](../../proofs/StageFailure.tla) covers one failing writer,
+one replacement and one reader, starting with an absent or existing
+destination. TLC explored 152 states for open, clone, write and close
+failures. The peer may publish at any step. The model assumes weak
+fairness, returning close calls, a private sibling, successful cleanup
+and a reader that drains or disconnects. Removing the peer's destination
+and reporting a private name each violated preservation. Refusing to
+return on disconnect deadlocked. Failed cleanup and a reader that never
+responds remain open.
+
+**Open move defect.** Run `--move-identity` separately. The original
+six cases failed on `1176bd2e`. The expanded check fails eight of
+twelve cases per installation on both `81627c36` and `3f360138`.
+A successful same-filesystem rename must preserve the source inode and
+its other hard link. A direct kernel rename works for each pair in
+the fixture. With `-v` and `--no-copy`, moving within a directory or
+up to its parent preserves the inode. Moving down to a child or across
+to a sibling directory reports a copy and loses the link, or with
+`--no-copy` reports a cross-device error and preserves the original
+tree. Relative, absolute, symlink-parent and `-t` cases also lose
+identity when moving down. These results remain outside the direct
+check totals.
 
 ### Directory-only removal
 
@@ -660,7 +693,7 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 14,680 direct checks,
+The two architectures and two profiles contribute 14,776 direct checks,
 including 9,088 writer pairs and 2,272 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the
