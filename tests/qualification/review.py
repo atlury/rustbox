@@ -9,7 +9,7 @@ if len(sys.argv) not in (3,4):
     sys.exit('review.py SWEEP MODELS [STAGE]')
 sweep, proofs = map(Path, sys.argv[1:3])
 installed = inventory(Path(sys.argv[3]).resolve()) if len(sys.argv)==4 else None
-for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','StageFailure'):
+for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','StageFailure','MoveExchange'):
     for suffix in ('.tla','.cfg'):
         src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
         if src.read_bytes() != (proofs/model/src.name).read_bytes():
@@ -22,6 +22,9 @@ for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','Stag
         logs['Replace'] = 'Invariant Preserved is violated'
     if model=='StageFailure':
         logs['Private'] = 'Invariant Preserved is violated'
+    if model=='MoveExchange':
+        logs['Undo'] = 'Invariant Preserved is violated'
+        logs['Redirect'] = 'Invariant Preserved is violated'
     if model=='DirectoryOperand':
         logs['Guard'] = 'Invariant Preserved is violated'
     for tag,expected in logs.items():
@@ -263,7 +266,9 @@ for name,group in sorted(rows.items()):
         if name=='cp':
             fault += ' + forced clone failure'
         if name=='mv':
-            fault += ' + cross-device refusal with --no-copy'
+            race += ' + parent replacement during confirmation and two-caller exchange model'
+            fault += ' + cross-device refusal with --no-copy and --exchange'
+            progress += ' + fair MoveExchange model'
         progress += ' + fair StageFailure model'
     if name=='rm':
         required = {'slash'+option+'-'+kind for option in ('-i','-di','-ri')

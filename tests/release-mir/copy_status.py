@@ -28,7 +28,7 @@ def callee(path):
     # Shared graph checks pin the full receiver types and promoted constants.
     # Keep the platform calls separate even if another type has a namesake.
     fn = re.sub(r"::<.*>$", "", path.split(">::")[-1]).split("::")[-1]
-    if fn in ("stat", "lstat_kind", "open_create_mode", "rename_noreplace", "prepare", "open_file_read"):
+    if fn in ("stat", "lstat_kind", "open_create_mode", "rename_noreplace", "prepare", "open_file_read", "set_exchange"):
         require(path, "Files::<'_>::"+fn)
     elif fn in ("fstat_fd", "close_fd"):
         require(path, "primitives::transfer::<impl rustbox_sys::primitives::Sys>::"+fn)
@@ -144,6 +144,10 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
             if fn == "target_path_for":
                 require(a, [SOURCE, DEST, False, False])
                 return a[1]
+            if fn == "set_exchange":
+                # These two-operand failure traces use the ordinary move path.
+                require((tool,a), ("mv",["sys",False]))
+                return
             if fn == "prepare_staged":
                 require(a[:3], ["sys", [SOURCE], [DEST]])
                 require(a[4:], [False, NONE, tool, "locale"])

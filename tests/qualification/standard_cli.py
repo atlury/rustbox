@@ -796,3 +796,103 @@ def move_exchange(stage,workspace,files,snapshot,record,env):
                 out = f"exchanged '{left}' <-> '{right}'\n".encode()
                 ok = p.returncode==0 and not p.stderr and p.stdout==out
             record('mv','exchange-'+case,ok and intact,(p.returncode,p.stdout,p.stderr,intact))
+
+
+def move_peers(stage,workspace,files,snapshot,record,env):
+    """A later successful exchange must survive either caller losing stdout."""
+    import boundary, signal
+    from pathlib import Path
+    for order,default in (((0,1),False),((1,0),False),((0,1),True),((1,0),True)):
+        for closed in (0,1):
+            label = f'exchange-first-{order[0]}-close-{closed}'
+            label += '-signal' if default else '-error'
+            with workspace(),boundary.deadline(label) as stack:
+                files()
+                os.link('src','left')
+                os.link('dir/file','right')
+                expected = snapshot()
+                calls = []
+                intact = True
+                for i in range(2):
+                    reader,writer,pad = boundary.filled(stack)
+                    task = stack.enter_context(subprocess.Popen(
+                        [stage/'mv','-vT','--exchange','src','dir/file'],env=env,
+                        stdin=subprocess.DEVNULL,stdout=writer,stderr=subprocess.PIPE,restore_signals=default))
+                    stack.callback(task.kill)
+                    writer.close()
+                    try:
+                        boundary.stalled(task,'mv',1)
+                    except RuntimeError:
+                        if task.poll() is None:
+                            raise
+                        intact = False
+                        break
+                    calls.append((task,reader,pad))
+                    expected['src'],expected['dir/file'] = expected['dir/file'],expected['src']
+                    intact &= stage_intact(b'dir/',expected,snapshot())
+                if len(calls)!=2:
+                    record('mv',label,False,('exit before verbose write',task.returncode,task.stderr.read()))
+                    continue
+                os.rename('dir','saved')
+                os.mkdir('dir')
+                Path('dir/file').write_bytes(b'peer')
+                final = snapshot()
+                results = []
+                for i in order:
+                    task,reader,pad = calls[i]
+                    boundary.stalled(task,'mv',1)
+                    if i==closed:
+                        reader.close()
+                        msg = b''
+                    else:
+                        msg = boundary.drain(reader,pad)
+                    rc = task.wait()
+                    err = task.stderr.read()
+                    results.append((i,rc,msg,err))
+                    if i==closed and default:
+                        intact &= rc==-signal.SIGPIPE and not err
+                    elif i==closed:
+                        intact &= rc==1 and err==b'mv: write error: Broken pipe\n'
+                    else:
+                        intact &= rc==0 and not err and msg==b"exchanged 'src' <-> 'dir/file'\n"
+                    intact &= final==snapshot()
+                record('mv',label,intact,results)
+
+
+def move_mixed(stage,workspace,files,snapshot,record,env):
+    """One input requires a copy. Its sibling must still use a real rename."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    for foreign_first in (False,True):
+        for no_copy in (False,True):
+            with workspace(),TemporaryDirectory(dir='/dev') as other:
+                files()
+                remote = stage_source('mv',other)
+                remote.write_bytes(b'foreign')
+                original = source_state(remote)
+                os.link('src','survivor')
+                # Establish rename support independently of the sandbox.
+                os.rename('src','dir/src')
+                os.rename('dir/src','src')
+                expected = snapshot()
+                expected['dir/src'] = expected.pop('src')
+                sources = [str(remote),'src'] if foreign_first else ['src',str(remote)]
+                flags = ['-v','--no-copy'] if no_copy else ['-v']
+                p = subprocess.run([stage/'mv',*flags,*sources,'dir'],env=env,
+                                   input=b'',capture_output=True,timeout=8)
+                after = snapshot()
+                renamed = b"renamed 'src' -> 'dir/src'\n"
+                if no_copy:
+                    out = renamed
+                    err = f"mv: cannot move '{remote}' to 'dir/input': Invalid cross-device link\n".encode()
+                    intact = remote.exists() and source_state(remote)==original
+                else:
+                    copied = f"copied '{remote}' -> 'dir/input'\n".encode()
+                    out = copied+renamed if foreign_first else renamed+copied
+                    err = b''
+                    intact = (not remote.exists() and Path('dir/input').is_file() and
+                              after.pop('dir/input')[-1]==b'foreign')
+                intact = intact and stage_intact(b'dir/',expected,after)
+                label = 'mixed-'+('foreign' if foreign_first else 'local')+('-refuse' if no_copy else '-copy')
+                record('mv',label,intact and p.returncode==int(no_copy) and p.stdout==out and p.stderr==err,
+                       (p.returncode,p.stdout,p.stderr,intact))

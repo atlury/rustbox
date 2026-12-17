@@ -102,6 +102,22 @@ if sys.argv[2:]==['--stage-open']:
     sys.exit(int(failed!=0))
 
 
+if sys.argv[2:]==['--move-mixed']:
+    standard_cli.move_mixed(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=4:
+        raise ValueError(('incomplete mixed mount review',len(seen)))
+    print('MOVE_MIXED',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
+if sys.argv[2:]==['--move-peers']:
+    standard_cli.move_peers(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=8:
+        raise ValueError(('incomplete exchange schedules',len(seen)))
+    print('MOVE_PEERS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--move-exchange']:
     standard_cli.move_exchange(stage,workspace,files,snapshot,record,env)
     if len(seen)!=6:

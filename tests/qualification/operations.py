@@ -155,6 +155,13 @@ def contracts(name,covered):
                 ('open','movemount.prepare movemount.forFiles movemount.sameMount movemount.otherMount'),
                 ('open',''),('open','movemount.parentMount movemount.failedParent'),
                 ('open','movemount.nextParent movemount.prefixScan'))
+            yield 'directory rename on one mount','Move identity',(
+                ('open','movemount.forFiles movemount.sameMount movemount.treeRights movemount.filter'),
+                ('open',''),('open','movemount.parentMount movemount.failedParent'),
+                ('open','movemount.nextParent movemount.prefixScan'))
+            yield '--exchange','Move identity',(
+                ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
+                ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
         yield 'inventory open','Per-applet review',(('open',''),)*4
 
 

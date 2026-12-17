@@ -25,19 +25,21 @@ def check(folder,reason=None,proofs=models):
 check(sweep)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
-    for name in ('StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+    for name in ('MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
         (root/name).symlink_to(models/name)
         for log in models.glob(name+'.*.log'):
-            if name=='StageFailure':
+            if name in ('StageFailure','MoveExchange'):
                 (root/log.name).write_bytes(log.read_bytes())
             else:
                 (root/log.name).symlink_to(log)
-    for tag in ('tlc','Private','Replace','Stuck'):
-        log = root/('StageFailure.'+tag+'.log')
-        valid = log.read_bytes()
-        log.write_text('missing evidence')
-        check(sweep,'missing model result StageFailure '+tag,root)
-        log.write_bytes(valid)
+    for name,tags in [('StageFailure',('tlc','Private','Replace','Stuck')),
+                      ('MoveExchange',('tlc','Replace','Undo','Redirect','Stuck'))]:
+        for tag in tags:
+            log = root/f'{name}.{tag}.log'
+            valid = log.read_bytes()
+            log.write_text('missing evidence')
+            check(sweep,'missing model result '+name+' '+tag,root)
+            log.write_bytes(valid)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     log = 'aarch64-effects.log'

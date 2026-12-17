@@ -38,7 +38,7 @@ def validate(arch,files,out):
         c,h = group(files,arch,title,1,__name__,lambda n:n==name)
         code.update(c)
         hits.update(h)
-    start,write = (470,64) if arch=="aarch64" else (471,1)
+    start,write = (483,64) if arch=="aarch64" else (484,1)
 
     def extract(g):
         require(g["records"][11][0],"_17 = Gt(move _4, const 0_usize);")
