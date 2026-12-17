@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,326 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,328 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -42,7 +42,7 @@ checks](#pid-1-graph-contracts). The remaining 3,001 belong to 38 other
 groups, including [100 archive command bodies](#archive-command-paths)
 with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
-43 groups and reports the 1,763 outside the PID 1 and Try subsets
+43 groups and reports the 1,764 outside the PID 1 and Try subsets
 separately.
 
 Other readers check properties such as expression equivalence under
@@ -564,10 +564,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,317 | 14,317 |
-| Blocks | 275,913 | 275,895 |
-| Blocks in bodies with local checks | 275,913 | 275,895 |
-| Acyclic bodies | 12,449 | 12,450 |
+| Function bodies | 14,318 | 14,318 |
+| Blocks | 276,003 | 275,985 |
+| Blocks in bodies with local checks | 276,003 | 275,985 |
+| Acyclic bodies | 12,450 | 12,451 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -622,16 +622,16 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,317 | 14,317 |
-| Block and flag combinations | 291,453 | 291,435 |
-| Explicit non-consuming uses including value returns | 234,222 | 234,034 |
-| Consuming uses including whole drops | 225,760 | 225,750 |
+| Functions | 14,318 | 14,318 |
+| Block and flag combinations | 291,543 | 291,525 |
+| Explicit non-consuming uses including value returns | 234,279 | 234,091 |
+| Consuming uses including whole drops | 225,850 | 225,840 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,763-body subset | 69,702 | 69,689 |
-| Independently rejected mutations in that subset | 1,763 | 1,763 |
+| Blocks in the 1,764-body subset | 69,704 | 69,691 |
+| Independently rejected mutations in that subset | 1,764 | 1,764 |
 
-The original graph groups partition into 325 PID 1 bodies, 1,238 other
-bodies with Try paths and 1,763 with neither. Of the latter, 1,759 have a
+The original graph groups partition into 325 PID 1 bodies, 1,239 other
+bodies with Try paths and 1,764 with neither. Of the latter, 1,760 have a
 reachable operand use. The negative run invalidates that slot immediately
 before the use and recomputes the incoming facts. The other four
 (`byteError`, `paths`, `cold` and `debugFits`) must be bare unit-like
@@ -671,7 +671,7 @@ fail on a concrete boundary case.
 | Comparison defined in a different block | 401 | 396 |
 | Distinct bodies | 1,069 | 1,068 |
 
-The 1,763-body subset contributes 2,049 sites in 431 bodies on each
+The 1,764-body subset contributes 2,049 sites in 431 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
 block and its theorem. These are properties of emitted checks, assuming
 Rust comparison, layout and control-transfer semantics and stable operands
@@ -701,19 +701,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,415 ARM64 and 7,413 x86_64
+[The error reader](residual.py) checks all 7,418 ARM64 and 7,416 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,319 and 5,318 cases respectively. The remaining successful
+Continue in 5,322 and 5,321 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,809 bodies on each target there are 7,401
-conversions on ARM64 and 7,399 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,810 bodies on each target there are 7,404
+conversions on ARM64 and 7,402 on x86_64. Of these, 200 use constant Err
 and 603 use None on each target. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
 entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
@@ -2092,7 +2092,7 @@ exercise every filesystem or thread interleaving.
 
 ## File and environment bindings
 
-The [reader](filebindings.py) checks 143 graphs, 3,718 blocks and 59
+The [reader](filebindings.py) checks 144 graphs, 3,779 blocks and 61
 promoted constants with 63 x86_64 graph variants and two pointer signature
 changes. In the earlier 141-graph run, Lean rejected 141 altered [local claims](FileBindings.lean.in).
 The graph comparison distinguished 20,944 changes on ARM64 and 20,856
@@ -2327,7 +2327,7 @@ cover concrete arguments, exit codes and visible state.
 
 ## File operations and attributes
 
-The [reader](fileops.py) matches 83 graphs, 7,169 blocks and 116 promoted
+The [reader](fileops.py) matches 84 graphs, 7,199 blocks and 117 promoted
 constants. Twenty-seven graphs have separate x86_64 forms. For non-directory
 destinations the reader checks that target_path_for branches directly to
 a clone of its second argument and returns it. The [local proofs](FileOps.lean.in)
@@ -7119,19 +7119,19 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Derived Eq markers | 266 | 266 | The compiler's marker method returns unit without doing work |
 | Fieldless enum equality | 154 | 154 | Distinct variants have distinct tags and both operands are compared |
 | Record equality | 87 | 87 | Every field is compared once on the all-equal path, with early return on a mismatch |
-| Derived record and enum Clone with fields | 126 | 126 | Active variant and placement of copied and cloned fields |
+| Derived record and enum Clone with fields | 125 | 125 | Active variant and placement of copied and cloned fields |
 | Derived record Default | 88 | 88 | Each field receives its corresponding default result |
 | Derived Hash | 32 | 32 | Hash the enum tag where required, then the active fields in order with the same hasher |
-| Debug calls | 343 | 343 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
+| Debug calls | 342 | 342 | Correct names, projection order, variant dispatch and forwarding of the formatter's result |
 | Byte literal and ASCII digit tests | 417 | 417 | Equality, inequality and digit classification agree with the source for every byte |
-| Literal messages | 272 | 272 | Return the exact source string |
-| Closure field projections | 170 | 170 | Select the declared field or tuple position |
+| Literal messages | 275 | 275 | Return the exact source string |
+| Closure field projections | 169 | 169 | Select the declared field or tuple position |
 | Nonempty tests | 66 | 66 | Negated emptiness agrees with positive length |
 | Index increments | 25 | 25 | Addition by one modulo 2⁶⁴ |
 | Unit Clone and Default | 26 | 26 | Construct the declared unit type |
 | Enum Default | 5 | 5 | Select the variant marked as default |
 | Derived PartialOrd | 17 | 17 | Forward both operands in order to Ord and return its result in Some |
-| Field accessors | 59 | 59 | Read the field named by the method or its reviewed mapping |
+| Field accessors | 58 | 58 | Read the field named by the method or its reviewed mapping |
 | Setters | 18 | 18 | Change exactly the intended field and return self or unit as declared |
 | Byte sets and ASCII classes | 52 | 52 | Match the intended set for every byte, including negation |
 | Captured flags | 33 | 33 | Membership in the captured byte sequence with the requested polarity |
@@ -7148,7 +7148,7 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Byte equality | 31 | 31 | Compare the complete input with the promoted constant, respecting negation |
 | Literal prefix and suffix | 30 | 30 | Return the exact remainder on a match and None otherwise |
 | Byte literal copies | 11 | 11 | Copy every byte in order |
-| Unsigned casts | 13 | 13 | Retain the low bits at the destination width |
+| Unsigned casts | 14 | 14 | Retain the low bits at the destination width |
 | Checked integer conversions | 11 | 11 | An unsigned input survives exactly when representable in the target type |
 | Captured vectors and byte slices | 53 | 53 | Preserve the sequence of elements |
 | Length | 4 | 4 | Count all elements |
@@ -7199,6 +7199,34 @@ The [word reader](words.py) translates straight-line MIR and a small set of call
 * Changing either device mask, the BSD rotation, the System V addition, register shift, match bias, cache stride or exit mask must produce an executable disagreement in Lean.
 
 Run `bash tests/release-mir/words.sh /absolute/path/to/staged/usr/bin /path/to/fixtures` on Linux. Provide a file named `plain` and its independently compressed `reference.gz`. The QEMU run used the 256 byte values repeated 257 times followed by 11,771 copies of ABC, compressed with host `gzip -cn`. The smoke test checks the installed commands for permissions, empty installation from /dev/null, six child exit codes, external gzip decoding and a local round trip. It does not establish which codec paths execute.
+
+## Staged destination preparation
+
+[The reader](stage_path.py) checks the release graphs of `stage_pair`
+and `prepare_staged`, including the job discriminants and slot layout.
+The [five Lean proofs](StagePair.lean.in) project branches after sibling
+name generation. Only unsealed Copy, Install and Move jobs enter the
+new routine. A failed lookup returns before publication. Invalid names
+and disallowed sibling paths also stop before publication. When the
+parent already equals the directory operand, the output slot alone
+covers the child. Otherwise a sibling requires a successful
+`F_DUPFD_CLOEXEC` on the pinned directory with minimum descriptor 3.
+A failed duplication publishes neither slot. Success publishes the
+destination followed by the sibling using the returned descriptor.
+
+For a literal target the caller requires one destination. A pair error
+selects the original operand and errno and returns before sealing.
+Success passes an empty output slice to the next preparation step,
+avoiding a second parent lookup. Anchored batches keep the complete
+slice. Each architecture rejected 22 independent changes, including
+switching operands, skipping publication, discarding an error and
+reusing an incorrect descriptor.
+
+These claims assume the checked MIR interpretation, valid result tags,
+returning calls, successful allocations and Linux descriptor semantics.
+They concern the preparation decisions. They do not establish bytewise
+diagnostic formatting, atomicity of later writes or progress under
+unbounded interference. See the [guest observations](../qualification/README.md#staged-outputs).
 
 ## Directory resolution
 

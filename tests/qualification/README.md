@@ -156,7 +156,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,614 | 3,602 |
+| Direct checks in [effects.py](effects.py) | 3,676 | 3,664 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | Extra lexical outputs replayed in four pairs each | 15 | 15 |
@@ -246,7 +246,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 31 incomplete or misattributed reports.
+to check rejection of 35 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -310,7 +310,7 @@ on each architecture. All 107 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `1176bd2e` executable set, 64 contracts pass all four checks.
+On the `81627c36` executable set, 64 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers the other
 41. There are 301 names in 31 families with incomplete inventories.
@@ -436,21 +436,52 @@ and require no retry after draining or closing the pipe. All 15 cases
 passed on each installation at `d9644a94`.
 
 The [compiled checks](../release-mir/README.md#directory-resolution)
-verify the error choice after grant lookup. Independent probes of `cp`,
-`mv`, `install` and `ginstall` still found misleading permission errors
-for missing destination parents. Both install names also misreported a
-non-directory parent. These four inventories remain open.
+verify the error choice after grant lookup for link jobs.
 
-Run the [separate regression](standard_cli.py) in the disposable sweep
-guest with `python3 /effects.py /full/usr/bin --copy-parents` and repeat
-with `/compact/usr/bin`. At `1176bd2e` it exits 1 for ten diagnostic
-failures in 28 checks per installation. Require the offending operand,
-the actual lookup error and no staging name. For each command, wait until
-it blocks writing the diagnostic, create the missing parent and a peer's
-destination, then drain or close the pipe. Both schedules preserved the
-source and peer state. The four drained messages repeat the errors seen
-in ordinary execution. These results are separate from the installed
-sweep totals.
+### Staged outputs
+
+Run [the focused checks](standard_cli.py) with
+`python3 /effects.py /full/usr/bin --copy-parents` in the disposable
+guest. Repeat with `/compact/usr/bin` on both architectures. At
+`1176bd2e` ten of 28 cases per installation failed. Missing destination
+parents produced misleading errors in `cp`, `mv`, `install` and
+`ginstall`. Both install names also misreported a non-directory parent.
+At `81627c36` all 28 pass. Require the offending operand, the actual
+lookup error, failure status and no staging name. For each command,
+wait until it blocks writing a diagnostic, create the missing parent
+and a peer's destination, then drain or close the pipe. Both schedules
+preserve the source and peer state.
+
+Use `--stage-pairs` for 34 more checks per installation. Exercise
+descriptor exhaustion while opening and duplicating the parent, raw
+operand bytes, repeated separators, absolute paths, symlink parents,
+directory targets, same-directory moves and leading directory creation.
+After a `cp -i` or `mv -i` prompt, rename the directory and put a peer
+file at the old name. Acceptance and refusal must leave the peer alone.
+The 28 and 34 cases are included in the direct checks. The
+[release proof](../release-mir/README.md#staged-destination-preparation)
+covers the decisions through preparation. Later filesystem changes,
+unresponsive peers and arbitrary failures remain open.
+
+Three additional regressions fail on both `1176bd2e` and `81627c36` on
+all four installations. Run each separately in the same guest. All three
+exit 1 and remain outside the passing direct checks.
+
+* `--move-identity` fails six of six cases. A rename between directories
+  on the same filesystem must keep the source inode and its other hard
+  link. A direct rename works in the fixture. `mv` copies and removes
+  the source, including with `-t`. Verbose output reports a copy.
+  `--no-copy` reports a cross-device error and leaves the tree unchanged.
+* `--stage-open` fails three of four cases. With nine descriptor slots,
+  `cp`, `install` and `ginstall` name a temporary file in the open error.
+  The requested destination must appear instead. `mv` names both
+  operands. All four return 1, emit no stdout and preserve the tree.
+* `--stage-clone` fails four of four cases. The guest initramfs does
+  not support reflinks. With `--reflink=always`, `cp` reports the
+  temporary name on failure for new, existing, hard-linked and raw
+  byte destinations. The source and existing files survive and no
+  temporary file remains. Creating and removing a sibling may update
+  the parent directory timestamp.
 
 ### Directory-only removal
 
@@ -629,7 +660,7 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 14,432 direct checks,
+The two architectures and two profiles contribute 14,680 direct checks,
 including 9,088 writer pairs and 2,272 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the

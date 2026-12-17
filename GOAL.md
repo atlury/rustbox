@@ -15,7 +15,7 @@ Use the [per-applet review](tests/qualification/README.md#per-applet-review) for
 3. The applicable fault, concurrency, differential and implementation checks pass. Record proof assumptions, model bounds and the exact campaigns run. Any unproved guarantee stays open. In particular, test preservation after failed writes and progress after worker or service failure.
 4. Both architectures pass the installed checks and required boot and [toolchain workloads](tests/toolchain/README.md#production-qualification) from clean builds. Tie results to executable hashes and identify external providers. Repeat affected checks after any change.
 
-**Current decision — blocked.** The [operation review](tests/qualification/README.md#operation-decisions) groups all 310 names into 33 families. The scoped checks pass for 64 contracts across nine names, covering `true`, `false`, `basename`, `dirname`, `link`, `unlink`, `arch`, `uname` and `whoami`. There are 301 incomplete names in 31 families. The [parent lookup checks](tests/qualification/README.md#entry-and-identity-commands) expose ten diagnostic failures per installation in `cp`, `mv`, `install` and `ginstall`. The [help regression](tests/qualification/README.md#help-and-version-replays) now passes for all three `rust-init` help spellings. The historical suite has 28 differences per installation, tracked separately from confirmed defects. Close individual defects as evidence arrives, without waiting for unrelated release work.
+**Current decision — blocked.** The [operation review](tests/qualification/README.md#operation-decisions) groups all 310 names into 33 families. The scoped checks pass for 64 contracts across nine names, covering `true`, `false`, `basename`, `dirname`, `link`, `unlink`, `arch`, `uname` and `whoami`. There are 301 incomplete names in 31 families. At `81627c36` the [staged output checks](tests/qualification/README.md#staged-outputs) pass all 28 parent and 34 staging cases per installation. Three separate regressions remain open. Same-filesystem moves between directories can break hard links or fail with `--no-copy`. Under descriptor pressure `cp`, `install` and `ginstall` can name a temporary file in an error. A failed forced clone in `cp` also reports the temporary name. The [help regression](tests/qualification/README.md#help-and-version-replays) now passes for all three `rust-init` help spellings. The historical suite has 28 differences per installation, tracked separately from confirmed defects. Close individual defects as evidence arrives, without waiting for unrelated release work.
 
 ## Delivery order
 
@@ -41,7 +41,7 @@ The [label checks](tests/qualification/README.md#unsupported-security-labels) re
 
 [Directory-only operands](tests/qualification/README.md#directory-only-removal) keep their type requirement through lookup and removal. In the checked prompt schedules, `rm` leaves a replacement file, hard link or symlink intact. The kernel still chooses the entry at the time of removal. Another empty directory can occupy that name.
 
-At `1176bd2e`, full and compact installations respectively measure 5,609,464 and 5,144,160 executable bytes on ARM64 and 6,602,608 and 6,111,104 on x86_64. Production certification remains open for complete option semantics, kernel and filesystem race behavior, fault and deadlock coverage, and end-to-end refinement.
+At `81627c36`, full and compact installations respectively measure 5,610,152 and 5,144,848 executable bytes on ARM64 and 6,604,240 and 6,112,736 on x86_64. Production certification remains open for complete option semantics, kernel and filesystem race behavior, fault and deadlock coverage, and end-to-end refinement.
 
 1. Derive algorithm invariants, worst-case time and space, and a termination argument from published results. Account for every local variation. See the [Two-Way search case](tests/release-mir/README.md#two-way-search).
 2. Identify observable requirements independently from POSIX.1-2024, the relevant Linux UAPI or protocol RFCs. Test failure outcomes and state preservation as well as success.
@@ -622,15 +622,15 @@ The [exit and cleanup checks](tests/release-mir/README.md#service-exit-and-log-p
 
 [Readiness and PID handoff](tests/release-mir/README.md#readiness-and-pid-handoff) covers 11 bodies with 20 theorems and 14 negative checks per target. Both profiles on both targets recovered after a rejected MAINPID, preserved the oneshot deadline and distinguished newlines at bytes 4,096 and 4,097. Reusing service IDs and the poll buffer reduced rust-init by 688 bytes on ARM64 and 832 bytes on x86_64.
 
-Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The release builds each emitted 14,317 MIR function bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
+Run `python3 tests/release-mir/check.py --full target/release-proofs` in a fresh output directory after caching the [host-only declaration reader dependencies](tests/release-mir/README.md#value-operations-across-the-release). The release builds each emitted 14,318 MIR function bodies including generated code and dependencies. Every executable in the two full installations matched its corresponding proof build byte for byte.
 
 [Control flow](tests/release-mir/README.md#control-flow) passed for every inventoried function body. Lean checks the bound on local transfers between loop visits. A separate rustc validation build matched every function body and all 28 full-profile executable hashes. The counts below exclude control-flow-only results. Each body counts once in the distinct total regardless of how much of its behavior the local claim covers.
 
-[Operand availability](tests/release-mir/README.md#operand-availability) checks all 14,317 bodies per target. The 3,326 shared graph contracts include 325 PID 1 bodies and 1,238 other bodies with Try paths. The remaining 1,763 now each have a checked local-storage trace and a rejected mutation. These checks cover whole-local uses, assignments, moves, storage changes and conditional cleanup under the documented assumptions. They do not prove functional equivalence to the named contracts or memory safety through aliases.
+[Operand availability](tests/release-mir/README.md#operand-availability) checks all 14,318 bodies per target. The 3,328 shared graph contracts include 325 PID 1 bodies and 1,239 other bodies with Try paths. The remaining 1,764 now each have a checked local-storage trace and a rejected mutation. These checks cover whole-local uses, assignments, moves, storage changes and conditional cleanup under the documented assumptions. They do not prove functional equivalence to the named contracts or memory safety through aliases.
 
-[Arithmetic assertion checks](tests/release-mir/README.md#bounds-division-and-remainder-assertions) follow 4,005 ARM64 and 3,998 x86_64 assertion conditions to their producers. Each target includes 2,049 sites in 431 of the 1,763 bodies above. Four altered predicates failed in Lean per target. This verifies how emitted checks classify their operands. Proving that a caller always supplies valid inputs is separate.
+[Arithmetic assertion checks](tests/release-mir/README.md#bounds-division-and-remainder-assertions) follow 4,005 ARM64 and 3,998 x86_64 assertion conditions to their producers. Each target includes 2,049 sites in 431 of the 1,764 bodies above. Four altered predicates failed in Lean per target. This verifies how emitted checks classify their operands. Proving that a caller always supplies valid inputs is separate.
 
-The [return checks](tests/release-mir/README.md#result-assignments-and-error-returns) require a live result at each explicit use and normal return in 12,631 bodies per target. They account for 54 moves out of the return place on each architecture. They also follow 7,415 ARM64 and 7,413 x86_64 Try branches and check result preservation after 7,401 ARM64 and 7,399 x86_64 error conversions across 1,809 bodies on each target under the documented cleanup assumptions. These counts overlap the local checks.
+The [return checks](tests/release-mir/README.md#result-assignments-and-error-returns) require a live result at each explicit use and normal return in 12,631 bodies per target. They account for 54 moves out of the return place on each architecture. They also follow 7,418 ARM64 and 7,416 x86_64 Try branches and check result preservation after 7,404 ARM64 and 7,402 x86_64 error conversions across 1,810 bodies on each target under the documented cleanup assumptions. These counts overlap the local checks.
 
 | Functional checks on release MIR | ARM64 | x86_64 |
 | --- | ---: | ---: |
@@ -655,7 +655,7 @@ The [return checks](tests/release-mir/README.md#result-assignments-and-error-ret
 | [Fetch and accounts](tests/release-mir/README.md#fetch-and-accounts) | 145 | 145 |
 | [Platform operations](tests/release-mir/README.md#platform-operations) | 178 | 178 |
 | [Startup and PID 1](tests/release-mir/README.md#startup-and-pid-1) | 7 | 7 |
-| [File and environment bindings](tests/release-mir/README.md#file-and-environment-bindings) | 143 | 143 |
+| [File and environment bindings](tests/release-mir/README.md#file-and-environment-bindings) | 144 | 144 |
 | [Linux platform calls](tests/release-mir/README.md#linux-platform-calls) | 100 | 100 |
 | [Interfaces and paths](tests/release-mir/README.md#interfaces-and-paths) | 65 | 65 |
 | [Console tools and dispatch](tests/release-mir/README.md#console-tools-and-dispatch) | 75 | 75 |
@@ -663,7 +663,7 @@ The [return checks](tests/release-mir/README.md#result-assignments-and-error-ret
 | [Volumes and mount tables](tests/release-mir/README.md#volumes-and-mount-tables) | 100 | 100 |
 | [File utilities and streaming codecs](tests/release-mir/README.md#file-utilities-and-streaming-codecs) | 109 | 109 |
 | [Listings and filesystem usage](tests/release-mir/README.md#listings-and-filesystem-usage) | 83 | 83 |
-| [File operations and attributes](tests/release-mir/README.md#file-operations-and-attributes) | 83 | 83 |
+| [File operations and attributes](tests/release-mir/README.md#file-operations-and-attributes) | 84 | 84 |
 | [Transfers and command operands](tests/release-mir/README.md#transfers-and-command-operands) | 103 | 103 |
 | [Text streams and pagination](tests/release-mir/README.md#text-streams-and-pagination) | 89 | 89 |
 | [Search and expression predicates](tests/release-mir/README.md#search-and-expression-predicates) | 86 | 86 |
@@ -754,7 +754,7 @@ The [return checks](tests/release-mir/README.md#result-assignments-and-error-ret
 | [Init filesystem calls and errors](tests/release-mir/fs_ops.py) | 25 | 25 |
 | [Diagnostic output and status](tests/release-mir/text_ops.py) | 35 | 35 |
 | [Packed fields, bit counts and reversal](tests/release-mir/packed.py) | 45 | 45 |
-| [Value operations](proofs/ValueMir.lean) | 4,693 | 4,693 |
+| [Value operations](proofs/ValueMir.lean) | 4,692 | 4,692 |
 | [Derived ordering](tests/release-mir/ordering.py) | 17 | 17 |
 | [Byte predicates across 18 crates](tests/release-mir/byte_rules.py) | 87 | 87 |
 | [Scalar fields and packed codec words](tests/release-mir/bit_fields.py) | 29 | 29 |
@@ -796,14 +796,14 @@ The [return checks](tests/release-mir/README.md#result-assignments-and-error-ret
 | [Startup, allocator and libc](tests/release-mir/README.md#process-entry-and-allocation) | 74 | 74 |
 | [System names and host identifiers](tests/release-mir/README.md#system-names-and-host-identifiers) | 19 | 17 |
 | Overlap | 37 | 37 |
-| Distinct checked bodies | 14,317 | 14,317 |
+| Distinct checked bodies | 14,318 | 14,318 |
 | Without a local check | 0 | 0 |
 
 The [declaration reader](tests/release-mir/types/src/main.rs) identified 1,590 automatically derived methods on named types per target. All matched checked bodies by crate, short type name and method, including multiplicity. These are already counted above. The [byte predicate proofs](tests/release-mir/README.md#scan-and-membership-decisions) cover all 256 byte inputs under the stated callee contracts.
 
 The [operand checks](tests/release-mir/README.md#closure-operands-filesystem-calls-diagnostics-and-packed-words) cover 658 calls under callee contracts, 61 response conversions, 79 comparisons, 54 projections or tuples and 29 record constructions. Three of the calls already have filesystem decision checks. The packed operations include four loop bodies with a bit-by-bit reversal proof and a decreasing bound.
 
-Each union includes all 751 emitted constant-evaluation function bodies and 266 compiler-generated Eq markers. Excluding those leaves 13,300 ordinary bodies per target. Reachability and whole-command behavior require separate checks. The full run verified 1,928 distinct value certificates and 32 disagreement witnesses per target. The word and scan checks include 74 theorems with thirteen mutation witnesses. The inventory links the additional functional checks to their certificates. The [streaming proofs](tests/release-mir/README.md#streaming-callbacks-and-adapters) cover individual callback effects under supplied inputs. The outer decoder loop remains open. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
+Each union includes all 751 emitted constant-evaluation function bodies and 266 compiler-generated Eq markers. Excluding those leaves 13,301 ordinary bodies per target. Reachability and whole-command behavior require separate checks. The full run verified 1,928 distinct value certificates and 32 disagreement witnesses per target. The word and scan checks include 74 theorems with thirteen mutation witnesses. The inventory links the additional functional checks to their certificates. The [streaming proofs](tests/release-mir/README.md#streaming-callbacks-and-adapters) cover individual callback effects under supplied inputs. The outer decoder loop remains open. Separate checks for [five archive functions](tests/archive-codecs/refine.py) and [seven M4 functions](tests/m4-mir.py) are excluded from this table.
 
 [Numbered backups](tests/release-mir/README.md#numbered-backups) now preserve occupied version names past the 64-bit boundary. With duplicate source basenames, only explicit numbered mode allows the second write. Each of the four Linux installations passed 170 backup checks. The [archive index](tests/qualification/README.md#probe-strength) distinguishes information-only probes from behavior checks for each installed name.
 
