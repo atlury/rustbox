@@ -310,7 +310,7 @@ on each architecture. All 107 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `d9644a94` executable set, 64 contracts pass all four checks.
+On the `1176bd2e` executable set, 64 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers the other
 41. There are 301 names in 31 families with incomplete inventories.
@@ -330,14 +330,18 @@ python3 tests/qualification/help_cases.py "$help" "$out" "$stage"
 ```
 
 The [version checks](versions.py) follow the 79 names that print the
-literal option `--version` in response to `--help`. This misses unlisted
-operations. Check the banner format and cross-installation byte agreement,
-including the separate formats for `getopt`, pkgconf and ACL and attribute
-tools. The author list is not independently verified. Require the normal
+literal option `--version` in response to `--help`. Also follow all eight
+names that reach the version check in `rust-init` before helper dispatch,
+including `agetty`, `getty`, `crontab`, `udhcpc`, `logger`, `syslogd` and
+`klogd`. Other unlisted operations may exist. Check the banner format
+and cross-installation byte agreement, including the separate formats
+for `getopt`, pkgconf and ACL and attribute tools. The author list is
+not independently verified. Require the normal
 status (one for `false`, zero otherwise), then the selected failure code
-(1, 2, 3 or 125) and exact diagnostic for each injected error. The four
-installations passed 316 cases with 1,264 paired schedules and 316
-one-byte limits. The checker rejected 14 damaged reports.
+(1, 2, 3 or 125) and exact stderr bytes for each injected error. The
+`rust-init` routes report a failed version write with status 1 and empty
+stderr. The four installations passed 348 cases with 1,392 paired
+schedules and 348 one-byte limits. The checker rejected 14 damaged reports.
 
 The [help checks](help_replay.py) reconcile all 1,238 statuses, streams
 and output hashes with the sweep, including the original `m4` path.
@@ -354,6 +358,16 @@ nonzero for `rust-init` on all four installations. It returned zero after
 losing required help on stderr. The same five failures occurred for each
 of `--help`, `-h` and `help`. The other 16 stderr writers retained their
 original rejection statuses.
+
+At `1176bd2e` all three spellings write the same bytes and return 1
+on incomplete output. Calling without arguments still fails on either
+write outcome. The aliases and missing argument add 12 calls, 48 paired
+schedules and 12 prefix checks beyond the all-name replay. The checker
+rejected 16 damaged reports, including silent failures. See the
+[write and exit proofs](../release-mir/README.md#from-output-requests-to-process-status).
+The installed PID 1 event checks passed in all four guests. Per target,
+the test builds passed 63 init, six ABI and two core unit tests, plus
+18 integration tests for accounts, conditions and ordering.
 
 ### Entry and identity commands
 
@@ -426,6 +440,17 @@ verify the error choice after grant lookup. Independent probes of `cp`,
 `mv`, `install` and `ginstall` still found misleading permission errors
 for missing destination parents. Both install names also misreported a
 non-directory parent. These four inventories remain open.
+
+Run the [separate regression](standard_cli.py) in the disposable sweep
+guest with `python3 /effects.py /full/usr/bin --copy-parents` and repeat
+with `/compact/usr/bin`. At `1176bd2e` it exits 1 for ten diagnostic
+failures in 28 checks per installation. Require the offending operand,
+the actual lookup error and no staging name. For each command, wait until
+it blocks writing the diagnostic, create the missing parent and a peer's
+destination, then drain or close the pipe. Both schedules preserved the
+source and peer state. The four drained messages repeat the errors seen
+in ordinary execution. These results are separate from the installed
+sweep totals.
 
 ### Directory-only removal
 
