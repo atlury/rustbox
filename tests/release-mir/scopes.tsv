@@ -18,7 +18,7 @@ rustbox_jq	eval_sink::{closure#14}	#when false	arg0
 rustbox_jq	value::<impl at applets/jq/src/value.rs:86:1: 86:12>::remove_at	remove	0
 rustbox_primitives	timeout::run::{closure#0}	format_verbose_signal	-1
 rustbox_primitives	run_checksum_applet::{closure#4}::{closure#7}	encode_base64_std	-1
-rustbox_primitives	processes::run::{closure#8}	#apply	arg0
+rustbox_primitives	processes::run::{closure#11}	#apply	arg0
 rustbox_sed	exec::<impl at applets/sed/src/exec.rs:93:1: 93:11>::closedown	#option 1	2
 rustbox_sedes	regex::<impl at engines/sedes/src/regex.rs:65:1: 65:11>::loose	relax	-1
 rustbox_sys	resolver::<impl at crates/rustbox-sys/src/primitives/resolver.rs:148:1: 148:15>::download::{closure#2}::{closure#2}	#when true	arg0

@@ -6,7 +6,8 @@ from pathlib import Path
 import re
 import sys
 
-index, *logs = map(Path, sys.argv[1:])
+profile_run = sys.argv[1:2] == ['--profile']
+index, *logs = map(Path, sys.argv[2 if profile_run else 1:])
 jobs = json.loads((index / 'jobs.json').read_bytes())
 with (index / 'commands.csv').open() as src:
     installed = {r['command'] for r in csv.DictReader(src) if r['installed'] == '1'}
@@ -25,6 +26,8 @@ def results(log, stage, candidate=False):
         outcome = 'pass' if status == 'ok' else 'fail'
         if '::getconf::' in name and ('MISSING getconf' in body or 'getconf' not in installed):
             outcome = 'unavailable'
+        if (suite,name) in rows:
+            raise ValueError(f'duplicate test {name}')
         rows[suite, name] = outcome
     bad = re.findall(r'^MISMATCH (\d+) ', body, re.M)
     if not set(bad) <= {str(i) for i in range(1, len(jobs) + 1)}:
@@ -34,10 +37,26 @@ def results(log, stage, candidate=False):
     for i in range(1, len(jobs) + 1):
         rows['oracle', str(i)] = 'fail' if str(i) in bad else 'pass'
     for name, rc in re.findall(r'^SCRIPT (\w+) (\d+)$', body, re.M):
+        if ('script',name) in rows:
+            raise ValueError(f'duplicate script {name}')
         rows['script', name] = 'pass' if rc == '0' else 'fail'
     counts = Counter(k for k, _ in rows)
     if counts != dict(registered=693, alternate=41, oracle=len(jobs), script=8):
         raise ValueError(counts)
+    if candidate and profile_run:
+        if (body.count('OBLIGATIONS 57 and descriptor follow passed\n') != 1
+                or body.count('38 boundary checks passed\n') != 1
+                or body.count('test result: ok. 734 passed; 0 failed; 0 ignored;') != 1):
+            raise ValueError(f'incomplete Linux fixture checks in {log} {stage}')
+        extra = text.split('SUITE_RC 0\n')
+        if (len(extra)!=2 or extra[1].count(begin)!=1 or extra[1].count(end)!=1
+                or extra[1].count('EXTENDED_RC 0\n')!=1):
+            raise ValueError(f'incomplete suite in {log}')
+        extended = extra[1].split(begin)[1].split(end)[0]
+        for required in ('DIRECT 1586 failed 0\n','SUBCOMMAND_ERRORS 0\n',
+                         'test result: ok. 18 passed; 0 failed; 0 ignored;'):
+            if extended.count(required)!=1:
+                raise ValueError(f'missing {required!r} in {log} {stage}')
     if candidate:
         checks = re.findall(r'^CONTRACT (\w+)$', body, re.M)
         names = {name.rsplit('::', 1)[-1] for suite, name in rows if suite in ('registered', 'alternate')}
@@ -52,7 +71,8 @@ def results(log, stage, candidate=False):
 if len(logs) != 4:
     sys.exit('expected baseline and candidate logs for ARM64, then x86_64')
 failed = False
-with (index / 'results.csv').open('w', newline='') as f:
+output = index / ('profile.csv' if profile_run else 'results.csv')
+with output.open('w', newline='') as f:
     writer = csv.writer(f)
     writer.writerow(['arch', 'profile', 'suite', 'case', 'before', 'after'])
     for arch, old, new in [('aarch64', *logs[:2]), ('x86_64', *logs[2:])]:

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use rustbox_sys::primitives::{Access, Sys};
 use super::{options, stream, write_fd};
 use alloc::{boxed::Box, collections::VecDeque, string::String};
 
@@ -159,8 +160,9 @@ fn suffix(
     limit: usize,
     delim: Option<u8>,
     emit_old: bool,
+    follow: Option<&Sys>,
 ) -> Result<(), String> {
-    if limit == 0 {
+    if limit == 0 && follow.is_none() {
         return if emit_old {
             prefix(reader, 0, None, true)
         } else {
@@ -168,10 +170,12 @@ fn suffix(
         };
     }
     let mut buf = Box::new([0u8; 65536]);
-    if !emit_old
-        && let Some((size, blocks)) = reader.regular_size_and_blocks()
-        && size > 65536
-        && blocks > 0
+    let regular = reader.regular_size_and_blocks();
+    if follow.is_some() && regular.is_none() {
+        return Err("cannot follow this input".into());
+    }
+    if !emit_old && let Some((mut size, blocks)) = regular
+        && (follow.is_some() || size > 65536 && blocks > 0)
     {
         let mut start = size;
         if let Some(d) = delim {
@@ -185,7 +189,20 @@ fn suffix(
         } else {
             start = size.saturating_sub(limit as u64);
         }
-        return stream_range(reader, start, size, &mut buf[..]);
+        // Keep the observed EOF as the cursor. A rename cannot redirect this reader.
+        loop {
+            stream_range(reader, start, size, &mut buf[..])?;
+            let Some(sys) = follow else { return Ok(()) };
+            sys.nanosleep(1, 0).map_err(|_| "cannot wait for data")?;
+            let (next, _) = reader.regular_size_and_blocks().ok_or("cannot stat input")?;
+            start = if next < size {
+                write_fd(2, b"tail: file truncated\n")?;
+                0
+            } else {
+                size
+            };
+            size = next;
+        }
     }
     let mut pending = VecDeque::new();
     let mut units = 0usize;
@@ -261,6 +278,7 @@ pub(super) fn run(name: &[u8], mut args: &[&[u8]]) -> Result<(), String> {
             (b'q', b"silent"),
             (b'v', b"verbose"),
             (b'z', b"zero-terminated"),
+            (b'f', b"follow"),
         ],
         false,
         b"nc",
@@ -268,7 +286,7 @@ pub(super) fn run(name: &[u8], mut args: &[&[u8]]) -> Result<(), String> {
     if opt.info(if head {
         b"Usage: head [-qvz] [-n LINES | -c BYTES] [FILE...]\n"
     } else {
-        b"Usage: tail [-qvz] [-n LINES | -c BYTES] [FILE...]\n"
+        b"Usage: tail [-qvz] [-n LINES | -c BYTES] [FILE...]\n  -f, --follow  follow one named regular file by descriptor (end counts only)\n"
     })? {
         return Ok(());
     }
@@ -284,10 +302,14 @@ pub(super) fn run(name: &[u8], mut args: &[&[u8]]) -> Result<(), String> {
             n = n.saturating_sub(1);
         }
     }
-    if !head && !special && n == 0 {
-        stream::confine(&[])?;
-        return Ok(());
-    }
+    let follow = if opt.flags.contains(&b'f') {
+        if head || special || opt.operands.len() != 1 || opt.operands[0] == b"-" {
+            return Err("-f requires tail with one regular file and an end count".into());
+        }
+        Some(Sys::confine(Access::Env)?)
+    } else {
+        None
+    };
     let delim = records.then_some(if opt.flags.contains(&b'z') { 0 } else { b'\n' });
     let header = opt
         .flags
@@ -298,7 +320,15 @@ pub(super) fn run(name: &[u8], mut args: &[&[u8]]) -> Result<(), String> {
     if opt.operands.is_empty() {
         opt.operands.push(b"-");
     }
-    let files = stream::confine(&opt.operands)?;
+    let files = if follow.is_some() {
+        let files = stream::samples(&opt.operands)?;
+        if files[0].regular_size()?.is_none() {
+            return Err("can only follow a regular file".into());
+        }
+        files
+    } else {
+        stream::confine(&opt.operands)?
+    };
     let mut failed = false;
     let mut prior = false;
     for (path, file) in opt.operands.iter().zip(files) {
@@ -333,7 +363,7 @@ pub(super) fn run(name: &[u8], mut args: &[&[u8]]) -> Result<(), String> {
         if head != special {
             prefix(&reader, n, delim, !head)?;
         } else {
-            suffix(&reader, n, delim, head)?;
+            suffix(&reader, n, delim, head, follow.as_ref())?;
         }
     }
     if failed {

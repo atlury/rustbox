@@ -1,0 +1,145 @@
+"""Linux guest checks for archived tests that skip execution or ignore the result."""
+import os, select, subprocess, sys, tempfile, time
+from pathlib import Path
+
+stage = Path(sys.argv[1]).resolve(strict=True)
+if not __debug__ or sys.platform != 'linux' or stage not in (Path('/full/usr/bin'), Path('/compact/usr/bin')):
+    sys.exit('requires the disposable qualification guest with assertions')
+env = dict(PATH=str(stage), LC_ALL='C', TZ='UTC0')
+count = 0
+
+
+def run(cmd, data=b'', rc=0, out=b'', err=False, **kw):
+    global count
+    args = cmd.split() if isinstance(cmd,str) else cmd
+    p = subprocess.run([stage/args[0],*args[1:]],input=data,capture_output=True,timeout=6,env=env,**kw)
+    assert p.returncode==rc and bool(p.stderr)==err and (out is None or p.stdout==out), (args,p)
+    count += 1
+    return p.stdout
+
+
+def follow():
+    path = Path('stream')
+    path.write_bytes(b'x'*65536+b'\nlast\n')
+    p = subprocess.Popen([stage/'tail','-fn1',path],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    def expect(data):
+        assert select.select([p.stdout],[],[],5)[0], p.poll()
+        assert os.read(p.stdout.fileno(),4096)==data
+    try:
+        expect(b'last\n')
+        original = path.rename('old')
+        path.write_bytes(b'replacement\n')
+        with original.open('ab') as f:
+            f.write(b'append')
+        expect(b'append')
+        original.write_bytes(b'new\n')
+        expect(b'new\n')
+    finally:
+        p.terminate()
+        left,err = p.communicate(timeout=5)
+    assert p.returncode==-15 and not left and err==b'tail: file truncated\n', (left,err)
+    for args in ('-n0 missing','-c0 missing','-f','-f -','-f stream old','-f -n +1 old','-f pipe'):
+        run('tail '+args,rc=1,err=True)
+    run('head -f stream',rc=1,err=True)
+    run('tail -n0 stream')
+    run('tail -c0 stream')
+
+
+def identity(f):
+    s = f.lstat()
+    return s.st_uid,s.st_gid
+
+
+def ownership():
+    folder = Path('tree')
+    folder.mkdir()
+    f,g,link = folder/'a',folder/'b',Path('sym')
+    f.write_bytes(b'a')
+    g.write_bytes(b'b')
+    link.symlink_to(f)
+    for cmd,new in [('chown',(0,42)),('chgrp',(41,0))]:
+        for args,targets in [('root tree/a tree/b',[f,g]),('-h root sym',[link]),
+                             ('0 tree/a',[f]),('-R root tree',[folder,f,g])]:
+            for target in (folder,f,g,link):
+                os.chown(target,41,42,follow_symlinks=False)
+            run(cmd+' '+args)
+            for target in (folder,f,g,link):
+                assert identity(target)==(new if target in targets else (41,42)), (cmd,args,target,identity(target))
+    os.chown(f,41,42)
+    run('chown :root tree/a')
+    assert identity(f)==(41,0)
+    run('chown root:root tree/a')
+    assert identity(f)==(0,0) and f.read_bytes()==b'a' and g.read_bytes()==b'b'
+    run('unlink tree/a tree/b',rc=1,err=True)
+    assert f.read_bytes()==b'a' and g.read_bytes()==b'b'
+    run("rm -i tree/a",b"y\n",rc=1,err=True)
+    assert f.read_bytes()==b"a"
+    os.chown(folder,0,0)
+    for answer in (b'',b'n\n',b'y\n'):
+        run('rm -i tree/a',answer,err=True)
+        assert f.exists()==(answer!=b'y\n') and g.read_bytes()==b'b'
+    Path('empty').mkdir()
+    run('rm -d empty')
+    assert not Path('empty').exists()
+    before = g.stat().st_mtime_ns
+    run(['touch','-d','2023-01-15 12:00:00','tree/b'],rc=1,err=True)
+    assert g.stat().st_mtime_ns==before
+    os.chown(g,0,0)
+    run(['touch','-d','2023-01-15 12:00:00','tree/b'])
+    assert g.stat().st_mtime==1673784000 and g.read_bytes()==b'b'
+
+
+def processes():
+    with subprocess.Popen(['/bin/sleep','60'],preexec_fn=lambda: os.setresuid(0,3022,3022),start_new_session=True) as task:
+        try:
+            pid = str(task.pid)
+            for selector in ('-u 3022','--user=3022','-u 3022 -u 3022'):
+                run('ps '+selector+' -o pid=,euid=',out=(pid+' 3022\n').encode())
+            for selector in ('-u root','-u 0','-u root,3022','-u root -p '+pid):
+                rows = run('ps '+selector+' -o pid=,uid=',out=None).splitlines()
+                assert b'1 0' in rows and ((pid+' 3022').encode() in rows)==('3022' in selector or '-p' in selector)
+                assert len(rows)==len(set(rows))
+            for value in ('nonexistent-user','root,','root,,3022'):
+                run('ps -u '+value,rc=1,err=True)
+            run('kill -s 0 '+pid)
+            run('kill -0 1')
+            run('kill -s 0 $$',rc=1,err=True)
+            for n,args in enumerate(('-p '+pid,'-p '+pid,'-g '+pid),10):
+                run('renice '+('-n ' if n==11 else '')+str(n)+' '+args,out=None)
+                assert os.getpriority(os.PRIO_PROCESS,task.pid)==n
+        finally:
+            task.terminate()
+    with subprocess.Popen(['/bin/sleep','60'],user=3022,group=3022) as task:
+        try:
+            run('renice 14 -u 3022',out=None)
+            assert os.getpriority(os.PRIO_PROCESS,task.pid)==14
+        finally:
+            task.terminate()
+    run('nice -n -5 true')
+    run('nohup echo test',out=b'test\n')
+    run('xargs -p echo',b'unconfirmed\n',rc=1,err=True)
+    start = time.monotonic()
+    run('sleep 0.1')
+    assert time.monotonic()-start>=.095
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    os.chdir(tmp)
+    os.mkfifo('pipe')
+    follow()
+    ownership()
+    processes()
+    run('id root',out=b'uid=0(root) gid=0(root) groups=0(root)\n')
+    run('who am i')
+    run('who -m')
+    run('logname',rc=1,err=True)
+    run('tty',rc=1,out=b'not a tty\n')
+    run('tty -s',rc=1)
+    master,slave = os.openpty()
+    try:
+        run('tty',stdin=slave,data=None,out=os.ttyname(slave).encode()+b'\n')
+        run('tty -s',stdin=slave,data=None)
+    finally:
+        os.close(slave)
+        os.close(master)
+print('OBLIGATIONS',count,'and descriptor follow passed')

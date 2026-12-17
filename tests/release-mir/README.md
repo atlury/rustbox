@@ -523,10 +523,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,314 | 14,314 |
-| Blocks | 275,782 | 275,764 |
-| Blocks in bodies with local checks | 275,782 | 275,764 |
-| Acyclic bodies | 12,447 | 12,448 |
+| Function bodies | 14,318 | 14,318 |
+| Blocks | 275,935 | 275,917 |
+| Blocks in bodies with local checks | 275,935 | 275,917 |
+| Acyclic bodies | 12,451 | 12,452 |
 | Cyclic bodies | 1,867 | 1,866 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -581,10 +581,10 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,314 | 14,314 |
-| Block and flag combinations | 291,449 | 291,431 |
-| Explicit non-consuming uses including value returns | 234,077 | 233,890 |
-| Consuming uses including whole drops | 225,656 | 225,646 |
+| Functions | 14,318 | 14,318 |
+| Block and flag combinations | 291,602 | 291,584 |
+| Explicit non-consuming uses including value returns | 234,157 | 233,970 |
+| Consuming uses including whole drops | 225,773 | 225,763 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
 | Blocks in the 1,761-body subset | 69,717 | 69,704 |
 | Independently rejected mutations in that subset | 1,761 | 1,761 |
@@ -640,13 +640,13 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,626 bodies per target, `Flow.result` checks that the return place
+For 12,630 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
 orders right-hand operands before the store. A call writes its destination
 on the normal edge. The verifier rejects a read added before the first
-assignment and a move inserted before return. Of these bodies, 12,609
+assignment and a move inserted before return. Of these bodies, 12,613
 have an explicit assignment. The remaining 17 have no normal return
 instruction. The 1,688 unit or unit-like bodies are excluded.
 
@@ -660,19 +660,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,411 ARM64 and 7,409 x86_64
+[The error reader](residual.py) checks all 7,420 ARM64 and 7,418 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,312 and 5,311 cases respectively. The remaining successful
+Continue in 5,318 and 5,317 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,809 bodies on each target there are 7,397
-conversions on ARM64 and 7,395 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,809 bodies on each target there are 7,406
+conversions on ARM64 and 7,404 on x86_64. Of these, 200 use constant Err
 and 603 use None on each target. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
 entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
@@ -2232,6 +2232,28 @@ numeric ownership, user attributes and named ACLs. Setting a user attribute
 on a test file just transferred to uid 200 failed with EACCES. The passing
 attribute round trips use files owned by the caller. Cross-owner writes,
 copy races and physical extent layout remain outside this result.
+
+### Following an open file
+
+[The reader](follow.py) checks the release graph for `suffix` and projects
+one iteration from a range write to the next cursor update or exit.
+[Lean](Follow.lean.in) compares the event order against the write, wait,
+stat and diagnostic outcomes for arbitrary observed lengths. It checks
+the arithmetic bounds separately and proves a list identity for an
+append to an unchanged prefix. Six altered branches must fail per target.
+
+[FollowAppend](../../proofs/FollowAppend.tla) models an append-only file,
+a reader starting at record two, one possible rename and terminal faults.
+With weak reader fairness and up to five records, TLC checks that the
+reader catches up or fails, never switches files and stops output after
+failure. Removing descriptor pinning must break the prefix invariant.
+
+The implementation polls once a second. It follows one named regular
+file by descriptor with end-relative line or byte counts. It rejects
+stdin, multiple names, FIFOs and start-relative counts in follow mode.
+There is no guarantee of detecting truncation followed by regrowth
+between samples, or of delivering bytes concurrently rewritten during
+a read. A short positional read is an error.
 
 ### Link and unlink
 
@@ -5928,14 +5950,14 @@ leave the general parser and patch placement algorithms open.
 
 ## Closure operands, filesystem calls, diagnostics and packed words
 
-The [operand reader](bindings.py) checks 881 bodies per architecture using
+The [operand reader](bindings.py) checks 882 bodies per architecture using
 724 distinct Lean certificates. It reads closure patterns at the source span
 and single-expression functions from the expanded Rust syntax tree. The
 reader separately traces argument registers, captures, declaration fields,
 reborrows and temporaries through straight-line MIR. Lean compares the source
 operands with the values obtained by following those bindings.
 
-* 657 calls preserve the ordered request and response under a returning
+* 658 calls preserve the ordered request and response under a returning
   callee contract. The reader checks the printed target against the Rust
   spelling and trusts rustc for method resolution, shortened paths and types.
 * 62 other calls check the conversion of each possible response to a Boolean

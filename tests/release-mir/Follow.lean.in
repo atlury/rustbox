@@ -1,0 +1,33 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | send | sleep | size | warn | reset | advance | fail | done
+  deriving DecidableEq
+
+def step (old new : Nat) (follow writeError sleepError statError warnError : Bool) :
+    List Event := @back@
+
+def spec (old new : Nat) (follow writeError sleepError statError warnError : Bool) : List Event :=
+  if writeError then [.send,.fail]
+  else if !follow then [.send,.done]
+  else if sleepError then [.send,.sleep,.fail]
+  else if statError then [.send,.sleep,.size,.fail]
+  else if old ≤ new then [.send,.sleep,.size,.advance]
+  else if warnError then [.send,.sleep,.size,.warn,.fail]
+  else [.send,.sleep,.size,.warn,.reset,.advance]
+
+theorem back (old new : Nat) (f w s t d : Bool) :
+    step old new f w s t d = spec old new f w s t d := by
+  cases w <;> cases f <;> cases s <;> cases t <;> cases d <;>
+    simp [step, spec, ← Nat.not_le] <;> split <;> rfl
+
+-- Under stable reads, unchanged prefixes are emitted exactly once across appends.
+theorem append (seen added : List UInt8) :
+    seen ++ (seen ++ added).drop seen.length = seen ++ added := by simp
+
+theorem range (old new : Nat) :
+    let first := if new < old then 0 else old
+    first ≤ new ∧ first + (new-first) = new ∧ (new < old → new-first = new) := by
+  dsimp
+  split <;> omega

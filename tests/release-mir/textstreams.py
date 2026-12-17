@@ -58,7 +58,7 @@ def validate(arch, files, out):
              "stream_mb_files stream_range suffix tac unescape").split()
     files = [p for p in files if p.name.startswith("rustbox_primitives-") and "fn cat_show_byte(" in p.read_text()]
     hits = certify(arch, out, files, "textstreams", "TextStreams", "TextStreamsConstants",
-                   crates, 68, names, ["walk"], scope)
+                   crates, 69, names, ["walk"], scope)
     path, = files
     blocks, = [graph(b).splitlines() for _, s, b in bodies(path.read_text()) if s.startswith("fn cat_show_byte(")]
     # The caller handles line ends. Compare the encoder itself on its entire domain.

@@ -173,13 +173,14 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
                 (b'f', b""),
                 (b'l', b""),
                 (b'p', b"pid"),
+                (b'u', b"user"),
                 (b'P', b"ppid"),
                 (b'o', b"format"),
                 (b'C', b""),
                 (128, b"no-headers"),
             ],
             false,
-            b"pPoC",
+            b"pPoCu",
         )?
     } else {
         options(
@@ -202,7 +203,7 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         )?
     };
     if p.info(if ps {
-        b"ps [-eAafl] [-p PIDS] [--ppid PIDS] [-C NAME] [-o COLUMNS] [--no-headers]\n"
+        b"ps [-eAafl] [-p PIDS] [-u USERS] [--ppid PIDS] [-C NAME] [-o COLUMNS] [--no-headers]\n"
     } else if kill {
         b"pkill [-SIGNAL|--signal SIGNAL] [-xficno] [-P PIDS] [PATTERN]\n"
     } else {
@@ -287,6 +288,25 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         });
     }
     let sys = Sys::confine(Access::Env)?;
+    let mut users = Vec::new();
+    let mut passwd = None;
+    for list in values(b'u') {
+        for user in core::str::from_utf8(list).map_err(|_| "invalid user")?.split([',', ' ']) {
+            if user.is_empty() {
+                return Err("empty user".into());
+            }
+            let id = if let Ok(id) = user.parse::<u32>() {
+                id
+            } else {
+                if passwd.is_none() {
+                    passwd = Some(sys.env_file(b"/etc/passwd").map_err(|_| "cannot read passwd")?);
+                }
+                rustbox_core::passwd::lookup_passwd_by_name(passwd.as_deref().unwrap_or_default(), user.as_bytes())
+                    .ok_or("unknown user")?.uid
+            };
+            users.push(id);
+        }
+    }
     let (me, uid) = (sys.getpid() as u32, sys.geteuid());
     let tree = if kill {
         KernelTree(stream::signal_tree(signum)?)
@@ -294,7 +314,7 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         KernelTree::open(b"/proc")?
     };
     let mine =
-        ps && selected.is_empty() && parents.is_empty() && !has(b'e') && !has(b'A') && !has(b'C') && !has(b'a');
+        ps && selected.is_empty() && users.is_empty() && parents.is_empty() && !has(b'e') && !has(b'A') && !has(b'C') && !has(b'a');
     let tty = if mine {
         task(&tree, me, false, false)
             .ok_or("cannot inspect self")?
@@ -312,7 +332,8 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
             && !all
             && !selected.is_empty()
             && parents.is_empty()
-            && !has(b'C')
+            && users.is_empty()
+            && !has(b'a') && !has(b'C')
             && !selected.contains(&pid)
         {
             continue;
@@ -328,13 +349,14 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result<(), String> {
         } else {
             None
         };
-        let Some(mut t) = task(&tree, pid, want_args, want_uid || mine) else {
+        let Some(mut t) = task(&tree, pid, want_args, want_uid || mine || !users.is_empty()) else {
             continue;
         };
         if ps {
             if !(all
                 || has(b'a') && t.tty != 0 && t.sid != t.pid
                 || mine && t.uid == Some(uid) && t.tty == tty
+                || t.uid.is_some_and(|id| users.contains(&id))
                 || selected.contains(&pid)
                 || parents.contains(&t.ppid)
                 || values(b'C').any(|n| n == t.comm))

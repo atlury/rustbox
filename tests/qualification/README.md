@@ -6,6 +6,73 @@ Generated rows can repeat the same invocation thousands of times. A matching
 invocation carries no automatic credit for the associated prose or an entire
 standard.
 
+## Linux fixture profile
+
+Keep the historical runner and the Linux fixture runner separate. The
+[preparation script](prepare_profile.py) checks the hashes of the three
+source files it adapts, works on a private copy and emits `changes.diff`
+for review. No archived source or original result is replaced.
+
+| Per installation | Original archive | Linux fixture profile |
+| --- | ---: | ---: |
+| Registered Rust tests | 690/693 | 693/693 |
+| Alternate sed suite | 16/41 | 41/41 |
+| GNU comparisons | 119/119 | 119/119 |
+| Independent checks of disputed cases | 28/28 | 28/28 |
+| Standalone scripts | 8/8 | 8/8 |
+
+Both runners used the same full and compact executables in ARM64 and
+x86_64 QEMU guests. The original case outcomes matched the preceding
+release exactly. The 28 differences between runners are fixture or
+expectation changes, with no new credit against the original assertions.
+
+* The alternate sed suite expects complete lines. Supply those in 23
+  fixtures. [Independent checks](contracts.py) retain unterminated input
+  alongside complete lines and compare the results with GNU sed.
+  Require success for both forms of in-place editing in both suites.
+* Both matching syscall definitions must be printed. The reverse test uses
+  the newline from the final hold-space record. Check the actual Rustbox
+  version banner without claiming GNU compatibility.
+* Declare the AWK file with `--input`, stop the loop on a nonpositive
+  read and keep the EOF and reopen assertions. Supply both escaping
+  layers for a literal ampersand. Independent checks still cover a
+  denied read and the single-escape input.
+
+A Rust test can exit successfully without checking the result. For example,
+the archive's `tail -f` test only creates a file. [Additional checks](obligations.py)
+require 57 command outcomes and a running file follower in each guest.
+They exercise prompt refusal, ownership and permission failures, timestamps,
+process selection and priorities, signals, pipes and terminals. The follower
+must stay on the original descriptor across a rename, emit appended bytes
+and restart at zero after an observed shrink. The checks also reject a
+missing input to `tail -n0` and `tail -c0`. This work does not establish
+that every assertion elsewhere in the archive is sufficient.
+
+Prepare the two Linux binaries from the repository root with the same
+toolchain and linkers used for the archived driver below.
+
+```sh
+python3 tests/qualification/prepare_profile.py "$work/profile"
+for arch in aarch64 x86_64; do
+  cargo test --frozen --manifest-path "$work/profile/Cargo.toml" \
+    --target "$arch-unknown-linux-musl" --release --no-run || exit 1
+done
+```
+
+Run the [guest procedure](#reproduce) twice, using the archived `posix`
+executable first and the matching `profile` executable as /qa/posix
+second. Include `obligations.py` in both. Pass the resulting logs in pairs.
+
+```sh
+python3 tests/qualification/report.py --profile "$OUT" \
+  arm.raw arm.adapted x86.raw x86.adapted
+```
+
+This writes `profile.csv`. The separate raw comparison still writes
+`results.csv` and exits nonzero for the historical failures. Profile mode
+also requires the direct checks, properties, guest exit codes and absence
+of failed property subprocesses.
+
 ## Exact names and behavior
 
 The full installation at `f84ca178` had 310 executable names including
