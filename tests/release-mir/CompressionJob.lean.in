@@ -3,7 +3,7 @@ namespace Checked
 inductive Op where
   | tar | again | strip | reject | append | collect | stat | fail | next | read | setDict
   | fstat | ok | output | claim | moveAside | inspect | unlinkHeld | restore | report | done | direct | limited | parallel | encode
-  | lookup | openDir | syncDir | syncFile | visit | flush | exceptLegacy | copy
+  | key | insert | lookup | openDir | syncDir | syncFile | visit | flush | exceptLegacy | copy
   deriving DecidableEq
 abbrev Trace := List Op
 
@@ -13,7 +13,11 @@ def pop (two noOut multi stdout sentinel : Bool) : Bool := @pop@
 def takeSecond (multi test decode all stdout sentinel noOut : Bool) :=
   pop true noOut (multi || autoMulti test decode true all) stdout sentinel
 def accept (explicit stdout named single : Bool) : Bool := @accept@
-def collision (many stdout statErr more named alias : Bool) : Trace := @collision@
+abbrev Key := Nat × Nat × List UInt8
+def outputKey (dev ino : Nat) (leaf : List UInt8) : Key := @key@
+def identify (lookupErr statErr : Bool) : Trace := @identify@
+def collision (many stdout statErr more pipe keyErr fresh alias : Bool) : Trace := @collision@
+def checkTarget := collision true false false true false
 def xzSize (n : Nat) : Prop := @xz@
 def dictSize (n : Nat) : Prop := @zstd@
 def dictionary (regular sized alias io : Bool) : Trace := @dictionary@
@@ -59,10 +63,35 @@ theorem compressRun : ∀ m t d a s k o,
     (m || t || (d && a) || (s && !k)) = true → takeSecond m t d a s k o = false := by decide +kernel
 theorem conflicts : ∀ e s n one,
     accept e s n one = (!e || (one && !(s && n))) := by decide +kernel
-theorem collisions : ∀ err more named alias,
-    collision true false err more named alias =
-      if err then [.collect,.fail] else if !more then [.collect,.next] else
-      if !named then [.collect,.again] else [.collect,.stat,if alias then .reject else .again] := by decide +kernel
+theorem keyFields (d i : Nat) (n : List UInt8) : outputKey d i n = (d,i,n) := rfl
+
+theorem lookup : ∀ l s, identify l s =
+    if l then [.lookup,.fail] else [.lookup,.fstat,if s then .fail else .ok] := by decide +kernel
+
+theorem collisions : ∀ many stdout err more pipe bad fresh alias,
+    collision many stdout err more pipe bad fresh alias =
+      if !many || stdout then [.next] else if err then [.collect,.fail] else
+      if !more then [.collect,.next] else if pipe then [.collect,.again] else
+      if bad then [.collect,.key,.fail] else if !fresh then [.collect,.key,.insert,.reject]
+      else [.collect,.key,.insert,.stat,if alias then .reject else .again] := by
+  intro many stdout
+  cases many <;> cases stdout <;> decide +kernel
+
+-- Named jobs after input collection. Use BTreeSet insertion's membership
+-- contract and hold parent identities fixed over the batch.
+def scan (seen : List Key) : List Key → Bool
+  | [] => (collision true false false false false false false false).contains .next
+  | k :: ks => (checkTarget false (!(seen.contains k)) false).contains .again && scan (k::seen) ks
+
+theorem batch (ks seen : List Key) :
+    scan seen ks = true ↔ ks.Nodup ∧ ∀ k ∈ ks, k ∉ seen := by
+  induction ks generalizing seen with
+  | nil => simp [scan,collision]
+  | cons x xs ih =>
+    have step : ∀ f, (checkTarget false f false).contains .again = f := by decide +kernel
+    rw [scan,step,Bool.and_eq_true,ih]
+    simp only [Bool.not_eq_true',List.nodup_cons,List.mem_cons]
+    grind
 
 theorem optionLevel (n : Nat) : xzSize n ↔ 4096 ≤ n ∧ n ≤ 67108864 := by rfl
 theorem dictBound (n : Nat) : dictSize n ↔ 1 ≤ n ∧ n ≤ 8388608 := by rfl
@@ -167,6 +196,19 @@ theorem bounded (busy : Nat → Bool) (i n : Nat) :
         rw [show i+1+j = i+(j+1) by omega]
         exact rest (j+1) (by omega)
 
+-- The fault suite occupies a contiguous prefix of sibling names.
+theorem firstFree (used n i : Nat) :
+    search (fun j => decide (j < used)) i n =
+      if max i used < i+n then some (max i used) else none := by
+  induction n generalizing i with
+  | zero => rw [search]; split <;> first | omega | rfl
+  | succ n ih =>
+    rw [search]
+    by_cases h : i < used
+    · simp [h,attempt,inspectHeld,ih]
+      split <;> split <;> first | omega | congr 1 <;> omega
+    · simp [h,attempt,inspectHeld,show max i used = i by omega]
+
 -- The caller may see an entirely new occupant at the original name.
 -- After a successful claim the sibling is private. Interpret the projected
 -- operations with the non-overwriting rename and unlink error contracts.
@@ -180,6 +222,15 @@ def applyEffects (unlinkErr restoreErr : Bool) : Trace → Names → Names
       | .restore => if restoreErr then names else (names.2,none)
       | _ => names
     applyEffects unlinkErr restoreErr rest after
+
+-- Rebinding the source between claim and recovery commutes with
+-- inspection and unlink, which both act exclusively on the sibling.
+def trial (used : Nat) (failed bad same single size sec ns u r : Bool)
+    (atClaim replacement : Option Nat) : Nat × Trace × Names :=
+  let slot := search (fun j => decide (j < used)) 0 slots
+  let ops := inspectHeld slot.isSome failed false bad same single size sec ns u r
+  let names := if ops.contains .inspect then (replacement,atClaim) else (atClaim,none)
+  (slot.map (·+1) |>.getD slots, ops, applyEffects u r ops names)
 
 theorem retained (expected captured : Nat) (current : Option Nat)
     (bad single unlinkErr restoreErr : Bool)

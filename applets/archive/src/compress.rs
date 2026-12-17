@@ -291,8 +291,14 @@ pub(super) fn run(cmd: &[u8], args: &[&[u8]]) -> Result {
         let inputs: alloc::collections::BTreeSet<_> = src.iter()
             .map(|p| fs.stat(p, true).map(|st| ident(&st)).map_err(err))
             .collect::<Result<_>>()?;
+        // Distinct suffixes such as .tgz and .tar.gz can produce the same name.
+        let mut targets = alloc::collections::BTreeSet::new();
         for (_, dst, _) in &jobs {
-            if dst != b"-" && fs.stat(dst, false).is_ok_and(|st| inputs.contains(&ident(&st))) {
+            if dst == b"-" { continue; }
+            if !targets.insert(fs.output_key(dst).map_err(err)?) {
+                return Err(label(dst, "multiple inputs for one output"));
+            }
+            if fs.stat(dst, false).is_ok_and(|st| inputs.contains(&ident(&st))) {
                 return Err(label(dst, "output would replace another input"));
             }
         }

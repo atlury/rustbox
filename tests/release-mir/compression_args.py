@@ -49,8 +49,8 @@ def alias(r,name,pc):
             pc, = edges(r[pc])
             continue
         choices,default = arms(r[pc])
-        if pc in (843,848,103,89,97):
-            tag = {843:len(name)==6,848:len(name)==6,103:decode,89:len(name),97:len(name)}[pc]
+        if pc in (859,864,103,89,97):
+            tag = {859:len(name)==6,864:len(name)==6,103:decode,89:len(name),97:len(name)}[pc]
         else:
             k,n = re.search(r"\[(\d+) of (\d+)\]",r[pc][-1]).groups()
             require(int(n),len(name))

@@ -1,5 +1,5 @@
 """Release compression operand policy, dictionary validation and publication order."""
-import re
+import re, subprocess
 from abi import graph
 from values import bodies
 from compose import require
@@ -18,10 +18,10 @@ def promoted(text,run):
     require(test,"_3 = no_retag copy (*_2); _4 = no_retag copy ((*_1).0: &[u8]); "
             "_0 = core::slice::<impl [u8]>::ends_with(move _3, move _4) -> [return: bb1, unwind unreachable];\nreturn;")
     defs = {k:graph(b) for k,b in re.findall(
-        r"^const compress::(run(?:::\{closure#(?:2|10)\})?::promoted\[(?:0|1|2|4|10)\]): [^\n]+ = \{\n(.*?)^\}",
+        r"^const compress::(run(?:::\{closure#(?:2|10)\})?::promoted\[(?:0|1|2|4|5|10)\]): [^\n]+ = \{\n(.*?)^\}",
         text,re.S|re.M)}
     require(defs["run::promoted[10]"],'_1 = const b"stdout"; _0 = &_1; return;')
-    for i in (1,2,4):
+    for i in (1,2,4,5):
         require(defs[f"run::promoted[{i}]"],'_1 = const b"-"; _0 = &_1; return;')
     bounds = {}
     for i,key,ty in [(2,"xz","u32"),(10,"zstd","i64")]:
@@ -66,8 +66,8 @@ def extract(c):
                 f"::ne(move _{ref}, const compress::run::promoted[{prom}])" in r[pc][-1],True)
     fallback, = re.findall(r"_326 = const (true|false);",r[725][0])
     require(r[737][2],"_343 = (copy _292, move _344, move _326);")
-    require(r[802][2].startswith("_420 = copy (((_415 as Some)") and r[802][2].endswith(".2: bool);"),True)
-    require("_431 = &_420;" in r[802] and "remove: copy _431," in r[802][-2],True)
+    require(r[815][2].startswith("_433 = copy (((_428 as Some)") and r[815][2].endswith(".2: bool);"),True)
+    require("_444 = &_433;" in r[815] and "remove: copy _444," in r[815][-2],True)
     require(l[11][:2],["_79 = no_retag copy (_1.5: &bool);","_11 = copy (*_79);"])
     require(l[53][-1].startswith("switchInt(copy _11)"),True)
     sink,parent = c["sink"],c["syncParent"]
@@ -79,6 +79,26 @@ def extract(c):
     def dataOnly(op):
         flag, = re.findall(r"fsync_fd\(.*const (true|false)\)",op[-1])
         return flag
+    k = c["outputKey"]
+    require("::entry(copy _1, move _2, const true)" in k[0][-1],True)
+    require(k[4][2:4],["_3 = copy _17;","_4 = copy _18;"])
+    require(k[7][0],"_12 = copy (_3.0: i32);")
+    require("fstat_fd(move _11, move _12)" in k[7][-1],True)
+    require(k[10][:2],[f"_{19+i} = copy (((_9 as Continue).0: libc::stat).{i}: u64);" for i in range(2)])
+    require(k[10][-4],"_16 = move _4;")
+    fields = {"_19":"dev","_20":"ino"}
+    dev,ino = re.findall(r"copy (_[0-9]+)",k[10][-3])
+    require(k[10][-3],f"_15 = (copy {dev}, copy {ino}, move _16);")
+    # One set outside the job loop, keyed by the tuple's destination.
+    require(r[770][-1].startswith("_384 = ") and ">::new()" in r[770][-1],True)
+    require(r[773][0],"_386 = &_283;")
+    require(r[777][1],"_391 = &((*_459).1: alloc::vec::Vec<u8>);")
+    require(r[781][0] == "_395 = &mut _384;" and "deref(copy _391)" in r[781][-1],True)
+    for pc in (780,800):
+        require(r[pc],["goto -> bb775;"])
+    require("::eq(move _393, const compress::run::promoted[5])" in r[777][-1],True)
+    require("::output_key(move _399, move _400)" in r[782][-1],True)
+    require("::insert(move _395, move _403)" in r[786][-1],True)
     max64 = 2**64-1
     return dict(
         suffix=project(c["destination"],{0:"decode",6:"more",10:"matched",12:"empty",14:"slash",
@@ -96,8 +116,13 @@ def extract(c):
                         28:("single",1,2),29:"size",30:"mtime",31:"nanos",40:"unlinkErr",48:"restoreErr"},
                         {7:"fail",15:"moveAside",19:"fail",21:"inspect",39:"unlinkHeld",
                          42:"done",47:"restore",55:"report",56:"fail",57:"fail"},0,{58:"[.again]"}),
-        collision=project(r,{762:"many",763:"stdout",769:"statErr",775:"more",778:"named",782:"alias"},
-                          {767:"collect",780:"stat"},762,{791:"[.next]",788:"[.again]",783:"[.reject]",771:"[.fail]"}),
+        key=f"({fields[dev]}, {fields[ino]}, leaf)",
+        identify=project(k,{2:"lookupErr",9:"statErr"},{0:"lookup",5:"fail",7:"fstat",10:"ok",11:"fail"}),
+        collision=project(r,{762:"many",763:"stdout",769:"statErr",776:"more",779:"pipe",
+                           785:"keyErr",789:"fresh",796:"alias"},
+                          {767:"collect",782:"key",786:"insert",794:"stat",
+                           793:"reject",799:"reject",771:"fail",787:"fail"},762,
+                          {804:"[.next]",780:"[.again]",800:"[.again]"}),
         dictionary=project(c["job"],{0:("regular",32768,0),3:"sized",10:"alias",17:"io"},
                            {6:"fail",11:"fail",15:"read",19:"setDict",20:"fail"}),
         terminal=project(l,{1:"pipe",2:"test",3:"decode",4:"force",7:"tty"},{},0,{8:"false",11:"true"}),
@@ -118,7 +143,7 @@ def extract(c):
 def validate(arch,files,out):
     c,hits = group(files,arch,"ArchiveTools",len(NAMES),__name__,NAMES.__contains__)
     sysfiles = list(files[0].parent.glob("rustbox_sys-*.mir"))
-    parent,_ = group(sysfiles,arch,"FileBindings",1,__name__,{"syncParent"}.__contains__)
+    parent,_ = group(sysfiles,arch,"FileBindings",2,__name__,{"syncParent","outputKey"}.__contains__)
     c.update(parent)
     constants = promoted(files[0].read_text(),c["compressRun"])
     constants["effects"], = re.findall(r"^def staged : List Flags := (.*)$",
@@ -135,7 +160,13 @@ def validate(arch,files,out):
         ("compressRun",720,"bb725","bb721","requested true true true = false"),
         ("compressRun",722,"bb724","bb723","requested false false true = false"),
         ("compressRun",(725,0),"false","true","requested false false false = false"),
-        ("compressRun",782,"bb783","bb786","collision true false false true true true = [.collect,.stat,.reject]"),
+        ("outputKey",2,"bb5","bb4","identify true false = [.lookup,.fail]"),
+        ("outputKey",9,"bb11","bb10","identify false true = [.lookup,.fstat,.fail]"),
+        ("outputKey",(10,-3),"_20","_19","outputKey 1 2 [] = (1,2,[])"),
+        ("compressRun",785,"bb787","bb786","checkTarget true false false = [.collect,.key,.fail]"),
+        ("compressRun",789,"bb791","bb790","checkTarget false false false = [.collect,.key,.insert,.reject]"),
+        ("compressRun",793,"bb835","bb804","checkTarget false false false = [.collect,.key,.insert,.reject]"),
+        ("compressRun",796,"bb797","bb800","checkTarget false true true = [.collect,.key,.insert,.stat,.reject]"),
         ("job",10,"bb11","bb13","dictionary true true true false = [.fail]"),
         ("job",17,"bb20","bb19","dictionary true true false true = [.read,.fail]"),
         ("launch",7,"bb8","bb10","terminal true false false false true = false"),
@@ -190,3 +221,14 @@ def operands(r):
                     {},590,{599:"true",604:"false"}),
         accept=project(r,{623:"explicit",624:"stdout",626:"named",630:("single",1,0)},
                        {},623,{632:"false",636:"true"}))
+
+def observations(proofs,log,claims,count):
+    """Recheck guest observations against the release-specific Lean definitions."""
+    require(len(claims),count)
+    arch = log.name.split("-")[0]
+    source = proofs/arch/(arch+"-compressionjob.lean")
+    path = log.with_suffix(".lean")
+    path.write_text(source.read_text()+"\nopen Checked\n"+"\n".join(claims)+"\n")
+    with log.with_suffix(".proof").open("w") as output:
+        subprocess.run(["lean","-j2",path],check=True,stdout=output)
+    print(log.name,count,"observations checked by Lean")

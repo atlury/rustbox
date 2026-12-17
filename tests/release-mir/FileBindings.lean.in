@@ -343,3 +343,6 @@ theorem poll (n i : Nat) (h : n ≤ 8 ∧ i < n) : i < 8 := by omega
 theorem syncParent (lookup opened synced : Bool) :
     (if lookup then if opened then synced else false else false) = true ↔
       lookup ∧ opened ∧ synced := by simp
+
+theorem outputKey (d i d' i' : Nat) (n n' : List UInt8) :
+    (d,i,n) = (d',i',n') ↔ d = d' ∧ i = i' ∧ n = n' := by simp

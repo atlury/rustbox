@@ -718,6 +718,12 @@ impl<'a> Files<'a> {
         let dir = at2(base.0, parts(&rel).0, libc::O_RDONLY | libc::O_DIRECTORY)?;
         self.fsync_fd(dir.0, false)
     }
+    /// Directory entry identity, including names that do not exist yet.
+    pub fn output_key(&self, p: &[u8]) -> Result<(u64, u64, CString), i32> {
+        let (parent, name) = self.entry(p, true)?;
+        let st = self.fstat_fd(parent.0)?;
+        Ok((st.st_dev, st.st_ino, name))
+    }
 }
 fn take(fd: Fd) -> i32 {
     let raw = fd.0;

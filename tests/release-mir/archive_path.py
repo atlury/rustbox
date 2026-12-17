@@ -42,7 +42,7 @@ def read(arch, out):
     # Match the actual closure type at each construction to its emitted
     # body. For trait objects check the borrow and unsizing as well.
     for parent, child, var, ref, dst in (
-        ("compress::run", JOB, 425, None, None), (JOB, BODY, 41, None, None),
+        ("compress::run", JOB, 438, None, None), (JOB, BODY, 41, None, None),
         ("input", "input::{closure#0}", 21, None, None),
         (BODY, BODY+"::{closure#1}", 19, 18, 17),
         ("decode_limited", "decode_limited::{closure#1}", 21, 20, 19),
@@ -211,7 +211,7 @@ def paths(code, arch, limited, broken, flush, dictionary):
                 "...::close_fd(move _30, move _31)": close})
             require(sum("::close_fd(" in s for s in ops), 1)
             app, _ = run("compress::run", {**{f"_{i}": None for i in (7,13,18,19,23,24,252,259,273)},
-                "_447": False, "...(move _424, copy _418, move _425)": read}, 802)
+                "_460": False, "...(move _437, copy _431, move _438)": read}, 815)
             command, _ = run("combined", {"_34": b"zstd", "PtrMetadata(copy _34)": 4,
                 "compress::run(copy _34, move _35)": app}, 7)
             failed &= command

@@ -132,6 +132,15 @@ fn check(used: usize, capture: Option<FileStat>, fault: Fault, rebind: char, ste
         assert_eq!(result, Err(message));
     }
     assert_eq!(state.names, expected);
+    let st = capture.unwrap_or(SOURCE);
+    let id = |file: Option<&FileStat>| file.map_or(0, |s| (s.st_dev << 32) | s.st_ino);
+    println!("TRIAL {used} {fault:?} {rebind} {} {} {} {} {} {} {} {} {} {} {} {} {} {} -{} {} {}",
+        id(capture.as_ref()), id((rebind != '-').then_some(&NEW)),
+        id(state.names.get(PATH)), id(state.names.get(&slot(used+1))),
+        fault == Claim || capture.is_none(), fault == Stat, ident(&st) == ident(&SOURCE),
+        st.st_nlink == 1, st.st_size == SOURCE.st_size, st.st_mtime == SOURCE.st_mtime,
+        st.st_mtime_nsec == SOURCE.st_mtime_nsec, fault == Unlink, fault == Restore || rebind != '-',
+        state.attempts, state.steps, result.is_ok(), result.is_err_and(|s| s.contains("check this path")));
 }
 
 fn main() {
@@ -169,17 +178,19 @@ LIVE = r'''
 use rustbox_sys::primitives::{Access,Sys,Files as Inner,Job,FileStat};
 type Result = std::result::Result<(), String>;
 type Io<T> = std::result::Result<T, i32>;
-struct Files<'a>(Inner<'a>,bool);
+struct Files<'a>(Inner<'a>,bool,std::cell::RefCell<String>);
 impl Files<'_> {
     fn rename_noreplace(&self, a: &[u8], b: &[u8], no: bool) -> Io<()> {
+        self.2.borrow_mut().push(if a==b"src" { 'C' } else { 'R' });
         self.0.rename_noreplace(a,b,no)
     }
     fn stat(&self, p: &[u8], follow: bool) -> Io<FileStat> {
+        self.2.borrow_mut().push('S');
         let st = self.0.stat(p,follow)?;
         if self.1 { self.0.rename_noreplace(b"new",b"src",true)?; }
         Ok(st)
     }
-    fn unlink(&self, p: &[u8]) -> Io<()> { self.0.unlink(p) }
+    fn unlink(&self, p: &[u8]) -> Io<()> { self.2.borrow_mut().push('U'); self.0.unlink(p) }
 }
 fn main() {
     let mode = std::env::args().nth(1).unwrap();
@@ -189,7 +200,7 @@ fn main() {
     inner.prepare(&[b"src"], &outputs, b"", false, None).unwrap();
     inner.sync_parent(b"src").unwrap();
     assert!(inner.sync_parent(b"unlisted").is_err());
-    let fs = Files(inner, matches!(mode.as_str(), "delete" | "conflict"));
+    let fs = Files(inner, matches!(mode.as_str(), "delete" | "conflict"), Default::default());
     let reference = fs.0.stat(b"src",true).unwrap();
     if matches!(mode.as_str(), "edit" | "overwrite") {
         let fd = fs.0.open_truncate_target(b"src",false).unwrap();
@@ -207,7 +218,21 @@ fn main() {
         fs.0.rename_noreplace(b"src",b"kept",true).unwrap();
         fs.0.rename_noreplace(b"other",b"src",true).unwrap();
     }
+    let st = fs.0.stat(b"src",false).unwrap();
+    let id = |p: &[u8]| match fs.0.stat(p,false) {
+        Ok(s) => (u128::from(s.st_dev) << 64) | u128::from(s.st_ino),
+        Err(libc::ENOENT) => 0,
+        Err(e) => panic!("stat: {e}"),
+    };
+    let before = id(b"src");
+    let new = if fs.1 { id(b"new") } else { 0 };
     let outcome = retire(&fs,b"src",&reference);
+    let calls = fs.2.borrow();
+    println!("TRIAL 0 Live {mode} {before} {new} {} {} false false {} {} {} {} {} false {} {} -{} {} {}",
+        id(b"src"), id(b"src.~1~"), ident(&st)==ident(&reference), st.st_nlink==1,
+        st.st_size==reference.st_size, st.st_mtime==reference.st_mtime,
+        st.st_mtime_nsec==reference.st_mtime_nsec, fs.1, calls.matches('C').count(), calls,
+        outcome.is_ok(), outcome.as_ref().is_err_and(|s| s.contains("check this path")));
     match mode.as_str() {
         "restore" | "edit" | "overwrite" => assert_eq!(outcome.unwrap_err(),"input changed"),
         "delete" => outcome.unwrap(),
@@ -217,7 +242,36 @@ fn main() {
 '''
 
 
-def linux(build, packages, logs):
+def trials(proofs,log):
+    from compression_job import observations
+    def name(n):
+        return f"(some {int(n)})" if int(n) else "none"
+    claims,seen = [],set()
+    events = dict(C=".moveAside", S=".inspect", U=".unlinkHeld", R=".restore")
+    for line in log.read_text().splitlines():
+        if not line.startswith("TRIAL "):
+            continue
+        used,fault,rebind,capture,new,src,held,*flags,count,steps,ok,report = line.split()[1:]
+        seen.add((used,fault,rebind,capture,*flags))
+        if len(flags)!=9 or set(flags+[ok,report])-{"true","false"} or not steps.startswith("-"):
+            raise ValueError(line)
+        trace = [events[c] for c in steps[1:]]
+        # A failed claim has no successful C event. Exhaustion makes no final call.
+        if not trace and int(count)>int(used):
+            trace.insert(0,".moveAside")
+        if report=="true":
+            trace.append(".report")
+        trace.append(".done" if ok=="true" else ".fail")
+        claims.append(f'example : trial {int(used)} {" ".join(flags)} {name(capture)} {name(new)} = '
+                      f'({int(count)},[{",".join(trace)}],{name(src)},{name(held)})'
+                      ' := by rw [trial,firstFree]; decide +kernel')
+    live = {k[2] for k in seen if k[1]=="Live"}
+    if len(seen)!=135 or live!={"delete","edit","overwrite","conflict","restore"}:
+        raise ValueError((log,"distinct schedules",len(seen)))
+    observations(proofs,log,claims,135)
+
+
+def linux(build, packages, logs, proofs=None):
     from stream_cases import boot, fixture
 
     def prepare(root, arch, stage, pkgs):
@@ -270,6 +324,8 @@ exec $B sleep 100
                            "RETIRE conflict", "RETIRE edit", "RETIRE overwrite", "WAVE_PASS"):
                 if serial.count(marker) != 1 or "WAVE_FAIL" in serial:
                     raise ValueError((log, marker))
+            if proofs:
+                trials(proofs,log)
 
 
 if __name__ == "__main__":
@@ -277,6 +333,6 @@ if __name__ == "__main__":
         binary = Path(tmp) / "retire"
         subprocess.run(["rustc", "--edition=2024", "-O", "-", "-o", binary],
                        input=harness(MOCK), text=True, check=True)
-        subprocess.run([binary], check=True, timeout=30)
+        print(subprocess.check_output([binary], text=True, timeout=30).splitlines()[-1])
     if len(sys.argv) > 1:
         linux(*map(Path, sys.argv[1:]))

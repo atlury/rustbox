@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,321 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,322 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -38,7 +38,7 @@ returns on failure. The guest separately checks that a duplicate user
 leaves three real files unchanged. Neither covers every possible I/O error.
 
 All 325 PID 1 bodies in those groups also have [compiled path
-checks](#pid-1-graph-contracts). The remaining 2,996 belong to 38 other
+checks](#pid-1-graph-contracts). The remaining 2,997 belong to 38 other
 groups, including [100 archive command bodies](#archive-command-paths)
 with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
@@ -523,10 +523,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,316 | 14,316 |
-| Blocks | 275,737 | 275,719 |
-| Blocks in bodies with local checks | 275,737 | 275,719 |
-| Acyclic bodies | 12,451 | 12,452 |
+| Function bodies | 14,317 | 14,317 |
+| Blocks | 275,770 | 275,752 |
+| Blocks in bodies with local checks | 275,770 | 275,752 |
+| Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,865 | 1,864 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -581,15 +581,15 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,316 | 14,316 |
-| Block and flag combinations | 291,404 | 291,386 |
-| Explicit non-consuming uses including value returns | 234,012 | 233,826 |
-| Consuming uses including whole drops | 225,602 | 225,592 |
+| Functions | 14,317 | 14,317 |
+| Block and flag combinations | 291,437 | 291,419 |
+| Explicit non-consuming uses including value returns | 234,051 | 233,864 |
+| Consuming uses including whole drops | 225,631 | 225,621 |
 | Tracked Boolean slots in 285 functions | 473 | 473 |
 | Blocks in the 1,760-body subset | 69,699 | 69,686 |
 | Independently rejected mutations in that subset | 1,760 | 1,760 |
 
-The original graph groups partition into 325 PID 1 bodies, 1,236 other
+The original graph groups partition into 325 PID 1 bodies, 1,237 other
 bodies with Try paths and 1,760 with neither. Of the latter, 1,756 have a
 reachable operand use. The negative run invalidates that slot immediately
 before the use and recomputes the incoming facts. The other four
@@ -640,13 +640,13 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,628 bodies per target, `Flow.result` checks that the return place
+For 12,629 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
 orders right-hand operands before the store. A call writes its destination
 on the normal edge. The verifier rejects a read added before the first
-assignment and a move inserted before return. Of these bodies, 12,609
+assignment and a move inserted before return. Of these bodies, 12,612
 have an explicit assignment. The remaining 17 have no normal return
 instruction. The 1,688 unit or unit-like bodies are excluded.
 
@@ -660,19 +660,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,411 ARM64 and 7,409 x86_64
+[The error reader](residual.py) checks all 7,414 ARM64 and 7,412 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,312 and 5,311 cases respectively. The remaining successful
+Continue in 5,315 and 5,314 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,809 bodies on each target there are 7,397
-conversions on ARM64 and 7,395 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,810 bodies on each target there are 7,400
+conversions on ARM64 and 7,398 on x86_64. Of these, 200 use constant Err
 and 606 use None on each target. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
 entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
@@ -2050,8 +2050,8 @@ exercise every filesystem or thread interleaving.
 
 ## File and environment bindings
 
-The [reader](filebindings.py) checks 142 graphs, 3,662 blocks and 57
-promoted constants with 62 x86_64 graph variants and two pointer signature
+The [reader](filebindings.py) checks 143 graphs, 3,679 blocks and 57
+promoted constants with 63 x86_64 graph variants and two pointer signature
 changes. In the earlier 141-graph run, Lean rejected 141 altered [local claims](FileBindings.lean.in).
 The graph comparison distinguished 20,944 changes on ARM64 and 20,856
 on x86_64. Claims include field boundaries, path splitting, descriptor
@@ -2061,7 +2061,11 @@ filesystem semantics across concurrent writers.
 Run `python3 tests/release-mir/file_binding_cases.py STAGE PACKAGES LOGS GNU_BIN`.
 In all four guest installations, BusyBox observed both source and
 destination unchanged after nine failed copies, moves and installs
-with directory suffixes. Further checks covered /dev/null, dd offsets,
+with directory suffixes. Sixteen more cases per installation cover two
+sources with matching leaf names, both operand orders and both initial
+destination states for cp, mv, install and ln -f. The first result survives
+and the second operation fails. Only mv removes the first source.
+Further checks covered /dev/null, dd offsets,
 sync, tee, truncate, link counts, permission changes, directory removal,
 split and a cleared environment with one assignment.
 
@@ -2915,6 +2919,15 @@ Run `python3 tests/release-mir/retire_cases.py` for 130 deterministic
 fault and replacement schedules over the production helper. Append
 `BUILD PACKAGES LOGS` for the same schedules and five filesystem cases
 in Linux guests. BUILD holds the full release target directories.
+Appending `PROOFS` after `LOGS` also checks all 135 guest observations
+against the compiled decision model on each architecture. Each guest
+reports the injected conditions, attempts, ordered filesystem calls,
+success, recovery warning and final identities at both names. The
+[Lean model](CompressionJob.lean.in) proves the first free slot for
+any occupied prefix and evaluates the trace and name changes for each
+schedule. The helper uses an injected filesystem for 130 schedules.
+Distinct injection times can map to the same Lean trace. Five further
+cases use real Linux syscalls with controlled timing.
 The probes check restoration, deletion with a new occupant, conflicting
 restore, a length change and a same-size overwrite with a one-nanosecond
 mtime change. All four installations also passed 256 occupied staging
@@ -2974,8 +2987,8 @@ the unmounted disk using the intact alternate, then checks it read-only.
 Linux mounts it with `ro,noload` for byte comparisons. Host e2fsck and
 debugfs independently check the disk and the exact pre-tear state.
 
-All eight traces passed 190 ordered prefixes, 242 reordered subsets and
-2,186 partial writes. Sixteen required offline repair, eight before
+All eight traces passed 198 ordered prefixes, 422 reordered subsets and
+2,306 partial writes. Sixteen required offline repair, eight before
 publication and eight after. These are fresh traces on the two-group
 fixture. Historical single-group failures remain failures.
 
@@ -3001,7 +3014,7 @@ python3 tests/release-mir/kernel_cases.py STAGE PACKAGES LOGS
 ```
 
 `PROOFS` contains the two target directories with
-`ARCH-lzvectors.cases` from the release proof run. Omitting it runs the
+`ARCH-lzvectors.cases` and `ARCH-compressionjob.lean` from the release proof run. Omitting it runs the
 original corpus only. [Lean](LzVectors.lean.in) generated 2,336 cases
 per target. The production vector decoder matched 532 successes and
 1,804 rejections. The slice decoder matched all 2,080 cases with empty
@@ -3046,6 +3059,26 @@ requires a deadlock if release is disabled and a safety violation if a
 busy provider can be dropped. Atomic kernel dependency checks are an
 assumption. Live results are specific to the tested kernels.
 
+### Compression batches
+
+For a named output, the key is the parent device and inode plus the
+leaf bytes. This works even when the output is absent. The
+[reader](compression_job.py) checks the release graph for the parent
+lookup, stat fields, borrowed job destination, set insertion, retry
+edges and exit through cleanup. [Lean](CompressionJob.lean.in) checks
+the error paths and proves that with successful lookups and no input
+aliases, the scan accepts exactly the duplicate-free key lists disjoint
+from the keys already seen. This uses the set insertion contract and
+assumes stable parents and byte-sensitive names throughout publication.
+
+With `PROOFS`, [the gzip cases](lz_cases.py) turn three exit statuses per
+installation into Lean checks using parent identities from BusyBox stat
+and independently derived output names. A late collision must preserve
+an earlier unrelated input, reversed operands must preserve an existing
+destination, and matching leaves in separate directories must succeed.
+The guest checks bytes and source removal separately. A process racing
+to rename a parent or alter a private sibling is outside this claim.
+
 ### Archive command paths
 
 The [archive join](init_paths.py) requires one path reader for each of the
@@ -3060,7 +3093,7 @@ rows have the following checks on each architecture.
 | [Dispatch and input](archive_front.py) | 12 | 15 | 16 | Name switches, status, retries and buffered byte order |
 | [Creation](arch_create.py) | 21 | 27 | 24 | Member selection, traversal decisions, name stripping, counts and finalization |
 | [Extraction](newc_path.py) | 12 | 26 | 20 | Hard-link delivery, replay, segment reset and deferred links |
-| [Compression jobs](compression_job.py) | 9 | 34 | 52 | LZ4 operands, conflicts, dictionary limits, sync, commit, input changes and restore |
+| [Compression jobs](compression_job.py) | 9 | 38 | 58 | LZ4 operands, destination keys, dictionary limits, sync, commit, input changes and restore |
 | [Modules](module_path.py) | 24 | 30 | 27 | Metadata, dependency ordering, index publication and inspection mode |
 
 The [newc proof](NewcPath.lean.in) compares the visitor counts for a

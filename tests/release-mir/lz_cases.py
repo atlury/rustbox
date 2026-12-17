@@ -125,6 +125,38 @@ test ! -e src.gz
 $B cmp a src
 test "$($B cat src.gz.~1~)" = occupied
 echo RETENTION_OK
+batch() {
+    for path in "$@"; do
+        $B stat -c 'PARENT %d %i' "$($B dirname "$path")"
+    done
+    rc=0
+    /rb/gzip -df "$@" || rc=$?
+    echo BATCH "$rc" "$@"
+}
+$B cp a.gz first.gz
+$B cp a.gz one.tgz
+$B cp b.gz one.tar.gz
+batch first.gz one.tgz ./one.tar.gz
+test $rc = 1
+test ! -e first && test ! -e one.tar || exit 1
+$B cmp a.gz first.gz
+$B cmp a.gz one.tgz
+$B cmp b.gz one.tar.gz
+$B cp a one.tar
+batch //one.tar.gz one.tgz
+test $rc = 1
+$B cmp a one.tar
+$B cmp a.gz one.tgz
+$B cmp b.gz one.tar.gz
+$B mkdir other
+$B mv one.tar.gz other/
+batch one.tgz other/one.tar.gz
+test $rc = 0
+test ! -e one.tgz
+test ! -e other/one.tar.gz
+$B cmp a one.tar
+$B cmp b other/one.tar
+echo COLLISION_OK
 /rb/unlz4 -f -- -one.lz4 -two.lz4
 $B cmp a ./-one
 $B cmp a ./-two
@@ -173,6 +205,30 @@ exec $B sleep 100
 """)
 
 
+def batches(log, lines):
+    # Guest parent identities and exit codes, with independent gzip name rules.
+    from compression_job import observations
+    parents,claims = [],[]
+    for line in lines:
+        if line.startswith("PARENT "):
+            dev,ino = map(int,line.split()[1:])
+            parents.append((dev,ino))
+        if line.startswith("BATCH "):
+            _,rc,*args = line.split()
+            if len(args)!=len(parents) or rc not in ("0","1"):
+                raise ValueError((log,line))
+            keys = []
+            for (d,i),arg in zip(parents,args):
+                name = Path(arg).name
+                leaf = name[:-4]+".tar" if name.endswith(".tgz") else name.removesuffix(".gz")
+                keys.append(f"outputKey {d} {i} {list(leaf.encode())}")
+            claims.append(f'example : scan [] [{",".join(keys)}] = {str(rc=="0").lower()} := by decide +kernel')
+            parents.clear()
+    if parents:
+        raise ValueError((log,"extra parents"))
+    observations(proofs,log,claims,3)
+
+
 def verify(log):
     lines = log.read_text().splitlines()
     encoded = "".join(lines[lines.index("BEGIN_KBUILD")+1:lines.index("END_KBUILD")])
@@ -181,7 +237,9 @@ def verify(log):
         raise ValueError((log,"Kbuild stream"))
     if proofs and (lines.count("LZ_VECTORS 532 1804 2080")!=1 or lines.count("ALL_TAGS_OK")!=1):
         raise ValueError((log,"Lean corpus"))
-    for marker in ("LZ_BOUNDS 364","MATCH_OK","RETENTION_OK","PINNED_OK","WRITERS_OK","WAVE_PASS"):
+    if proofs:
+        batches(log,lines)
+    for marker in ("LZ_BOUNDS 364","MATCH_OK","RETENTION_OK","COLLISION_OK","PINNED_OK","WRITERS_OK","WAVE_PASS"):
         if lines.count(marker)!=1 or "WAVE_FAIL" in lines:
             raise ValueError((log,marker))
 

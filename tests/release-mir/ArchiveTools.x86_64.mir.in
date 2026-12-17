@@ -787,7 +787,7 @@ goto -> bb135;
 return;
 drop(_13) -> [return: bb40, unwind unreachable];
 
-rustbox_archive job fn compress::run::{closure#10}(_1: {closure@applets/archive/src/compress.rs:301:26: 301:36}, _2: &mut dyn for<'a> FnMut(&'a mut [u8]) -> core::result::Result<usize, alloc::string::String>, _3: &stat) -> core::result::Result<(), alloc::string::String> {
+rustbox_archive job fn compress::run::{closure#10}(_1: {closure@applets/archive/src/compress.rs:307:26: 307:36}, _2: &mut dyn for<'a> FnMut(&'a mut [u8]) -> core::result::Result<usize, alloc::string::String>, _3: &stat) -> core::result::Result<(), alloc::string::String> {
 _5 = copy ((*_3).3: u32); _4 = BitAnd(move _5, const 61440_u32); switchInt(copy _4) -> [32768: bb2, otherwise: bb1];
 goto -> bb6;
 _7 = &((*_3).8: i64); _6 = core::ops::RangeInclusive::<i64>::contains::<i64>(const compress::run::{closure#10}::promoted[0], move _7) -> [return: bb3, unwind unreachable];
@@ -797,7 +797,7 @@ goto -> bb6;
 _8 = <&str as Into<alloc::string::String>>::into(const "expected a 1 byte to 8 MiB dictionary") -> [return: bb7, unwind unreachable];
 _0 = core::result::Result::<(), alloc::string::String>::Err(move _8); goto -> bb24;
 _11 = core::slice::<impl [alloc::vec::Vec<u8>]>::iter(move _12) -> [return: bb9, unwind unreachable];
-_10 = &mut _11; _26 = no_retag copy (_1.1: &rustbox_sys::primitives::Files<'_>); _13 = {closure@applets/archive/src/compress.rs:307:22: 307:25} { fs: copy _26, st: copy _3 }; _9 = <core::slice::Iter<'_, alloc::vec::Vec<u8>> as Iterator>::any::<{closure@applets/archive/src/compress.rs:307:22: 307:25}>(move _10, move _13) -> [return: bb10, unwind unreachable];
+_10 = &mut _11; _26 = no_retag copy (_1.1: &rustbox_sys::primitives::Files<'_>); _13 = {closure@applets/archive/src/compress.rs:313:22: 313:25} { fs: copy _26, st: copy _3 }; _9 = <core::slice::Iter<'_, alloc::vec::Vec<u8>> as Iterator>::any::<{closure@applets/archive/src/compress.rs:313:22: 313:25}>(move _10, move _13) -> [return: bb10, unwind unreachable];
 switchInt(move _9) -> [0: bb13, otherwise: bb11];
 _14 = <&str as Into<alloc::string::String>>::into(const "refusing to replace dictionary") -> [return: bb12, unwind unreachable];
 _0 = core::result::Result::<(), alloc::string::String>::Err(move _14); goto -> bb24;
@@ -814,7 +814,7 @@ goto -> bb24;
 goto -> bb24;
 return;
 
-rustbox_archive launch fn compress::run::{closure#11}(_1: {closure@applets/archive/src/compress.rs:317:26: 317:36}, _2: &mut dyn for<'a> FnMut(&'a mut [u8]) -> core::result::Result<usize, alloc::string::String>, _3: &stat) -> core::result::Result<(), alloc::string::String> {
+rustbox_archive launch fn compress::run::{closure#11}(_1: {closure@applets/archive/src/compress.rs:323:26: 323:36}, _2: &mut dyn for<'a> FnMut(&'a mut [u8]) -> core::result::Result<usize, alloc::string::String>, _3: &stat) -> core::result::Result<(), alloc::string::String> {
 _74 = no_retag copy (_1.0: &alloc::vec::Vec<u8>); _4 = <alloc::vec::Vec<u8> as PartialEq<&[u8; 1]>>::eq(copy _74, const compress::run::{closure#11}::promoted[3]) -> [return: bb1, unwind unreachable];
 switchInt(move _4) -> [0: bb11, otherwise: bb2];
 _75 = no_retag copy (_1.1: &bool); _5 = copy (*_75); switchInt(move _5) -> [0: bb3, otherwise: bb11];
@@ -850,7 +850,7 @@ _84 = no_retag copy (_1.4: &rustbox_sys::primitives::Files<'_>); _23 = <alloc::v
 _20 = rustbox_sys::primitives::Files::<'_>::stat(move _84, move _23, const false) -> [return: bb33, unwind unreachable];
 goto -> bb34;
 _25 = copy ((*_3).3: u32); _24 = BitAnd(copy _25, const 61440_u32); switchInt(copy _24) -> [32768: bb35, otherwise: bb40];
-_27 = {closure@applets/archive/src/compress.rs:332:77: 332:80} { st: copy _3 }; _26 = core::result::Result::<stat, i32>::is_ok_and::<{closure@applets/archive/src/compress.rs:332:77: 332:80}>(move _20, move _27) -> [return: bb36, unwind unreachable];
+_27 = {closure@applets/archive/src/compress.rs:338:77: 338:80} { st: copy _3 }; _26 = core::result::Result::<stat, i32>::is_ok_and::<{closure@applets/archive/src/compress.rs:338:77: 338:80}>(move _20, move _27) -> [return: bb36, unwind unreachable];
 switchInt(move _26) -> [0: bb39, otherwise: bb37];
 _28 = <&str as Into<alloc::string::String>>::into(const "input and output are the same file") -> [return: bb38, unwind unreachable];
 _0 = core::result::Result::<(), alloc::string::String>::Err(move _28); goto -> bb89;
@@ -865,7 +865,7 @@ _29 = BitAnd(copy _25, const 511_u32); goto -> bb47;
 _87 = no_retag copy (_1.4: &rustbox_sys::primitives::Files<'_>); _36 = <alloc::vec::Vec<u8> as Deref>::deref(copy _74) -> [return: bb48, unwind unreachable];
 _88 = no_retag copy (_1.3: &bool); _37 = copy (*_88); _39 = <&[u8] as PartialEq<&[u8; 1]>>::ne(copy _85, const compress::run::{closure#11}::promoted[0]) -> [return: bb49, unwind unreachable];
 _40 = copy ((*_3).13: i64); _38 = core::bool::<impl bool>::then_some::<i64>(move _39, move _40) -> [return: bb50, unwind unreachable];
-_89 = no_retag copy (_1.1: &bool); _90 = no_retag copy (_1.2: &bool); _91 = no_retag copy (_1.7: &&[u8]); _92 = no_retag copy (_1.8: &rustbox_compression::Format); _93 = no_retag copy (_1.9: &bool); _94 = no_retag copy (_1.10: &u64); _95 = no_retag copy (_1.11: &u64); _96 = no_retag copy (_1.12: &rustbox_compression::Options); _97 = no_retag copy (_1.13: &[u8]); _98 = no_retag copy (_1.14: &usize); _41 = {closure@applets/archive/src/compress.rs:346:17: 346:24} { test: copy _89, decode: copy _90, cmd: copy _91, fmt: copy _92, list: copy _93, ratio: copy _94, item: copy _95, opts: copy _96, read: copy _2, path: copy _85, suffix: copy _97, count: copy _98, remove: copy _79, fs: copy _87 }; _35 = output::<{closure@applets/archive/src/compress.rs:346:17: 346:24}>(copy _87, move _36, move _37, move _29, move _38, move _41) -> [return: bb51, unwind unreachable];
+_89 = no_retag copy (_1.1: &bool); _90 = no_retag copy (_1.2: &bool); _91 = no_retag copy (_1.7: &&[u8]); _92 = no_retag copy (_1.8: &rustbox_compression::Format); _93 = no_retag copy (_1.9: &bool); _94 = no_retag copy (_1.10: &u64); _95 = no_retag copy (_1.11: &u64); _96 = no_retag copy (_1.12: &rustbox_compression::Options); _97 = no_retag copy (_1.13: &[u8]); _98 = no_retag copy (_1.14: &usize); _41 = {closure@applets/archive/src/compress.rs:352:17: 352:24} { test: copy _89, decode: copy _90, cmd: copy _91, fmt: copy _92, list: copy _93, ratio: copy _94, item: copy _95, opts: copy _96, read: copy _2, path: copy _85, suffix: copy _97, count: copy _98, remove: copy _79, fs: copy _87 }; _35 = output::<{closure@applets/archive/src/compress.rs:352:17: 352:24}>(copy _87, move _36, move _37, move _29, move _38, move _41) -> [return: bb51, unwind unreachable];
 _34 = <core::result::Result<(), alloc::string::String> as Try>::branch(move _35) -> [return: bb52, unwind unreachable];
 _42 = discriminant(_34); switchInt(move _42) -> [0: bb53, 1: bb54, otherwise: bb18];
 switchInt(copy _11) -> [0: bb86, otherwise: bb56];

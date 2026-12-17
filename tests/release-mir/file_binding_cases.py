@@ -19,6 +19,28 @@ for op in cp mv install; do
         test "$($B cat dst)" = keep
     done
 done
+# GNU keeps the first result and rejects the second, even with ln -f.
+$B mkdir left right target
+for op in cp mv install ln; do
+    flags=
+    if test "$op" = ln; then flags=-f; fi
+    for existing in empty present; do
+        for order in "left right" "right left"; do
+            set -- $order
+            i=$op-$existing-$1
+            echo left >left/key
+            echo right >right/key
+            $B rm -f target/key
+            if test "$existing" = present; then echo old >target/key; fi
+            rc=0
+            /rb/$op $flags $1/key $2/key target/ 2>err || rc=$?
+            test "$rc" = 1
+            test "$($B cat target/key)" = "$1"
+            test "$($B cat $2/key)" = "$2"
+            if test "$op" = mv; then test ! -e $1/key; else $B cmp $1/key target/key; fi
+        done
+    done
+done
 i=null
 /rb/cp /dev/null empty
 test -f empty && test ! -s empty || exit 1
