@@ -157,8 +157,9 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
 | Direct checks in [effects.py](effects.py) | 1,223 | 1,219 |
-| Original rejected stdout checks including `yes` | 157 | 156 |
-| Pairs with an observed blocked write | 314 | 313 |
+| Boundary pairs with an observed blocked write | 314 | 313 |
+| Successful output cases replayed in pairs | 156 | 155 |
+| Names with successful output replays | 154 | 153 |
 | Names with rejected stdout including paired checks | 159 | 158 |
 | Distinct names with [boundary checks](boundary.py) | 310 | 309 |
 | Names requiring integration suites for positive evidence | 61 | 61 |
@@ -176,8 +177,10 @@ presence or absence of stderr. The snapshots exclude state outside the
 temporary directory and cannot detect changes reversed before exit.
 
 For repeatable output checks, first require the expected bytes or output
-pattern. Repeating the same request with stdout on `/dev/full` must yield
-a nonzero exit code and a diagnostic. The same name can have two cases.
+pattern. Replay the operation with two callers. After the reader resumes,
+the delayed writer must still succeed and meet the same output expectation.
+Its peer gets `/dev/full` on stdout and must report a nonzero exit code,
+empty stdout and a diagnostic. The same name can have two cases.
 This caught a silent status 3 from `getopt` and a false success from
 `ldd` when the system loader lost its listing. The checks cover those
 operations and leave other flags and partially accepting sinks open.
@@ -201,7 +204,9 @@ Run `python3 tests/qualification/review.py "$out" "$models" >review.csv`
 with the installed sweep directory and the fresh output directory of
 [check-proofs.py](../check-proofs.py) for the same revision. The report
 tracks each installed spelling separately across both architectures.
-The final column gives the actual command and two exit codes, first with
+The positive output column lists replayed cases. A blank means only the
+boundary tests observed a blocked write for this name (156 names in each
+profile). The final column gives the boundary command and two exit codes, first with
 a delayed reader and then with a failed sink. Input bytes and the workspace
 come from [the cases](boundary.py). The reader checks the observations
 against the corresponding passed cases on every applicable installation.
@@ -237,12 +242,17 @@ the diagnostic rule and unchanged workspace within eight seconds. The
 `-n`. The gate permits serial schedules. It cannot force both callers to
 enter the same critical section.
 
-The full profile covers 297 stderr and 17 stdout pairs. Compact omits
+Full has 297 stderr and 17 stdout boundary pairs. Compact omits
 `objdump` on stderr. Nineteen silent boundaries get separate emitting
 cases. For `true` and `false` test both information options, ignored
 extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
+
+Including successful output replays, the two architectures exercise
+1,876 blocked writes across 4,884 direct checks. Each input must fit the
+guest pipe capacity. Drain the resumed writer through EOF before waiting
+for it to exit, since its output may exceed that capacity.
 
 [WriterProgress](../../proofs/WriterProgress.tla) checks a finite abstraction
 of the two sinks with partial delivery and at most one interruption per

@@ -17,13 +17,19 @@ for model in ('EntryRace','WriterProgress'):
             sys.exit('missing model result '+model+' '+tag)
 
 # Cross-check the blocked and failing processes against each other and the sweep.
-observed = {}
+observed, replayed = {},set()
 for arch in ('aarch64','x86_64'):
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
     for mode in ('full','compact'):
         section = log[log.index('BEGIN '+mode):log.index('END '+mode)]
         passed = {s.rstrip() for s in section}
         for line in section:
+            if line.startswith('EFFECT ') and ' write-pair-' in line:
+                _,name,label,result = line.split()
+                key = arch,mode,name,label
+                if result!='pass' or key in replayed:
+                    sys.exit('invalid output replay '+line)
+                replayed.add(key)
             if not line.startswith('PRESSURE '):
                 continue
             _,name,label,normal,broken,cmd = line.split(maxsplit=5)
@@ -75,8 +81,18 @@ for name,group in sorted(rows.items()):
         sys.exit('missing timing result')
     if name=='blkid' and 'pair-ambiguous-stderr' not in cases:
         sys.exit('missing ambiguous disk')
+    replays = {k for k in cases if k.startswith('write-pair-')}
+    for a,m in group:
+        for label in replays:
+            key = a,m,name,label
+            if key not in replayed:
+                sys.exit('missing output replay for '+name)
+            replayed.remove(key)
     race = 'partial: two callers in one directory'
-    fault = 'partial: rejected '+' and '.join(sorted({k.split('-')[-1] for k in pressure}))
+    sinks = {k.split('-')[-1] for k in pressure}
+    if replays or name=='yes':
+        sinks.add('stdout')
+    fault = 'partial: rejected '+' and '.join(sorted(sinks))
     progress = 'partial: blocked write resumed and both exited'
     if name in ('link','unlink'):
         if not pairs <= cases:
@@ -87,10 +103,14 @@ for name,group in sorted(rows.items()):
         race = 'partial: one slot, two callers'
         fault += ' and denied directory writes'
         progress += ' + fair EntryRace model'
-    report.append((name,' '.join(profiles),'partial: installed sweep',race,fault,progress,' | '.join(outcomes)))
+    regular = sorted(k for k in cases if k not in replays and not k.startswith(('pair-','mixed-','contend')))
+    report.append((name,' '.join(profiles),'partial: '+' '.join(regular),race,fault,progress,
+                   ' '.join(sorted(k.removeprefix('write-pair-') for k in replays)),' | '.join(outcomes)))
 
-if observed:
+if observed or replayed:
     sys.exit('unexpected pressure observations')
+if sum(bool(r[-2]) for r in report)!=154:
+    sys.exit('incomplete successful-output coverage')
 writer = csv.writer(sys.stdout)
-writer.writerow(['applet','profiles','correctness','races','faults','deadlocks','command (resumed/failed sink exit)'])
+writer.writerow(['applet','profiles','correctness','races','faults','deadlocks','positive output replay','boundary command (resumed/failed sink exit)'])
 writer.writerows(report)

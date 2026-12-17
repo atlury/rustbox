@@ -116,7 +116,7 @@ def direct(arch):
         stalled = {n for n,k in checks if k.startswith('pair-') and k.endswith(('-stdout','-stderr'))}
         if stalled!={n for n,k in checks if k=='boundary'}:
             raise ValueError((log,mode,'missing blocked writer'))
-        if (sum(k.startswith('write-') for _,k in checks)!=writes
+        if (sum(k.startswith('write-pair-') for _,k in checks)!=writes
                 or len(cases)!=count or len(checks)!=count or section[-1]!=f'EFFECTS {count} failed 0'
                 or section.count('14 BIND comparisons and 12 independent DNS checks passed')!=1):
             raise ValueError((log,mode,'incomplete effects'))

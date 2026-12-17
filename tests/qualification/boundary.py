@@ -29,8 +29,8 @@ def paired(cmd, data, env, fault, emits):
                 out,err = (stack.enter_context(tempfile.TemporaryFile()) for _ in range(2))
                 outputs.append((out,err))
                 inp, feed = os.pipe()
-                if len(data)>4096 or os.write(feed,data)!=len(data):
-                    raise ValueError("boundary input exceeds one pipe write")
+                if len(data)>fcntl.fcntl(feed,fcntl.F_GETPIPE_SZ) or os.write(feed,data)!=len(data):
+                    raise ValueError("fixture input exceeds pipe capacity")
                 os.close(feed)
                 pid = os.fork()
                 if not pid:
@@ -69,6 +69,7 @@ def paired(cmd, data, env, fault, emits):
                     time.sleep(.001)
                 if reader.read(len(pad))!=pad:
                     raise RuntimeError('lost pipe prefix')
+                captured = reader.read()
             rc = []
             while pending:
                 _,status = os.waitpid(pending[0],0)
@@ -79,7 +80,7 @@ def paired(cmd, data, env, fault, emits):
                 return f.read()
             result = [[code,read(out),read(err)] for code,(out,err) in zip(rc,outputs)]
             if emits:
-                result[0][fault] = reader.read()
+                result[0][fault] = captured
             return result
     finally:
         signal.alarm(0)

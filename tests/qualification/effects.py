@@ -126,19 +126,18 @@ change('fallocate',['-l','4096','src'],lambda p: src.stat().st_size==4096 and sr
 change('mktemp',['item.XXXXXX'],lambda p: Path(p.stdout.decode().strip()).stat().st_mode&511==0o600)
 change('sync',['src'],lambda p: eq(src,b'new') and not p.stdout)
 
-def full_output(args, data, label):
-    # Repeat read-only output cases with a sink that rejects every write.
-    with open('/dev/full','wb') as sink:
-        p = subprocess.run([stage/args[0], *args[1:]], input=data, stdout=sink,
-                           stderr=subprocess.PIPE, env=env, timeout=6)
-    record(args[0], 'write-'+label, p.returncode>0 and p.stderr, (p.returncode,p.stderr))
+def full_output(args, data, label, want=None, pattern=None):
+    normal,broken = boundary.paired([stage/args[0],*args[1:]],data,env,1,True)
+    valid = normal[1]==want if pattern is None else re.search(pattern,normal[1],re.M)
+    ok = normal[0]==0 and valid and broken[0]>0 and not broken[1] and broken[2]
+    record(args[0],'write-pair-'+label,ok,(normal[0],normal[1][:64],broken))
 
 
 def exact(cmd, want, data=b'', status=0, label='output'):
     args = shlex.split(cmd)
     p = run(args,data)
     if want and status==0:
-        full_output(args,data,label)
+        full_output(args,data,label,want)
     record(args[0],label,p.returncode==status and p.stdout==want and not p.stderr,
            (p.returncode,p.stdout,p.stderr))
 
@@ -191,7 +190,7 @@ def matches(command, pattern, data=b'', status=0):
     p = run(args,data)
     ok = p.returncode==status and re.search(pattern,p.stdout,re.M)
     if status==0 and p.stdout:
-        full_output(args,data,'format')
+        full_output(args,data,'format',pattern=pattern)
     record(args[0],'format',ok,(p.returncode,p.stderr,p.stdout))
 
 
