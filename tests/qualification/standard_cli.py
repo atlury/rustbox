@@ -373,6 +373,25 @@ def copy_parent_errors(stage,workspace,files,snapshot,record,env):
                            b"'missing/new'" in msg and b'.rb-' not in msg and msg.count(b'\n')==1,msg)
 
 
+def stage_clone(stage,workspace,files,snapshot,record,env):
+    """The guest initramfs lacks reflinks. Check cleanup and the public operand."""
+    cases = [('new',b'dir/new',b"'dir/new'"),('existing',b'dir/file',b"'dir/file'"),
+             ('linked',b'dst',b"'dst'"),('raw',b'dir/na\xffme',b"'dir/na'$'\\377''me'")]
+    for label,dst,quoted in cases:
+        with workspace():
+            files()
+            before = snapshot()
+            p = subprocess.run([stage/'cp','--reflink=always','src',dst],env=env,input=b'',
+                               capture_output=True,timeout=8)
+            after = snapshot()
+            # Creating and removing the sibling may advance directory mtime.
+            if dst.startswith(b'dir/') and 'dir' in after:
+                after['dir'] = (*after['dir'][:5],before['dir'][5],after['dir'][6])
+            err = b"cp: failed to clone "+quoted+b" from 'src': Operation not supported\n"
+            record('cp','stage-clone-'+label,p.returncode==1 and not p.stdout and p.stderr==err
+                   and before==after,(p.returncode,p.stdout,p.stderr,before==after))
+
+
 def stage_open(stage,workspace,files,snapshot,record,env):
     """A failure opening the temporary output must identify the requested file."""
     import resource

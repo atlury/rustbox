@@ -1,5 +1,6 @@
 """Check publication order, error routing and operand choice in staged outputs."""
 import re
+from graph_group import check_layouts
 from launch_path import group, project, verify
 
 
@@ -9,7 +10,13 @@ def extract(code):
         n, = re.findall(r'const (\d+)_usize',names[pc][-1])
         return 'dst' if n=='0' else 'tmp' if n=='1' else 'other'
     command, minimum = re.findall(r'const (\d+)_i32',pair[44][-1])
+    # Follow the pinned directory field into fcntl and its successful
+    # return into the sibling. The graph comparison binds the other uses.
+    pinned = ('((_7.2: Fd).0: i32)' in pair[44][0] and 'fcntl(move _54,' in pair[44][-1])
+    sibling = ('((_51 as Continue).0: i32)' in pair[49][0] and
+               'Fd(copy _57)' in pair[49][1] and 'dir: copy _50,' in pair[53][0])
     return dict(
+        pinned=str(pinned).lower(), sibling=str(sibling).lower(),
         gate='['+', '.join(project(pair,{0:'sealedJob',1:j},{},0,{3:'true',4:'false'})
                           for j in range(9))+']',
         pin=project(pair,{6:'pinErr',14:'empty',16:'up',19:'dot',22:'same'},
@@ -26,6 +33,10 @@ def extract(code):
 
 
 def validate(arch,files,out):
+    check_layouts(arch,out,("rustbox_sys",),{
+        "primitives::files::Job": "Copy Install Link Move Extract Compress Inspect Insert Unload",
+        "primitives::files::Slot": "named path base dir rel",
+    })
     code,hits = group(files,arch,'FileBindings',1,__name__,lambda n:n=='stagePair')
     clients = [p for p in files if p.name.startswith('rustbox_primitives-')
                and 'fn prepare_staged(' in p.read_text()]
@@ -44,6 +55,9 @@ def validate(arch,files,out):
         ('stagePair',32,'bb33','bb34','publish false true false true false = [.outside]'),
         ('stagePair',39,'bb41','bb40','publish false false true true false = [.outside]'),
         ('stagePair',43,'bb45','bb44','publish false false false false false = [.outside]'),
+        ('stagePair',(44,0),'_7.2','_7.1','usesPinned'),
+        ('stagePair',(49,1),'_57','_54','usesResult'),
+        ('stagePair',(53,0),'_50','_54','usesResult'),
         ('stagePair',44,'1030_i32','0_i32','duplicate = (1030,3)'),
         ('stagePair',48,'bb50','bb49','publish false false false true true = [.dup,.dupError]'),
         ('stagePair',53,'bb54','bb55',good),

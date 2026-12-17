@@ -70,6 +70,14 @@ if sys.argv[2:]==['--copy-parents']:
     sys.exit(int(failed!=0))
 
 
+if sys.argv[2:]==['--stage-clone']:
+    standard_cli.stage_clone(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=4:
+        raise ValueError(('incomplete clone review',len(seen)))
+    print('STAGE_CLONE',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--stage-open']:
     standard_cli.stage_open(stage,workspace,files,snapshot,record,env)
     if len(seen)!=4:
