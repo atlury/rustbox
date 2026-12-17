@@ -1,0 +1,249 @@
+import Std
+namespace Checked
+
+inductive E where
+  | confine | extract | names | file | preserve | mask | none | fstat | limit
+  | once | cpio | tar | select | visit | skip | segments | add | fail | stream | copy | advance
+  | read | decode | flush | take | done | group | empty | next | reset | lookup | seen
+  | conflict | replace | remove | charge | save | exact | mark | drain | alias | queue
+  | release | replay | cleanup | stat | prepare | inputs | walk | finish | reverse | find
+  | metadata | publish | insert | resolve | hard | check | soft | stage | clear
+  deriving DecidableEq, BEq
+
+def cap : Nat := @cap@
+def walk : List E := @walk@
+def resolve (known more : Bool) : List E := @resolve@
+def walkSeg : Nat := @walkSeg@
+def tarSeg : Nat := @tarSeg@
+def route (cpio : Bool) : List E := @route@
+def selected (hit : Bool) : List E := @selected@
+def readTail : List E := @readTail@
+def renumber (fits : Bool) : List E := @renumber@
+def replay (room left : Nat) := @replay@ room left
+def headCount (left room : Nat) := @head@ left room
+def prepend (empty : Bool) : List E := @prepend@
+def read (parsed tail decoded : Bool) : List E := @read@
+def groups (more : Bool) : List E := @groups@
+def waiting (more pass : Bool) : List E := @waiting@
+def boundary (over changed pass : Bool) : List E := @boundary@
+def choose (allNames listing other single hit : Bool) : List E := @choose@
+def dispatch (payload sent unsaved hit waiting last over pass : Bool) : List E := @dispatch@
+def aliases (more pass : Bool) : List E := @aliases@
+def cleanup (last empty : Bool) : List E := @cleanup@
+def prepare (allowed walk unpack stdout opened names file : Bool) : List E := @prepare@
+def identity (preserve walk stdin pass : Bool) : List E := @identity@
+def root (extract present dir ready : Bool) : List E := @root@
+def complete (limit walk pass finished flushed : Bool) : List E := @complete@
+def metadata (more pass missing : Bool) : List E := @metadata@
+def first (group missing pending selfLink pass : Bool) : List E := @first@
+def target (more created present regular : Bool) : List E := @target@
+def link (present selfLink keep valid same pass : Bool) : List E := @link@
+def soft (more selfLink pass : Bool) : List E := @soft@
+
+-- The ArchiveTools identifiers are historical. These are pass-through,
+-- format dispatch, tar selection and the compressed cpio tail respectively.
+theorem linkOrder : walkSeg = 0 ∧ walk = [.visit] := by decide +kernel
+theorem hardLink : ∀ c : Bool, route c = [if c then .cpio else .tar] := by decide +kernel
+theorem symlinkPath : tarSeg = 0 ∧ ∀ hit : Bool,
+    selected hit = [.select,if hit then .visit else .skip] := by decide +kernel
+theorem finishLinks : readTail = [.segments] := by decide +kernel
+
+theorem releaseLink (offset seg : Nat) :
+    renumber (decide (offset + seg < 2^64)) = [.add,.visit] ↔ offset + seg < 2^64 := by
+  simp [renumber]
+
+theorem stageNewc (xs : List UInt8) (room : Nat) :
+    let n := replay room xs.length
+    n ≤ room ∧ (xs.take n).length = n ∧ xs.take n ++ xs.drop n = xs ∧
+    (0 < room → xs ≠ [] → (xs.drop n).length < xs.length) := by
+  simp [replay,Nat.min_assoc]
+  constructor
+  · omega
+  intro h ne
+  have := List.length_pos_iff.mpr ne
+  omega
+
+theorem flushNewc (room left : Nat) :
+    headCount left room = replay room left ∧
+    ∀ empty : Bool, prepend empty = if empty then [.stream] else [.copy,.advance] :=
+  ⟨Nat.min_comm _ _,by decide +kernel⟩
+
+theorem selectedNewc : ∀ parsed tail decoded : Bool, read parsed tail decoded =
+    if !parsed then [.read,.fail] else if !tail then [.read,.flush]
+    else [.read,.decode,if decoded then .flush else .fail] := by decide +kernel
+
+theorem decideNewc : ∀ more pass : Bool,
+    groups more = [.take,if more then .group else .done] ∧
+    waiting more pass = (if more then [.empty,if pass then .next else .fail] else [.group]) ∧
+    aliases more pass = (if more then [.empty,if pass then .next else .fail] else [.cleanup]) ∧
+    cleanup more pass = (if more && pass then [.remove,.done] else [.done]) := by decide +kernel
+
+theorem segments : ∀ over changed pass : Bool, boundary over changed pass =
+    if over then [.fail] else if !changed then [.select]
+    else if pass then [.flush,.reset,.select] else [.flush,.fail] := by decide +kernel
+
+theorem selection : ∀ a b c d hit : Bool, choose a b c d hit =
+    if a || b || c || d then [.select,if hit then .visit else .skip] else [.select,.lookup,.seen] := by decide +kernel
+
+theorem deliverNewc : ∀ data sent unsaved hit pending last over pass : Bool,
+    dispatch data sent unsaved hit pending last over pass =
+    if data then
+      if sent || !unsaved then [.conflict]
+      else if hit || pending then
+        (if hit then [] else [.replace]) ++
+          (if pass then [.visit,.mark,.drain,.next] else [.visit,.fail])
+      else if last then [.remove] else if over then [.charge,.fail] else [.charge,.save,.exact]
+    else if !hit then [.cleanup] else if sent then [.alias] else if unsaved then [.queue]
+    else if pass then [.take,.release,.replay,.mark,.cleanup] else [.take,.release,.replay,.fail] := by decide +kernel
+
+theorem startup : ∀ allowed walk unpack stdout opened names file : Bool,
+    prepare allowed walk unpack stdout opened names file =
+    if !allowed then [.confine,.fail] else
+    [.confine,if walk || (unpack && !stdout) then .extract else .inputs] ++
+    (if !opened then [.fail] else if walk && !names then [.names,.fail]
+     else (if walk then [.names] else []) ++ (if file then [.file,.next] else [.next])) := by decide +kernel
+
+theorem sourceId : ∀ preserve walk stdin pass : Bool,
+    identity preserve walk stdin pass =
+    [if preserve then .preserve else .mask,if walk then .none else if stdin then .fstat else .stat] ++
+    (if walk || pass then [.limit,.next] else [.fail]) := by decide +kernel
+
+theorem prepareRoot : ∀ extract present dir ready : Bool, root extract present dir ready =
+    if extract && !(present && dir) then [.stat,.fail]
+    else (if extract then [.stat,.prepare] else [.inputs]) ++ [if ready then .next else .fail] := by decide +kernel
+
+theorem unpack : ∀ limit walk pass finished flushed : Bool, complete limit walk pass finished flushed =
+    if !limit then [.fail] else [if walk then .walk else .read] ++
+    (if !pass then [.fail] else if !finished then [.finish,.fail] else if !flushed then [.finish,.flush,.fail]
+     else [.finish,.flush,.reverse,.next]) := by decide +kernel
+
+theorem finalize : ∀ more pass missing : Bool, metadata more pass missing =
+    if more then [.metadata,if pass then .next else .fail] else [.find,if missing then .fail else .done] := by decide +kernel
+
+theorem readMember : ∀ group missing pending selfLink pass : Bool,
+    first group missing pending selfLink pass =
+    if !group then [.take,.hard] else if !(missing && pending) then [.take,.resolve]
+    else if selfLink then [.take,.fail] else if pass then [.take,.publish,.insert,.resolve]
+    else [.take,.publish,.fail] := by decide +kernel
+
+theorem deferred : ∀ known more : Bool, resolve known more =
+    if known && more then [.queue,.next] else [.group] := by decide +kernel
+
+theorem extracted : ∀ more created present regular : Bool, target more created present regular =
+    if !more then [.soft] else if !created then [.fail]
+    else [.stat,if present && regular then .check else .fail] := by decide +kernel
+
+theorem hardStage : ∀ present selfLink keep valid same pass : Bool,
+    link present selfLink keep valid same pass =
+    let put : List E := if pass then [.stage,.insert,.next] else [.stage,.fail]
+    if present && selfLink then [.stat,.fail]
+    else if present && !keep then [.stat,.stat] ++ (if !valid then [.fail] else if same then [.next] else put)
+    else .stat :: put := by decide +kernel
+
+theorem softStage : ∀ more selfLink pass : Bool, soft more selfLink pass =
+    if !more then [.clear,.done] else if selfLink then [.stat,.fail]
+    else [.stat,.stage,if pass then .next else .fail] := by decide +kernel
+
+-- One device/inode in one segment. The sequence ends at the declared link
+-- count or earlier. Assume the cap holds, and exact and all visitors succeed.
+-- Keep counts until group removal so we can observe the number of visits.
+inductive Group where
+  | pending (n : Nat)
+  | saved
+  | sent (n : Nat)
+
+def model (n : Nat) (payload : Bool) : Group :=
+  if payload then if n = 0 then .saved else .sent n else .pending n
+
+def observed : Group → Nat × Nat
+  | .pending n => (0,n)
+  | .saved => (0,0)
+  | .sent n => (n,0)
+
+-- First projection counts visits with data or a resolved alias. The other
+-- counts names still awaiting data, which are flushed empty at segment end.
+def step (g : Group) (hit data last : Bool) : Option Group :=
+  let (sent,unsaved,n) := match g with
+    | .pending k => (false,true,k)
+    | .saved => (false,false,0)
+    | .sent k => (true,true,k)
+  match dispatch data sent unsaved hit (n != 0) last false true with
+  | [.visit,.mark,.drain,.next] => some (.sent (n+1))
+  | [.replace,.visit,.mark,.drain,.next] => some (.sent n)
+  | [.charge,.save,.exact] => some .saved
+  | [.remove] => some (.pending 0)
+  | [.queue] => some (.pending (n+1))
+  | [.alias] => some (.sent (n+1))
+  | [.take,.release,.replay,.mark,.cleanup] => some (.sent 1)
+  | [.cleanup] => some g
+  | _ => none
+
+abbrev Names := List (Bool × Bool)
+
+def run : Group → Names → Option (Nat × Nat)
+  | g, [] => some (observed g)
+  | g, (hit,data)::xs => (step g hit data xs.isEmpty).bind fun next => run next xs
+
+-- Independent tally: reject two payloads, count only selected names.
+def tally : Nat → Bool → Names → Option (Nat × Nat)
+  | n,p,[] => some (if p then (n,0) else (0,n))
+  | n,p,(hit,data)::xs => if p && data then none else tally (if hit then n+1 else n) (p || data) xs
+
+theorem perInode (xs : Names) (n : Nat) (p : Bool) :
+    run (model n p) xs = tally n p xs := by
+  induction xs generalizing n p with
+  | nil => cases p <;> cases n <;> rfl
+  | cons h xs ih =>
+    obtain ⟨hit,data⟩ := h
+    rw [run,tally]
+    cases xs with
+    | nil => cases n <;> cases p <;> cases hit <;> cases data <;> rfl
+    | cons y ys =>
+      rw [← ih]
+      cases n <;> cases p <;> cases hit <;> cases data <;>
+        rfl
+
+-- An unmatched early u32 payload must fit before resize/exact. A replay
+-- releases exactly that charge when the first selected name arrives.
+theorem budget (used bytes : Nat) (prior : used ≤ cap) (size : bytes < 2^32) :
+    used + bytes < 2^64 ∧ used + bytes - bytes = used ∧
+    (dispatch true false true false false false (decide (cap < used + bytes)) true =
+      [.charge,.save,.exact] ↔ used + bytes ≤ 64 * 2^20) := by
+  rw [show cap = 67108864 from rfl] at prior ⊢
+  simp [dispatch]
+  omega
+
+-- On a segment change the old map is taken even if no group is waiting.
+-- A failed flush stops dispatch. Previously saved bytes and sent markers
+-- cannot affect the next group, even for a reused device/inode pair.
+def beginGroup (old : Group) (changed pass more : Bool) : Option Group :=
+  match boundary false changed pass with
+  | [.select] => some old
+  | [.flush,.reset,.select] =>
+    match groups more with
+    | .take :: _ => some (.pending 0)
+    | _ => none
+  | _ => none
+
+theorem isolated (old : Group) (xs : Names) (pass more : Bool) :
+    ((beginGroup old true pass more).bind fun g => run g xs) =
+      if pass then tally 0 false xs else none := by
+  rw [← perInode]
+  cases pass <;> cases more <;> rfl
+
+-- The selected alias sees the entire saved payload, in byte order, for
+-- every sequence of positive destination capacities.
+def replayAll (room : Nat → Nat) (xs : List UInt8) : List UInt8 :=
+  if _h : xs = [] then [] else
+    let n := replay (room xs.length + 1) xs.length
+    xs.take n ++ replayAll room (xs.drop n)
+termination_by xs.length
+decreasing_by exact (stageNewc xs _).2.2.2 (by omega) _h
+
+theorem replayBytes (room : Nat → Nat) (xs : List UInt8) : replayAll room xs = xs := by
+  rw [replayAll]
+  split
+  · exact ‹xs = []›.symm
+  · simp only [replayBytes room (xs.drop (replay (room xs.length + 1) xs.length)),List.take_append_drop]
+termination_by xs.length
+decreasing_by exact (stageNewc xs _).2.2.2 (by omega) (by assumption)

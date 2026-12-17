@@ -1,0 +1,211 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | input | mapErr | ok | error | hint | zero | decode | collect | save | double
+  | split | filterMap | position | skip | uname | base | standard | join | format | users
+  | line | again | write | missing | key | value | lookup | info | classify | black | gray
+  | push | reverse | extend | next | emit | mark | check | build | publish | compare
+  | advance | index | consumer | dependency | no | any | invert | parent | yes
+  | separator | quote | raw | inspect | unload | insert
+  deriving DecidableEq
+
+abbrev Path := List Op
+def read (bad : Bool) : Path := @read@
+def data (regular positive object bad : Bool) : Path := @data@
+def chunk (plain bad : Bool) : Path := @chunk@
+def parse (machine : Nat) (bad rel sectionErr absent dataErr compressed nul named : Bool) : Path :=
+  match machine with
+  | 183 => @arm@
+  | 62 => @intel@
+  | _ => @other@
+def parser : Path := @fields@
+def item (absent : Bool) : Path := @item@
+def dir (explicit bad empty one two dot lastDot slash absolute : Bool) : Path := @root@
+def row (more a b c d users : Bool) : Path := @row@
+def find (found valid deps : Bool) : Path := @lookup@
+def aliasStep (more skip noPattern hit noTarget extra bad absent seen empty : Bool) : Path := @alias@
+def display (more selected different : Bool) : Path := @info@
+def route (byName indexErr nameErr bad missing : Bool) : Path := @modinfo@
+def entry (over link : Bool) : Path := @scan@
+def accept (moduleName invalid space : Bool) : Path := @accept@
+def visit (more exit gray white : Bool) : Path := @dag@
+def finish (more exit different fresh : Bool) : Path := @order@
+def gate (bad : Bool) : Path := @gate@
+def publish (more failed : Bool) : Path := @publish@
+def symbol (free hashEq same : Bool) : Path := @symbol@
+def message : Path := @message@
+def enabled (empty : Bool) : Path := @active@
+def switches : List String := @switches@
+def valid (hasStem : Bool) : Path := @valid@
+def part (empty dot : Bool) : Path := @component@
+def arg (empty dash quoted first space missing : Bool) : Path := @arg@
+def job (resolve remove extra dry enabled custom release : Bool) : Path := @manage@
+def remove (empty valid verbose bad dry failed : Bool) : Path := @remove@
+def each (dry failed already single : Bool) : Path := @each@
+
+theorem readModule : ∀ b, read b = [.input,.mapErr,if b then .error else .ok] := by decide +kernel
+theorem moduleData : @idxLimit@ = 64*1024*1024 ∧ ∀ r p m b,
+    data r p m b = (if r && p then Op.hint else .zero) ::
+      (if m then [.decode] else [.collect,if b then .error else .save]) := by decide +kernel
+theorem moduleChunk : @objLimit@ = 128*1024*1024 ∧ ∀ p b, chunk p b =
+    (if p then [] else [.double]) ++ [.collect,if b then .error else .save] := by decide +kernel
+
+theorem moduleParse (machine : Nat) : ∀ b r s a d c z n, parse machine b r s a d c z n =
+    [if (machine == 183 || machine == 62) && !b && r && !s && !a && !d && !c && z && n
+     then Op.ok else .error] := by
+  by_cases h : machine = 183
+  · subst machine; decide +kernel
+  by_cases g : machine = 62
+  · subst machine; decide +kernel
+  simp [parse,h,g]
+
+theorem fields : parser = [.split,.filterMap] ∧ @nul@ = 0 ∧ @equal@ = 61 ∧
+    ∀ a, item a = if a then [.position,.skip] else [.position,.key,.value] := by decide +kernel
+
+theorem root : ∀ e b z one two dot last slash abs, dir e b z one two dot last slash abs =
+    (if e then [] else [.uname]) ++
+    (if (!e && b) || z || ((one || (two && dot)) && last) || slash then [.error]
+     else [if abs then .standard else .base,.join]) := by decide +kernel
+
+theorem lsmod : ∀ m a b c d u, row m a b c d u = if !m then [.write] else
+    if a || b || c || d then [.error] else [.format] ++ (if u then [.users] else []) ++ [.line,.again] :=
+  by decide +kernel
+theorem lookup : ∀ f p d, find f p d = if !f then [.missing] else
+    if p && d then [.ok] else [.error] := by decide +kernel
+theorem aliases : ∀ m s p h t e b a seen z, aliasStep m s p h t e b a seen z =
+    if !m then [if z then .error else .ok] else if s then [.again] else
+    if p || (h && (t || e || b || a)) then [.error] else
+    if h && !seen then [.save,.again] else [.again] := by decide +kernel
+theorem info : ∀ m s d, display m s d = if !m then [.write] else if s && d then [.again]
+    else (if s then [] else [.key]) ++ [.value,.line,.again] := by decide +kernel
+theorem modinfo : ∀ n i k b m, route n i k b m = if !n then [.info] else
+    if i || k then [.error] else .lookup :: (if b || m then [.error] else [.join,.info]) := by decide +kernel
+theorem scan : @maxScan@ = 1000000 ∧ (∀ b l, entry b l = [if b then .error else if l then .skip else .classify]) ∧
+    (∀ m i s, accept m i s = if !m then [.again] else if i || s then [.error] else [.save,.again]) :=
+  by decide +kernel
+
+theorem acyclic : ∀ m e g w, visit m e g w = if !m then [.next] else
+    if e then [.black,.again] else if g then [.error] else
+    if w then [.gray,.push,.reverse,.extend,.again] else [.again] := by decide +kernel
+theorem closureOrder : ∀ m e d f, finish m e d f = if !m then [.reverse] else
+    if e && d then [.emit,.again] else if !e && f then [.mark,.push,.reverse,.extend,.again]
+    else [.again] := by decide +kernel
+theorem depmod : (∀ b, gate b = [.check,if b then .error else .build]) ∧
+    (∀ m f, publish m f = if m then [.publish,if f then .error else .again] else [.ok]) := by decide +kernel
+theorem moduleSort : ∀ f h s, symbol f h s = if f then [.missing] else
+    (if h then [.compare] else []) ++ (if h && s then [.ok] else [.advance,.again]) := by decide +kernel
+def diagnostic (path dep : String) :=
+  if message = [.index,.consumer,.dependency,.format] then path ++ "@separator@" ++ dep else ""
+theorem moduleAlias (path dep : String) : diagnostic path dep = path ++ " needs " ++ dep := by rfl
+theorem active : ∀ e, enabled e = if e then [.no] else [.any,.invert] := by decide +kernel
+theorem matchActive : switches = ["--dry-run","--help","--resolve-alias","--show-depends",
+    "--version","-D","-R","-V","-n"] := by decide +kernel
+theorem validPath : ∀ s, valid s = if s then [.any,.invert] else [.no] := by decide +kernel
+theorem component : ∀ e d, part e d = [if e || d then .yes else .parent] := by decide +kernel
+theorem parameters : ∀ e d q f s m, arg e d q f s m =
+    if e || d || q then [.error] else (if f then [] else [.separator]) ++
+    (if !s then [.raw,.again] else if m then [.error] else [.key,.quote,.value,.quote,.again]) :=
+  by decide +kernel
+theorem manage : ∀ r u x d a b v, job r u x d a b v =
+    [if (r && (u || x)) || (!d && (!a || b || v)) then .error else if d then .inspect
+     else if u then .unload else .insert] := by decide +kernel
+theorem removal : ∀ e v w b d f, remove e v w b d f =
+    if e || !v then [.error] else (if w then [.write] else []) ++
+    (if w && b then [.error] else if d then [.again] else [.unload,if f then .error else .again]) :=
+  by decide +kernel
+theorem manageEach : ∀ d f e s, each d f e s = if d then [.ok] else
+    [.insert,if f && (!e || s) then .error else .ok] := by decide +kernel
+
+-- Stack head is the next pop. Reversing a neighbor array before push
+-- makes its original first edge the next visit. A stamp models membership.
+abbrev Work := List (Nat × Bool)
+def enter (v : Nat) := (v,false)
+def dfs (edges : Nat → List Nat) (root : Nat) :
+    Nat → Work → List Nat → List Nat → Option (List Nat)
+  | 0, _, _, _ => none
+  | _+1, [], _, order => if finish false false false false = [.reverse]
+      then some order.reverse else none
+  | n+1, (v,ex)::rest, seen, order =>
+    match finish true ex (v != root) (!seen.contains v) with
+    | [.mark,.push,.reverse,.extend,.again] =>
+      let stack := (edges v).reverse.map enter
+      dfs edges root n (stack.reverse ++ (v,true)::rest) (v::seen) order
+    | [.emit,.again] => dfs edges root n rest seen (order ++ [v])
+    | [.again] => dfs edges root n rest seen order
+    | _ => none
+
+-- Independent finite DFS derivation. post records exits in their original
+-- order. Each first visit schedules its own exit after all neighbors.
+inductive Walk (edges : Nat → List Nat) (root : Nat) :
+    Work → List Nat → List Nat → Nat → Prop where
+  | done {s} : Walk edges root [] s [] 0
+  | repeatVisit {v r s p n} (h : v ∈ s) (t : Walk edges root r s p n) :
+      Walk edges root ((v,false)::r) s p (n+1)
+  | first {v r s p n} (h : v ∉ s)
+      (t : Walk edges root ((edges v).map enter ++ (v,true)::r) (v::s) p n) :
+      Walk edges root ((v,false)::r) s p (n+1)
+  | exit {v r s p n} (t : Walk edges root r s p n) :
+      Walk edges root ((v,true)::r) s (if v = root then p else v::p) (n+1)
+
+theorem reversePostorder {edges root work seen post count}
+    (walk : Walk edges root work seen post count) (acc : List Nat) :
+    dfs edges root (count + 1) work seen acc = some (acc ++ post).reverse := by
+  induction walk generalizing acc with
+  | done => simp [dfs,closureOrder]
+  | repeatVisit h t ih => simp [dfs,closureOrder,h,ih]
+  | first h t ih => simp [dfs,closureOrder,h,ih,List.map_reverse]
+  | @exit v r s p n t ih =>
+    by_cases h : v = root
+    · simp [dfs,closureOrder,h,ih]
+    · simp [dfs,closureOrder,h,ih]
+
+-- A failed publication can leave prior indexes committed. There are no
+-- later publish attempts. The argument list is already in publication order.
+def committed : List Bool → Nat
+  | [] => 0
+  | bad :: tail => if publish true bad = [.publish,.again] then committed tail + 1 else 0
+
+theorem stopOnFailure (results : List Bool) :
+    committed results = (results.takeWhile (!·)).length := by
+  induction results with
+  | nil => rfl
+  | cons h t ih => cases h <;> simp [committed,depmod.2,ih]
+
+-- Compose the argument scan with the post-parse job choice. An active
+-- mode requires at least one argument and no inspection-only switch.
+def permitted (args : List String) :=
+  if enabled args.isEmpty = [.any,.invert] then !(args.any switches.contains) else false
+
+theorem inspectOnly (args : List String) (h : args = [] ∨ ∃ x ∈ args, x ∈ switches)
+    (resolve unload extra dry base release : Bool) :
+    job resolve unload extra dry (permitted args) base release ∈ [[.error],[.inspect]] := by
+  have inactive : permitted args = false := by
+    rcases h with rfl | ⟨x,hx,h⟩
+    · rfl
+    · have found : args.any switches.contains = true := List.any_eq_true.mpr ⟨x,hx,by simpa using h⟩
+      simp [permitted,found]
+  rw [inactive,manage]
+  (repeat' split) <;> simp_all
+
+def badPart (x : String) :=
+  if part (x == "") (x == ".") = [.yes] then true else x == ".."
+def pathOK (stem : Bool) (parts : List String) :=
+  if valid stem = [.any,.invert] then !(parts.any badPart) else false
+
+theorem pathParts (stem : Bool) (parts : List String) :
+    pathOK stem parts = true ↔ stem = true ∧ ∀ x ∈ parts, x ≠ "" ∧ x ≠ "." ∧ x ≠ ".." := by
+  cases stem <;> simp [pathOK,validPath,badPart,component,and_assoc]
+
+-- Given the position iterator's first '=' result, the tail can contain
+-- further equals signs, and either side may have zero length.
+def pair (bytes : List UInt8) (pos : Option Nat) :=
+  if item pos.isNone = [.position,.key,.value] then
+    let i := pos.getD 0
+    some (bytes.take i,bytes.drop (i+1))
+  else none
+
+theorem fieldSlices (key value : List UInt8) :
+    pair (key ++ 61 :: value) (some key.length) = some (key,value) ∧
+    pair key none = none := by
+  simp [pair,item, ← List.drop_drop]

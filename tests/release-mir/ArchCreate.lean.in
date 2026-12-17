@@ -1,0 +1,237 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | fail | ok | skip | next | done | set | list | root | unpack | detect | create
+  | trim | boundary | mark | pattern | flush | direct | buffer | name | target
+  | separator | hard | arrow | newline | join | stat | queue | push | old | output
+  | walk | finish | encode | console | cpio | tar | pad | send | args | nul | input
+  | dot | absolute | insert | pop | visit | read | sort | reverse | emit | clear
+  | dest | prepare | tree | validate | newBuf | release
+  | split | strip | slash | append | mkdir | newDir | existing
+  deriving DecidableEq, BEq
+
+-- Switch inputs describe the values at each projected decision. Final calls
+-- in tail position (e.g. flush and send) forward their result to the caller.
+def route (missing pass creating single named stdout mismatch strip autoFmt : Bool) : List Op := @route@
+def setOp (prior different cpio prevT prevX nextT nextX : Bool) : List Op := @action@
+def pick (cpio zip exact glob child : Bool) : List Op := @select@
+def buffered (used n : Nat) (bad : Bool) : List Op := @write@
+def display (empty hard : Bool) (bad : Op → Bool) : List Op := @verbose@
+def image (absent : Bool) : List Op := @image@
+def treeStep (count bytes : Nat) (bad dir : Bool) : List Op := @tree@
+def setup (pipe img : Bool) (bad : Op → Bool) : List Op := @prepare@
+def gate (console dev present bad dir pipe : Bool) : List Op := @create@
+def writer (zip : Bool) (bad : Op → Bool) : List Op := @body@
+def complete (cpio console : Bool) (bad : Op → Bool) : List Op := @complete@
+def counted (total n : Nat) := (total @count@ n) % 18446744073709551616
+def emit (cpio : Bool) : List Op := @emit@
+def names (cpio nul bad : Bool) : List Op := @operands@
+def accept (count bytes : Nat) : List Op := @args@
+def roots (absolute covered : Bool) : List Op := @sources@
+def inspect (more bad output old explicit : Bool) : List Op := @walk@
+def links (remaining : Bool) : List Op := @links@
+def kids (dir recursive bad : Bool) : List Op := @kids@
+def child (more : Bool) : List Op := @child@
+def recheck (changed resized : Bool) : List Op := @stable@
+def stdinPath : List Op := @input@
+def stdin : Nat := @stdin@
+def read (bad eof empty failed : Bool) : List Op := @read@
+def byte (delim empty bad full nul : Bool) : List Op := @byte@
+def start (absolute nul : Bool) : List Op := @start@
+def part (empty two dot dot2 strip one first : Bool) : List Op := @part@
+def ensure (bad present dir : Bool) : List Op := @mkdir@
+
+def chain (bad : Op → Bool) (tail : List Op) : List Op → List Op
+  | [] => tail
+  | x::xs => x :: if bad x then [.fail] else chain bad tail xs
+
+theorem archiveRun : ∀ m p c s n o mismatch strip autoFmt,
+    route m p c s n o mismatch strip autoFmt =
+      if m then [.fail] else if p then (if s && !n && !o then [.root,.unpack] else [.fail])
+      else if !c then [.unpack] else if mismatch || o || strip then [.fail]
+      else if autoFmt then [.detect,.create] else [.create] := by decide
+
+theorem action : ∀ prior different cpio t x nt nx,
+    setOp prior different cpio t x nt nx =
+      if !prior || !different then [.set] else
+      if cpio && (if t then nx else x && nt) then [.list] else [.fail] := by decide
+
+theorem selected : ∀ c z e g d, pick c z e g d =
+    (if c || z then [.pattern] else if e then [.trim] else [.trim,.boundary]) ++
+    (if (if c || z then g else e || d) then [.mark,.next] else [.next]) := by decide
+
+theorem write (used n : Nat) (bad : Bool) :
+    buffered used n bad =
+    if used+n > 32768 && bad then [.flush,.fail] else
+      (if used+n > 32768 then [.flush] else []) ++ [if n < 32768 then .buffer else .direct] := by
+  unfold buffered
+  cases bad <;> simp <;> grind
+
+theorem verbose (empty hard : Bool) (bad : Op → Bool) :
+    display empty hard bad =
+      chain bad (if empty then [.newline] else
+        (if hard then Op.hard else .arrow) :: chain bad [.newline] [.separator,.target]) [.name] := by
+  cases empty <;> cases hard <;> rfl
+
+theorem initramfs : ∀ absent, image absent = if absent then [.fail] else [.trim,.create] := by decide
+
+-- Count is before insertion, bytes includes the candidate.
+def fits (count bytes : Nat) := count < 1000000 ∧ bytes ≤ 67108864
+instance (count bytes : Nat) : Decidable (fits count bytes) := by unfold fits; infer_instance
+
+theorem tree (count bytes : Nat) (bad dir : Bool) :
+    treeStep count bytes bad dir = .join :: if fits count bytes then
+      .stat :: if bad then [.fail] else if dir then [.queue,.push,.next] else [.push,.next]
+    else [.fail] := by
+  unfold treeStep fits
+  grind
+
+theorem preparation (pipe img : Bool) (bad : Op → Bool) :
+    setup pipe img bad = (if pipe then [] else [.dest]) ++
+      chain bad [.validate] (if img then [.prepare,.tree] else [.prepare]) := by
+  cases pipe <;> cases img <;> rfl
+
+theorem create : ∀ c d e b dir pipe, gate c d e b dir pipe =
+    if c && (!d || e) then [.fail] else
+    (if c then [.stat] else []) ++
+      (if c && (b || !dir) then [.fail] else if pipe then [.output] else [.old,.output]) := by decide
+
+theorem createBody (zip : Bool) (bad : Op → Bool) :
+    writer zip bad = chain bad [.flush] (if zip then [.stat,.walk,.finish] else [.stat,.encode]) := by
+  cases zip <;> rfl
+
+theorem createWalk (cpio console : Bool) (bad : Op → Bool) :
+    complete cpio console bad = chain bad [.pad,.send]
+      ([.walk] ++ (if cpio && console then [.console] else []) ++ [if cpio then .cpio else .tar]) := by
+  cases cpio <;> cases console <;> rfl
+
+theorem createData (ns : List Nat) (total : Nat) (fits64 : total + ns.sum < 18446744073709551616) :
+    ns.foldl counted total = total + ns.sum := by
+  induction ns generalizing total with
+  | nil => simp
+  | cons n ns ih =>
+    simp only [List.sum_cons] at fits64
+    simp only [List.foldl_cons,counted,List.sum_cons,← Nat.add_assoc]
+    rw [Nat.mod_eq_of_lt (show total+n < 18446744073709551616 by omega)]
+    exact ih _ (by omega)
+
+theorem createEnd : ∀ cpio, emit cpio = [if cpio then .cpio else .tar] := by decide
+
+theorem operands : ∀ c n b, names c n b =
+    if c then [if n then .nul else .newline,.input,if b then .fail else .ok] else [.args] := by decide
+
+theorem argList (count bytes : Nat) :
+    accept count bytes = [if fits count bytes then .push else .fail] := by
+  unfold accept fits
+  grind
+
+theorem sources : ∀ a c, roots a c =
+    if !a then [.dot,.insert,.next] else if c then [.dot,.absolute,.next]
+    else [.dot,.absolute,.insert,.next] := by decide
+
+theorem walk : ∀ m b o old e, inspect m b o old e =
+    if !m then [.pop,.done] else [.pop,.stat,
+      if b then .fail else if o || old then (if e then .fail else .skip) else .visit] := by decide
+
+theorem hardlinks : ∀ remaining, links remaining = [if remaining then .fail else .ok] := by decide
+
+theorem childOrder : ∀ c r, recheck c r = [if c || r then .fail else .visit] := by decide
+
+theorem readNames : stdin = 45 ∧ stdinPath = [.newBuf,.input,.release] ∧
+    ∀ b eof empty f, read b eof empty f = .read ::
+    if b then [.fail] else if !eof then [.next] else if empty then [.ok]
+    else [.emit,if f then .fail else .ok] := by decide
+
+theorem nameEntry : ∀ d e b full nul, byte d e b full nul =
+    if d then (if e then [.next] else if b then [.emit,.fail] else [.emit,.clear,.next])
+    else if full || nul then [.fail] else [.push,.next] := by decide
+
+theorem member : (∀ a n, start a n = if a || n then [.fail] else [.split,.next]) ∧
+    ∀ e two d d2 strip one first, part e two d d2 strip one first =
+      if e then [.next] else if two && d && d2 then [.fail] else if strip then [.strip,.next]
+      else if one && d then [.next] else if first then [.append,.next] else [.slash,.append,.next] := by decide
+
+theorem directory : ∀ b e d, ensure b e d =
+    if !b then [.mkdir,.newDir] else if !e then [.mkdir,.fail]
+    else [.mkdir,.stat,if d then .existing else .fail] := by decide
+
+theorem descendants : (∀ d r b, kids d r b =
+    if d && r then (if b then [.read,.fail] else [.read,.sort,.reverse,.next]) else [.done]) ∧
+    ∀ m, child m = if m then [.join,.push,.next] else [.done] := by decide
+
+abbrev Bytes := List UInt8
+def join (parent leaf : Bytes) := parent ++ [47] ++ leaf
+
+-- Stack head denotes the next pop. sorted is the output of sort_unstable.
+def enqueue (parent : Bytes) (todo : List Bytes) : List Bytes → Option (List Bytes)
+  | [] => if child false = [.done] then some todo else none
+  | x::xs => if child true = [.join,.push,.next] then
+      enqueue parent (join parent x :: todo) xs else none
+
+theorem siblingOrder (parent : Bytes) (sorted todo : List Bytes) :
+    (if kids true true false = [.read,.sort,.reverse,.next] then
+      enqueue parent todo sorted.reverse else none) = some (sorted.map (join parent) ++ todo) := by
+  suffices ∀ xs todo, enqueue parent todo xs =
+      some (xs.reverse.map (join parent) ++ todo) by
+    simp [kids,this]
+  intro xs
+  induction xs with
+  | nil => intro; rfl
+  | cons x xs ih => intro; simp [enqueue,child,ih,List.append_assoc]
+
+-- Interpret the component loop over actual bytes after slash splitting.
+def component (p : Bytes) (k : Nat) (out : Bytes) :=
+  part p.isEmpty (p.length == 2) (p.head? == some 46) (p[1]? == some 46)
+    (k != 0) (p.length == 1) out.isEmpty
+
+def clean (k : Nat) (out : Bytes) : List Bytes → Option Bytes
+  | [] => some out
+  | p::ps =>
+    match component p k out with
+    | [.next] => clean k out ps
+    | [.strip,.next] => clean (k-1) out ps
+    | [.append,.next] => clean k (out ++ p) ps
+    | [.slash,.append,.next] => clean k (join out p) ps
+    | _ => none
+
+-- Stripping components cannot hide '..' at any position.
+theorem parentRejected (ps : List Bytes) (k : Nat) (out : Bytes) (h : [46,46] ∈ ps) :
+    clean k out ps = none := by
+  induction ps generalizing k out with
+  | nil => contradiction
+  | cons p ps ih =>
+    rcases List.mem_cons.mp h with eq | later
+    · subst p
+      rfl
+    · rw [clean]
+      split <;> first | rfl | exact ih _ _ later
+
+-- Successful writes followed by the final flush. The model returns none
+-- for an unexpected transition, keeping that case out of the invariant.
+def drain (held : Bytes) : List Bytes → Option Bytes
+  | [] => some held
+  | x::xs =>
+    match buffered held.length x.length false with
+    | [.buffer] => drain (held ++ x) xs
+    | [.direct] => (drain held xs).map (x ++ ·)
+    | [.flush,.buffer] => (drain x xs).map (held ++ ·)
+    | [.flush,.direct] => (drain [] xs).map ((held ++ x) ++ ·)
+    | _ => none
+
+theorem bufferedBytes (held : Bytes) (xs : List Bytes) (bound : held.length ≤ 32768) :
+    drain held xs = some (held ++ xs.flatten) := by
+  induction xs generalizing held with
+  | nil => simp [drain]
+  | cons x xs ih =>
+    rw [drain,write]
+    by_cases full : held.length + x.length > 32768
+    · by_cases small : x.length < 32768
+      · simp [full,small,ih x (Nat.le_of_lt small)]
+      · simp [full,small,ih [] (by simp),List.append_assoc]
+    · by_cases small : x.length < 32768
+      · have fits : (held ++ x).length ≤ 32768 := by simp; omega
+        simp [full,small,ih _ fits,List.append_assoc]
+      · have empty : held = [] := List.length_eq_zero_iff.mp (by omega)
+        subst held
+        simp [small,show ¬ (32768 < x.length) by omega,ih [] (by simp)]

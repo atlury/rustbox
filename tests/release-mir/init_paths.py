@@ -15,25 +15,27 @@ def validate(arch, files, out):
     join(arch, files, out, "init", groups)
 
 
-def archives(arch, files, out):
+def archives(arch, files, out, workers):
+    import arch_create, archive_front, compression_job, module_path, newc_path
     import archive_stage, zip_command, zip_delivery, zip_directory, zip_extract, zip_writer
     files = [p for p in files if p.name.startswith("rustbox_archive-") and "fn archives::run(" in p.read_text()]
-    claims = set(("zipRun mtime extra64 central pushZip zipRead zipEncode zipCommit finishZip "
-                  "readZip zipMember zipChunk zipSummary stage output deferred linkTarget linkGroup unpackCpio").split())
+    # The parallel codec proof spans ArchiveTools and Platform.
+    parallel = {k:v for k,v in workers.items() if v[1] in ("threads","encodeFrame","parallel")}
+    require(len(parallel),3)
     join(arch, files, out, "archive", {"archivecmd": (
-        zip_command, zip_directory, zip_writer, zip_delivery, zip_extract, archive_stage)}, claims)
+        zip_command, zip_directory, zip_writer, zip_delivery, zip_extract, archive_stage,
+        archive_front, arch_create, newc_path, compression_job, module_path)}, parallel)
     archive_stage.crc(arch,out)
 
 
-def join(arch, files, out, label, groups, claims=None):
+def join(arch, files, out, label, groups, parallel=None):
     with (out/(arch+".tsv")).open() as source:
         rows = csv.DictReader(source, delimiter="\t", quoting=csv.QUOTE_NONE)
         expected = {(row["mir"],int(row["line"]),row["signature"]): (row["family"],row["certificate"])
-                    for row in rows if row["family"] in groups and
-                    (claims is None or row["certificate"] in claims)}
-    if claims is not None:
-        require({name for _,name in expected.values()},claims)
-    mapped = {}
+                    for row in rows if row["family"] in groups}
+    mapped = dict(parallel or {})
+    for key,(reader,claim) in mapped.items():
+        require((reader,expected[key]),("worker_path",("archivecmd",claim)))
     for family, readers in groups.items():
         for reader in readers:
             hits = reader.validate(arch,files,out)

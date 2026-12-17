@@ -1,0 +1,91 @@
+import Std
+namespace Checked
+inductive Op where
+  | tar | again | strip | reject | append | collect | stat | fail | next | read | setDict
+  | fstat | ok | output | unlink | done | direct | limited | parallel | encode
+  | visit | flush | exceptLegacy | copy
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def suffix (decode more matched empty slash same already : Bool) : Op := @suffix@
+def autoMulti (test decode many allLz4 : Bool) : Bool := @auto@
+def pop (two noOut multi stdout sentinel : Bool) : Bool := @pop@
+def takeSecond (multi test decode all stdout sentinel noOut : Bool) :=
+  pop true noOut (multi || autoMulti test decode true all) stdout sentinel
+def accept (explicit stdout named single : Bool) : Bool := @accept@
+def collision (many stdout statErr more named alias : Bool) : Trace := @collision@
+def xzSize (n : Nat) : Prop := @xz@
+def dictSize (n : Nat) : Prop := @zstd@
+def dictionary (regular sized alias io : Bool) : Trace := @dictionary@
+def terminal (pipe test decode force tty : Bool) : Bool := @terminal@
+def canRemove (remove single bad regular : Bool) : Bool := @guard@
+def target (pipe regular same : Bool) : Trace := @target@
+def publish (failed remove bad changed unlinkErr : Bool) : Trace := @publish@
+def route (decode display listing ratioMax itemMax parallel : Bool) : Op := @sink@
+def bodyFailed (error : Bool) : Bool := @body@
+def effects : List (Bool × Bool × Bool) := @effects@
+def limited (bad io : Bool) : Trace := @limited@
+def chunk (display : Bool) : Trace := @chunk@
+
+theorem destination : ∀ a b c d e f g,
+    suffix a b c d e f g = .tar ↔ (a && b && c && !d && !e && f) = true := by decide +kernel
+theorem compressionSuffix : ∀ b c d e f g,
+    suffix false b c d e f g = if g then .reject else .append := by decide +kernel
+theorem automatic : ∀ test decode many all,
+    autoMulti test decode many all = (test || (decode && many && all)) := by decide +kernel
+theorem operands : ∀ two noOut multi stdout sentinel,
+    pop two noOut multi stdout sentinel = (two && noOut && !multi && (!stdout || sentinel)) := by decide +kernel
+-- Neither forced decompression of two matching inputs nor testing nor cat
+-- may redirect the first input onto the second.
+theorem compressRun : ∀ m t d a s k o,
+    (m || t || (d && a) || (s && !k)) = true → takeSecond m t d a s k o = false := by decide +kernel
+theorem conflicts : ∀ e s n one,
+    accept e s n one = (!e || (one && !(s && n))) := by decide +kernel
+theorem collisions : ∀ err more named alias,
+    collision true false err more named alias =
+      if err then [.collect,.fail] else if !more then [.collect,.next] else
+      if !named then [.collect,.again] else [.collect,.stat,if alias then .reject else .again] := by decide +kernel
+
+theorem optionLevel (n : Nat) : xzSize n ↔ 4096 ≤ n ∧ n ≤ 67108864 := by rfl
+theorem dictBound (n : Nat) : dictSize n ↔ 1 ≤ n ∧ n ≤ 8388608 := by rfl
+theorem job : ∀ r s a io, dictionary r s a io =
+    if !r || !s || a then [.fail] else [.read, if io then .fail else .setDict] := by decide +kernel
+theorem binaryOutput : ∀ p t d f tty,
+    terminal p t d f tty = (!p || t || d || f || !tty) := by decide +kernel
+theorem links : ∀ rm one bad reg, canRemove rm one bad reg =
+    (!rm || (one && !bad && reg)) := by decide +kernel
+theorem identical : ∀ p r s, target p r s =
+    [if p then .fstat else .stat, if r && s then .fail else .ok] := by decide +kernel
+theorem launch : ∀ f r b c u, publish f r b c u =
+    if f then [.output,.fail] else if !r then [.output,.done] else
+    if b || c then [.output,.stat,.fail] else [.output,.stat,.unlink,if u then .fail else .done] := by decide +kernel
+theorem removal : ∀ f r b c u, .unlink ∈ publish f r b c u ↔
+    (!f && r && !b && !c) = true := by decide +kernel
+theorem sink : ∀ d cat ls ratio item p, route d cat ls ratio item p =
+    if !d then (if p then .parallel else .encode)
+    else if cat || ls || !ratio || !item then .limited else .direct := by decide +kernel
+theorem decodeLimited : ∀ bad io, limited bad io =
+    if bad then [.visit,.fail] else [.visit,.flush,if io then .fail else .done] := by decide +kernel
+theorem decodeChunk : ∀ cat, chunk cat =
+    (if cat then [.exceptLegacy] else []) ++ [.copy] := by decide +kernel
+
+-- Named, non-listing, limited decode with an acquired temporary file.
+-- The first failure is body, close, timestamp, mode, rename or none.
+def result (bad io : Bool) (later : Fin 5) :=
+  let error := bodyFailed ((limited bad io).contains .fail)
+  effects[if error then 0 else later.val+1]?.getD (false,false,false)
+
+theorem commit (bad io : Bool) (later : Fin 5) :
+    let flags := result bad io later
+    (flags.2.1 = true ↔ bad = false ∧ io = false ∧ later.val = 4) ∧
+      flags.2.2 = !flags.2.1 := by
+  revert bad io later
+  decide +kernel
+
+theorem preserve (bad io rm stale changed err : Bool) (later : Fin 5) :
+    let flags := result bad io later
+    (.unlink ∈ publish (!flags.2.1) rm stale changed err ↔
+      bad = false ∧ io = false ∧ later.val = 4 ∧ rm ∧ stale = false ∧ changed = false) := by
+  dsimp only
+  rw [removal]
+  simp only [Bool.not_not,Bool.and_eq_true,Bool.not_eq_true',(commit bad io later).1,and_assoc]

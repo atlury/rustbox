@@ -39,7 +39,8 @@ leaves three real files unchanged. Neither covers every possible I/O error.
 
 All 325 PID 1 bodies in those groups also have [compiled path
 checks](#pid-1-graph-contracts). The remaining 2,994 belong to 38 other
-groups. These figures describe the shared reader and can overlap with
+groups, including [99 archive command bodies](#archive-command-paths)
+with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
 43 groups and reports the 1,759 outside the PID 1 and Try subsets
 separately.
@@ -2803,6 +2804,47 @@ The [Rust tests](../../engines/compression/tests/streams.rs) inject sink
 and source failures and exercise DEFLATE reuse after errors. Run them with
 `cargo test --frozen --release -p rustbox-compression` on a native host.
 The three unit and two integration tests passed in each Linux guest architecture.
+
+### Archive command paths
+
+The [archive join](init_paths.py) requires one path reader for each of the
+99 archivecmd rows per target. It checks the artifact, line, signature,
+family and claim, rejects overlap and writes `ARCH-archive-paths.tsv`.
+The 19 ZIP and shared staging rows below retain their previous mappings.
+Three more rows reuse the [worker proof](worker_path.py). The other 77
+rows have the following checks on each architecture.
+
+| Reader | Rows | Theorems | Rejected mutations | Selected behavior |
+| --- | ---: | ---: | ---: | --- |
+| [Dispatch and input](archive_front.py) | 12 | 15 | 16 | Name switches, status, retries and buffered byte order |
+| [Creation](arch_create.py) | 21 | 27 | 24 | Member selection, traversal decisions, name stripping, counts and finalization |
+| [Extraction](newc_path.py) | 12 | 26 | 20 | Hard-link delivery, replay, segment reset and deferred links |
+| [Compression jobs](compression_job.py) | 8 | 20 | 19 | LZ4 operands, conflicts, dictionary limits, commit and source removal |
+| [Modules](module_path.py) | 24 | 30 | 27 | Metadata, dependency ordering, index publication and inspection mode |
+
+The [newc proof](NewcPath.lean.in) compares the visitor counts for a
+single inode against an independent tally for arbitrary finite selection
+and payload sequences. It assumes valid link counts, sufficient budget
+and successful reads and visits. The [compression proof](CompressionJob.lean.in)
+uses the compiled publication outcomes for a named, limited decode once
+a temporary file is acquired. A source unlink attempt requires successful
+decode, final write, close, metadata and rename, requested removal and a
+matching identity check. The [module proof](ModulePath.lean.in) derives
+reverse postorder for finite DFS derivations with valid indices and fresh
+visit stamps. These results rely on the mapping of MIR operands and calls
+to events and on library, codec and Linux contracts. They leave full
+parsing, traversal, concurrent filesystem changes and kernel effects open.
+
+Run `python3 tests/release-mir/archive_cases.py STAGE PACKAGES LOGS` with
+the same directories as stream_cases.py and Clang on PATH. Both installed
+profiles on ARM64 and x86_64 passed the two-input LZ4 cases, output
+collisions, hidden .tgz, failed and successful gzip replacement, repeated
+tar extraction and two concatenated newc segments sharing an inode number.
+Each segment puts the data on an unselected name, in opposite orders.
+Clang generated target ELF fixtures for plain, gzip, XZ and Zstandard
+module files. Each guest read their metadata, built indexes, resolved an
+alias and compared the dry-run plan with the expected dependency order.
+No module was loaded or removed.
 
 ### ZIP extraction and publication
 

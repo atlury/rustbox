@@ -1,0 +1,102 @@
+import Std
+namespace Checked
+inductive Op where
+  | reject | check | direct | tool | help | ordinary | inheritCpu | module | modules | archive
+  | diagnostic | fail | exitTwo | result | env | unbounded | utf8 | parse | validate
+  | stat | useIfOk | openFile | close | visit | copy | advance | refill | retry
+  deriving DecidableEq
+abbrev Trace := List Op
+def wrappers : List String := @wrappers@
+def kmods : List String := @kmods@
+def helpFlags : List String := @help@
+def modules : List String := @modules@
+def archives : List String := @archives@
+def specialCases : List String := @special@
+def initial (missing : Bool) : Op := @command@
+def choose (wrapper : Bool) (submodule : Op) : Op := @sub@
+def tool (module known : Bool) : Op := @tool@
+def resolve (module one help absent : Bool) (subtool : Op) : Op :=
+  let helpArg := @helpArg@
+  @module@
+def profile (bad : Bool) (start : Op) : Op := @startup@
+def policy (sensitive known active : Bool) : Op := if sensitive then @active@ else @other@
+def run (bad kmod known : Bool) (route : Op) : Op := @run@
+def status (special limit io : Bool) : Trace := @status@
+def env (present : Bool) : Trace := @limit@
+def versionFd : Nat := @fd@
+def takeInput (stdin bad zero closeErr : Bool) : Trace := @input@
+def chunk (cached large bad interrupt : Bool) : Trace := @chunk@
+def buffered (available requested : Nat) := @held@ available requested
+def fresh (available requested : Nat) := @fresh@ available requested
+
+theorem command : ∀ missing wrapper modName one help absent known : Bool,
+    (if initial missing = .check then choose wrapper (resolve modName one help absent (tool modName known))
+     else .reject) = if missing then .reject else if !wrapper then .direct else
+       if modName && one && help then .help else if absent || (modName && !known) then .reject
+       else .tool := by decide +kernel
+
+theorem names :
+    wrappers = ["kmod","rustbox-archive","rustbox-compress","rustbox-kmod"] ∧
+    kmods = ["kmod","rustbox-kmod"] ∧ helpFlags = ["--help","--version","-V"] ∧
+    modules = ["insmod","modprobe","rmmod"] ∧
+    archives = ["cpio","lsinitramfs","mkinitramfs","tar","unmkinitramfs","unzip","zip","zipinfo"] ∧
+    specialCases = ["bunzip2","bzcat","bzip2","tar"] := by decide +kernel
+
+theorem startup : ∀ bad sensitive known active : Bool,
+    profile bad (policy sensitive known active) =
+    if bad then .ordinary else if sensitive && active then .module else
+    if known then .ordinary else .inheritCpu := by decide
+
+theorem combined : (∀ bad kmod known arc : Bool,
+    run bad kmod known (if arc then .archive else .direct) =
+    if bad then .reject else if kmod || known then .modules else if arc then .archive else .direct) ∧
+    (∀ special limit io : Bool, status special limit io =
+      if special && limit then [.diagnostic, if io then .fail else .exitTwo] else [.result]) := by decide
+
+theorem limit : ∀ present, env present =
+    if present then [.env,.utf8,.parse,.validate] else [.env,.unbounded] := by decide
+
+-- The Rust formatter supplies display arguments and UTF-8 conversion.
+theorem err (code : String) : @err@ ++ code = "Linux errno " ++ code := rfl
+theorem worker (reason : String) : @worker@ ++ reason = "compression worker: " ++ reason := rfl
+theorem label (path msg : String) : path ++ @label@ ++ msg = path ++ ": " ++ msg := rfl
+theorem contains (cmd msg : String) : cmd ++ @contains@ ++ msg = cmd ++ ": " ++ msg := rfl
+theorem version (cmd : String) :
+    (versionFd, cmd ++ @version@) = (1, cmd ++ " (Rustbox 0.1.0)\n") := rfl
+
+theorem input : ∀ stdin bad zero closeErr : Bool, takeInput stdin bad zero closeErr =
+    (if stdin then [] else [.openFile]) ++ (if !stdin && bad then [.fail] else
+      [.stat,.useIfOk] ++ if zero then [.result] else [.close, if closeErr then .fail else .result]) := by decide
+theorem inputReader : (@reader@ : Trace) = [.visit] := rfl
+
+theorem inputChunk : ∀ cached large bad interrupt : Bool, chunk cached large bad interrupt =
+    if cached then [.copy,.advance] else
+    (if large then .direct else .refill) ::
+    (if bad && interrupt then [.retry] else if large then [.result] else
+      if bad then [.fail] else [.copy,.advance]) := by decide
+
+theorem sizes (pos cap room : Nat) (h : pos ≤ cap) (bound : cap ≤ @width@) :
+    let n := buffered (cap-pos) room
+    pos+n ≤ cap ∧ n ≤ room ∧ cap ≤ 32768 ∧ (0 < room → pos < cap → 0 < n) ∧
+    fresh cap room = min room cap := by
+  simp only [buffered,fresh]
+  omega
+
+-- Concatenating delivered prefixes and the leftover window gives the
+-- original bytes, even with arbitrarily fragmented consumer requests.
+def splitReads : List Nat → List UInt8 → List UInt8 × List UInt8
+  | [], xs => ([],xs)
+  | n :: ns, xs =>
+    let k := buffered xs.length n
+    let tail := splitReads ns (xs.drop k)
+    (xs.take k ++ tail.1, tail.2)
+
+theorem window (ns : List Nat) (xs : List UInt8) :
+    (splitReads ns xs).1 ++ (splitReads ns xs).2 = xs ∧
+    (splitReads ns xs).2.length = xs.length - ns.sum := by
+  induction ns generalizing xs with
+  | nil => simp [splitReads]
+  | cons n ns ih =>
+    simp only [splitReads,List.append_assoc,(ih _).1,(ih _).2,List.take_append_drop,
+      List.length_drop,List.sum_cons,buffered,eq_self,true_and]
+    omega
