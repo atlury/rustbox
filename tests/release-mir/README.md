@@ -565,8 +565,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,332 | 14,332 |
-| Blocks | 276,495 | 276,477 |
-| Blocks in bodies with local checks | 276,495 | 276,477 |
+| Blocks | 276,493 | 276,475 |
+| Blocks in bodies with local checks | 276,493 | 276,475 |
 | Acyclic bodies | 12,458 | 12,459 |
 | Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without local checks | 0 | 0 |
@@ -623,7 +623,7 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,332 | 14,332 |
-| Block and flag combinations | 292,061 | 292,043 |
+| Block and flag combinations | 292,059 | 292,041 |
 | Explicit non-consuming uses including value returns | 234,656 | 234,466 |
 | Consuming uses including whole drops | 226,235 | 226,225 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
@@ -2498,6 +2498,26 @@ cover the exposed flags, actual bytes, failure channels and interference.
 The proof assumes the caller's directory and terminal bindings remain
 stable as specified there.
 
+### Terminal login fallback
+
+The [reader](logname_path.py) projects three ConsoleTools graphs for
+`logname`. The [six theorems](LognamePath.lean.in) check type 7 with a
+nonempty name, the matching line and empty result slot, and the branch
+from the optional login ID to the account or terminal lookup. A failed
+scan precedes any write of a matched name. Only a successful name write
+reaches the newline call. The proof stops at this call and leaves its
+return handling to the [guest checks](../qualification/README.md#terminal-login-fallback).
+
+The list model assumes a finite sequence of decoded records, correct
+equality tests and successful copies. Folding the extracted selection
+rule preserves a saved name and agrees with taking the first active
+matching record. Two independent folds return the first matches for
+their respective sequences. This assumes separate state and does not
+establish filesystem isolation, snapshot consistency or scheduling
+progress. Both targets rejected 12 changes, including overwriting
+the first match, accepting a truncated scan and following a failed
+write with a newline.
+
 ### Decimal fields
 
 The [reader](decimal_path.py) projects the decimal branch of the same
@@ -2514,8 +2534,8 @@ of the first significant digit after a long run of zeros.
 
 ### Hexadecimal fractions
 
-The [parser projection](hexfloat_path.py) checks the 269-block
-`parseExtended` graph in CoreTools. The [nine theorems](HexFloatPath.lean.in)
+The [parser projection](hexfloat_path.py) checks the 267-block
+`parseExtended` graph in CoreTools. The [eleven theorems](HexFloatPath.lean.in)
 separate positional scale from significand storage. After a digit the
 scale is the number of fractional positions minus the number of digits
 discarded for lack of storage. When the significand is full it must
@@ -2524,9 +2544,20 @@ taking a slot. A discarded integer digit decreases it and a discarded
 fractional digit leaves it unchanged. A nonzero discarded digit sets
 the sticky bit. The shift bound assumes a nibble below 16 and a fitting
 prefix. The progress argument assumes a finite slice and representable
-indices and scale arithmetic. All 22 modified decisions were rejected
-per architecture. The leading-zero witness also failed on the actual
-`44c7be76` digit graph on both targets.
+indices. The leading-zero witness failed on the `44c7be76` digit graph
+on both targets.
+
+The exponent loop limits its magnitude to `2^67`. For decimal digits
+below ten, the accumulation theorem shows that clipping after each
+digit preserves the clipped mathematical value. Even the intermediate
+product plus the digit fits in a signed 128-bit integer. The scale
+bound assumes at most `2^64` positions in either direction and a nonzero
+significand with one to 96 bits. For both signs, using the clipped
+exponent gives exactly the same final exponent after clamping to
+[−100000, 100000] as using the full mathematical exponent. This leaves
+the conversion from a normalized significand to binary64 open.
+Each target rejected 24 changes. These include substituting the old
+one-million limit for each sign and changing the exponent radix.
 
 The [caller projection](duration_path.py) checks 12 bodies across text,
 macro, duration and system code. The [18 theorems](DurationPath.lean.in)
@@ -3028,7 +3059,7 @@ reads. All installed binaries remained identical.
 ## Shared numeric and text operations
 
 [The checker](coretools.py) matches 61 rustbox-primitive-core graphs
-with 3,261 blocks and 38 promoted constants. It extracts the early
+with 3,259 blocks and 38 promoted constants. It extracts the early
 trial divisors from the release MIR and compares every decision from
 2 through 1,680 with an independent sieve. Replacing each of the
 twelve primes by 41 changed the result. [Lean](CoreTools.lean.in)

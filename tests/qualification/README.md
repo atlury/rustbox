@@ -170,16 +170,20 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `4ef11e3f`, all four installations passed the direct checks and
+At `c4c4f964`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
-byte. Only `rustbox-primitives` and `m4` changed against `7a071980`
+byte. Only `rustbox-primitives` and `m4` changed against `4ef11e3f`
 in each installation.
 The [toolchain replay](../toolchain/README.md#production-qualification)
-passed 561 cases per installation.
+passed 561 cases per installation. The original archive retained 28
+differences per installation. All 3,444 adjusted cases passed without
+a script timeout.
 
 The first adjusted compact x86_64 run at `4ef11e3f` reached the 20-second
-deadline in `compression_aliases`. Keep this observation open.
+deadline in `compression_aliases`. Repeating both x86_64 profiles with
+the same binaries and deadline passed. All 3,444 adjusted checks passed
+on the completed runs. Keep the initial timeout open.
 
 At `7a071980`, the first full ARM64 archive run
 reached the 20-second deadline in `linux_mktemp`. Repeating both ARM64
@@ -300,7 +304,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 430 incomplete or misattributed reports.
+to check rejection of 464 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -344,8 +348,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn and suppresses each referenced
-proof on each architecture. The 290 distinct references on this candidate
-give 587 incomplete reviews. Every removal must prevent publication.
+proof on each architecture. The 296 distinct references on this candidate
+give 599 incomplete reviews. Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
 removing `components.ordered` still allowed the path decisions because
@@ -354,7 +358,8 @@ also masked by `syncpath.options`. Both errors reproduced on both
 architectures. The corrected reader rejected each removal with the
 unrelated proof left intact. On the previous 288 references, the 583
 controls passed and the 772 rows retained their original decisions.
-The two new exponent proofs each add one control per architecture.
+The two new exponent proofs and six terminal login proofs each add
+one control per architecture.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -374,7 +379,7 @@ The two new exponent proofs each add one control per architecture.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `4ef11e3f` executable set, 199 contracts pass all four checks.
+On the `c4c4f964` executable set, 199 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -387,18 +392,56 @@ scoped inventories. The 30 processor and 39 echo contracts reached
 through three multicall names leave the other operations of those
 dispatchers open.
 
-The 279 partial rows cover four [staged outputs](#staged-outputs)
+The 283 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
 48 [parallel encodes](#compression-workers),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
-[sleep waits](#sleep-waits) and 25 for [decimal fields](#decimal-fields).
+[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields) and
+four for [terminal login fallback](#terminal-login-fallback).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 294 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
+
+### Terminal login fallback
+
+The [guest checks](logname_cli.py) exercise `logname` directly, through
+`rustbox-env`, through `rustbox-primitives` and through both. Run
+`--logname-operations` only in the disposable Linux sweep guest with
+no usable login ID, an unused session database and devpts mounted.
+The terminal is the slave of a fresh pseudoterminal. Match its name
+without the `/dev/` prefix against the session line. A candidate record
+has type 7 and a nonempty user field. Return the first match only after
+a complete scan. This test assumes the guest's little-endian Linux
+utmp layout with 400 bytes per record on ARM64 and 384 on x86_64.
+
+The 17 cases per route include absent and empty files, no input terminal,
+wrong lines, inactive and empty records, competing matches, a full
+32-byte name and a non-UTF-8 name terminated by a NUL. Truncation before
+or after a match must fail with no name on stdout. Check exact status,
+bytes, diagnostics, terminal settings, file contents and workspace.
+A full sink must fail on the first write. With a four-byte file limit,
+the name `tess` must remain when writing the newline fails.
+
+For the two scheduled cases, observe the first caller blocked in a
+write to a full pipe. Replace the database with a new inode. Require
+a peer on the same terminal to return the new name before servicing
+the first caller. Draining the pipe must deliver the original name.
+Closing the reader instead, with SIGPIPE ignored, must give a broken
+pipe diagnostic and status 1. These observations assume visible
+procfs, fair scheduling, finite regular files and a serviced error
+stream. They do not cover edits during the scan.
+
+All 272 checks passed. The [reader](logname_cases.py) requires both
+profiles and architectures, all routes and the installed executable
+digests. The [compiled paths](../release-mir/README.md#terminal-login-fallback)
+cover selection and selected output decisions. Keep all four decisions
+open. Resolving a login ID through the account database, changing
+terminal bindings, in-place updates, allocation failure and general
+progress still need review.
 
 ### Hexadecimal fractions
 
@@ -415,7 +458,7 @@ wrong `printf` results, eight incorrect `seq` starts or steps, one wrong
 and eight wrong `watch` headers. Each primitive runs directly, through
 its group, through `rustbox-primitives` and through both dispatchers.
 The macro processor has one route. All 116 failures reproduced across the
-four installations. The [log reader](hexfloat_cases.py) requires all 41
+four installations. The [log reader](hexfloat_cases.py) requires all 47
 checks per installation to pass and binds the nine entry names to their
 two providers.
 
@@ -426,28 +469,46 @@ the guest schedules the timer before the 0.4-second child completes.
 The non-expiration control uses an immediate command and a five-second
 interval. The `watch` cases include its 100 ms minimum.
 
-Run `python3 tests/qualification/hexfloat_values.py` for a separate
-[exact rational comparison](hexfloat_values.py). Compare consumed bytes,
-range flags and binary64 bits on 13,293 signed inputs, including comma
-separators, subnormals, overflow and discarded digits. Check another
-4,875 exact durations with all suffixes. The old overflow-checked build
-had 1,145 conversion and 4,800 duration discrepancies. Both overflow
-modes passed on the fix.
-
-The [implementation review](../release-mir/README.md#hexadecimal-fractions)
-covers the scale transition and selected consumers. All four decisions
-stay open. General rounding, decimal conversion, invalid syntax, extreme
-lengths, interrupted waits, timer and child races, failed output and
-progress under resource pressure need further evidence.
-
 A subsequent check on `4ef11e3f` found a separate exponent error.
-For each of 250,000, 250,001 and 262,145 places, shift the hexadecimal
-point that many places on either side of a one. Supply the opposite
-power of two in the exponent, four bits per place. All six results must
-equal one. The first two did, but the parser capped the exponent at one
-million before cancellation. On each installation `m4` printed `16.000`,
-`0.062`, `inf` and `0.000` for the other four cases. All exited zero
-with empty diagnostics and an unchanged workspace.
+For each of 250,000, 250,001 and 262,145 places, move a one that many
+hexadecimal positions to either side of the units place. Supply the
+opposite power of two in the exponent, four bits per place. All six
+results must equal one. The first two did, but the parser capped the
+exponent at one million before cancellation. On each installation `m4`
+printed `16.000`, `0.062`, `inf` and `0.000` for the other four cases.
+All exited zero with empty diagnostics and an unchanged workspace.
+
+The fix at `c4c4f964` uses signed 128-bit arithmetic and a limit beyond
+any shift possible in a 64-bit slice. The [compiled checks](../release-mir/README.md#hexadecimal-fractions)
+reject restoration of the old limit in either direction. The 24 new
+checks pass the long operands through `m4` on stdin. All 188 checks passed across the six commands.
+
+The five other consumers receive numbers in individual arguments.
+A [separate guest run](hexfloat_cli.py) with `--hexfloat-arguments`
+covers four routes each for `printf`, `seq`, `sleep`, `timeout` and
+`watch`. In these Linux guests with 4 KiB pages, a compensated one
+of 131,071 bytes fits in 32 pages with its terminating NUL. Check the
+printed one, one-second watch header or successful command status as
+applicable. The 131,072-byte and 250,013-byte operands must instead
+produce `E2BIG` on launch, before any parser runs. All 80 launches and
+160 kernel rejections preserved the workspace. The [reader](hexfloat_cases.py)
+checks all 60 results per installation against the executable digests.
+These launch limits depend on the guest configuration.
+
+Run `python3 tests/qualification/hexfloat_values.py` for a separate
+[exact rational comparison](hexfloat_values.py). The original 13,293
+signed conversions and 4,875 durations exposed 1,145 conversion and
+4,800 duration discrepancies at `44c7be76`. The expanded test includes
+compensating exponents near the subnormal and overflow boundaries,
+huge exponents of either sign, zero, comma separators and discarded
+digits. It checks consumed length, range flags and binary64 bits. On
+`4ef11e3f` there were 32 conversion and five duration discrepancies.
+On the fix both overflow modes passed all 13,369 conversions and 4,883
+durations.
+
+All four decisions stay open. General rounding, decimal conversion,
+invalid syntax, interrupted waits, timer and child races, failed output
+and progress under resource pressure need further evidence.
 
 ### Decimal fields
 
