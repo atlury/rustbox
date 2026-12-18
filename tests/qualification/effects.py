@@ -64,6 +64,8 @@ def files():
 if sys.argv[2:]==['--hostid-operations']:
     import hostid_cli
     hostid_cli.check(stage,workspace,snapshot,record,env)
+    hostid_cli.tables(stage,workspace,snapshot,record,env)
+    subprocess.run([sys.executable,'-u','/dns.py',stage,'--hostid'],check=True,timeout=60)
     print('HOSTID_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 

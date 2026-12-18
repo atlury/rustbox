@@ -76,6 +76,11 @@ def call(tool,*args,ok=0):
     assert p.returncode==ok,(p.args,p.returncode,p.stdout,p.stderr)
     return p.stdout.decode().strip()
 
+if sys.argv[2:]==['--hostid'] and root in (Path('/full/usr/bin'),Path('/compact/usr/bin')):
+    import hostid_cli
+    hostid_cli.addresses(root)
+    sys.exit(0)
+
 rows=[]
 for args in [('www.test','A'),('www.test.','AAAA'),('alias.test','CNAME'),('alias.test','A'),
              ('tcp.test','A'),('+tcp','www.test','AAAA'),('-x',ip),('-x',ip6),

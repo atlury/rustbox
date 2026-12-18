@@ -52,12 +52,16 @@ struct Row {
 fn report(rows: Vec<Row>, lookup: bool, sys: &Sys) -> Result<(), String> {
     let mut names = FxMap::new();
     if lookup {
-        let hosts = Sys::named_read(b"/etc/hosts").unwrap_or_default();
+        let mut table = None;
         for row in &rows {
             let name = row.host.split(|&c| c == b':').next().unwrap_or_default();
             if name.is_empty() || dns::parse_ip_literal(name).is_some() {
                 continue;
             }
+            let hosts = match &table {
+                Some(hosts) => hosts,
+                None => table.insert(hostid::resolver_file("/etc/hosts")?),
+            };
             names.get_or_insert_with(name.to_vec(), || {
                 hosts.split(|&b| b == b'\n').find_map(|line| {
                     let mut fields = line
@@ -75,7 +79,7 @@ fn report(rows: Vec<Row>, lookup: bool, sys: &Sys) -> Result<(), String> {
         }
     }
     if names.values().any(Option::is_none) {
-        let conf = hostid::configuration();
+        let conf = hostid::configuration()?;
         let mut queries = Vec::new();
         for (name, res) in &names {
             if res.is_none() {

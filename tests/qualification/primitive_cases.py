@@ -45,7 +45,7 @@ hostid_labels.append('prefix')
 
 def check(sweep,binaries):
     for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels),
-                              ('hostid',100,hostid_labels)]:
+                              ('hostid',204,hostid_labels)]:
         wrapper = {'sum':'rustbox-hash','hostid':'rustbox-env'}.get(name,'rustbox-text')
         routes = (name,'rustbox-primitives') if name=='rev' else (name,wrapper,'rustbox-primitives','rustbox-primitives')
         for arch in ('aarch64','x86_64'):
@@ -62,6 +62,14 @@ def check(sweep,binaries):
                         expected.append('EFFECT sum 0-wrap pass')
                 if name=='cat':
                     expected.append('EFFECT cat carry pass')
+                if name=='hostid':
+                    for path,readers in [('hosts','hostid who pinky curl wget'),
+                                         ('resolv.conf','hostid who pinky dig host nslookup curl wget')]:
+                        for case in ('read','fifo'):
+                            expected.extend(f'EFFECT {n} {i}-{path}-{case} pass'
+                                            for n in readers.split() for i in range(4))
+                    expected.extend(f'ADDRESS {i} {kind} pass'
+                                    for kind in ('literal','local','missing','retry','tcp') for i in range(4))
                 expected.extend([f'{name.upper()}_OPERATIONS {total} 0','END '+mode])
             lines = (sweep/f'{arch}-{name}.log').read_text().splitlines()
             if [line.rstrip() for line in lines if line.strip()]!=expected+['WAVE_PASS']:

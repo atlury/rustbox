@@ -24,8 +24,13 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             .uname()
             .map_err(|e| alloc::format!("hostid: uname: Linux errno {e}"))?
             .nodename;
-        let hosts = Sys::named_read(b"/etc/hosts").unwrap_or_default();
-        let v4 = dns::parse_ipv4(&name).or_else(|| {
+        let literal = dns::parse_ipv4(&name);
+        let hosts = if literal.is_none() {
+            resolver_file("/etc/hosts")?
+        } else {
+            Vec::new()
+        };
+        let v4 = literal.or_else(|| {
             dns::lookup_etc_hosts(&hosts, &name)
                 .into_iter()
                 .find_map(|addr| match addr {
@@ -65,7 +70,7 @@ fn read_id() -> Result<Option<u32>, String> {
 }
 
 fn lookup(name: &[u8], sys: &Sys) -> Result<Option<[u8; 4]>, String> {
-    let conf = configuration();
+    let conf = configuration()?;
     let ids = query_ids(sys)?;
     let mut peers = peers(&conf)?;
     Ok(
@@ -77,9 +82,23 @@ fn lookup(name: &[u8], sys: &Sys) -> Result<Option<[u8; 4]>, String> {
         }),
     )
 }
-pub(super) fn configuration() -> dns::ResolvConf {
-    dns::parse_resolv_conf(&Sys::named_read(b"/etc/resolv.conf").unwrap_or_default())
+
+pub(super) fn resolver_file(path: &str) -> Result<Vec<u8>, String> {
+    let Some(file) = stream::database_input(path.as_bytes(), true, path)? else {
+        return Ok(Vec::new());
+    };
+    // Check the pin before reopening. A FIFO could wait forever for a writer.
+    if file.regular_size()?.is_none() {
+        return Err(alloc::format!("expected regular file: {path}"));
+    }
+    rustbox_sys::primitives::read_contents(file.open()?)
+        .map_err(|e| alloc::format!("read {path}: Linux errno {e}"))
 }
+
+pub(super) fn configuration() -> Result<dns::ResolvConf, String> {
+    Ok(dns::parse_resolv_conf(&resolver_file("/etc/resolv.conf")?))
+}
+
 pub(super) fn query_ids(sys: &Sys) -> Result<[u8; 14], String> {
     let mut ids = [0; 14];
     sys.random_bytes(&mut ids)

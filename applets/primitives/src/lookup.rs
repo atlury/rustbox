@@ -114,7 +114,7 @@ pub fn run(cmd: &[u8], args: &[&[u8]]) -> Result<(), String> {
             ..Default::default()
         }
     } else {
-        hostid::configuration()
+        hostid::configuration()?
     };
     let mut peers = hostid::peers(&conf)?;
     let mut output = String::new();
