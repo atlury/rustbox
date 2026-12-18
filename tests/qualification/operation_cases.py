@@ -74,20 +74,24 @@ for fmt in 'base32 base32hex base64 base64url base16 base2lsbf base2msbf z85 bas
             entry,*rest = (route+applet).split()
             for op in ('encode','decode'):
                 partial.add((entry,' '.join((*rest,fmt,op))))
+complete_names = {name for name,_ in passed} | {'nproc'}
 for route in ('nproc','rustbox-env nproc','rustbox-primitives nproc','rustbox-primitives rustbox-env nproc'):
     name,*args = route.split()
-    for option in ('--all with restricted affinity','available with cgroup v2 quotas','OpenMP bounds and --ignore'):
-        partial.add((name,' '.join((*args,option))))
+    for option in ('--help','--version','invalid arguments','available with affinity',
+                   '--all with restricted affinity','available with cgroup v2 quotas',
+                   'OpenMP bounds and --ignore','--all with --ignore','repeated options and order',
+                   'unavailable count'):
+        passed.add((name,' '.join((*args,option))))
 partial.add(('sed','undefined branch before input'))
 partial.update((name,'preserve symlink ownership and times') for name in ('cp','mv'))
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
                                     'directory rename on one mount','regular files on mixed mounts',
                                     'directories on mixed mounts','--exchange'))
-if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-{n for n,_ in passed}:
+if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=644 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=107 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=671 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=147 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -116,7 +120,7 @@ with TemporaryDirectory() as tmp:
                 ('removalpath','directoryOnly')]
     controls.extend(('processorspath',claim) for claim in (
         'confine lookup installed presentCount nproc sparse independent cpuInput quotaCount hierarchy '
-        'positive cpuLimit minimum maximumMode threads rounding ancestors progress bounds').split())
+        'positive cpuLimit minimum maximumMode threads rounding ancestors progress bounds cli strict digitStep saturated').split())
     controls.extend(('printenvpath',claim) for claim in (
         'printenv getopt dispatch quoteStyle visit eachEnv vars key publication bounded selected failedPrefix').split())
     controls.extend(('contextpath',claim) for claim in (

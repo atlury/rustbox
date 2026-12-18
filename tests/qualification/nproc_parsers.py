@@ -10,7 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 MAX = 2**64-1
 WS = b' \t\r\n\f'
-ROW = struct.Struct('<4Q')
+ROW = struct.Struct('<6Q')
 
 
 def expected(raw):
@@ -44,7 +44,11 @@ def expected(raw):
                 break
             count += hi-lo+1
             last = hi
-    return count,ceiling,minimum,maximum
+    ignore = raw.lstrip(WS)
+    if ignore.startswith(b'+'):
+        ignore = ignore[1:]
+    valid = ignore.isdigit()
+    return count,ceiling,minimum,maximum,int(valid),min(int(ignore),MAX) if valid else 0
 
 
 def samples():
@@ -74,7 +78,8 @@ def harness():
         assert source.count(start)==1
         return start+source.split(start)[1].split('\n}\n',1)[0]+'\n}\n'
 
-    return ''.join(extract(sys,name) for name in ('count','positive','cpu_limit')) + extract(port,'parse_omp_threads') + '''
+    functions = ''.join(extract(sys,name) for name in ('count','positive','cpu_limit'))
+    return functions + extract(port,'parse_omp_threads') + extract(port,'parse_u64_strict') + '''
 use std::io::{Read, Write};
 fn main() {
     assert_eq!(usize::BITS, 64);
@@ -85,8 +90,10 @@ fn main() {
     while !rest.is_empty() {
         let len = u16::from_le_bytes(rest[..2].try_into().unwrap()) as usize;
         let raw = &rest[2..2+len];
+        let ignore = parse_u64_strict(raw);
         for value in [count(raw) as u64, cpu_limit(raw) as u64,
-                      parse_omp_threads(raw,true).unwrap_or(0), parse_omp_threads(raw,false).unwrap_or(0)] {
+                      parse_omp_threads(raw,true).unwrap_or(0), parse_omp_threads(raw,false).unwrap_or(0),
+                      u64::from(ignore.is_some()), ignore.unwrap_or(0)] {
             rows.write_all(&value.to_le_bytes()).unwrap();
         }
         rest = &rest[2+len..];

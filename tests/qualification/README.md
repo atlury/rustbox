@@ -287,7 +287,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 277 incomplete or misattributed reports.
+to check rejection of 300 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -330,8 +330,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 193 proof results
-on each architecture. All 417 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 209 proof results
+on each architecture. All 425 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -351,22 +351,27 @@ on each architecture. All 417 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `338a341e` executable set, 107 contracts pass all four checks.
+On the `338a341e` executable set, 147 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
 [repeated output](#repeated-output) covers seven,
 [directory and terminal observations](#directory-and-terminal-observations)
-cover 18 and [environment output](#environment-output) covers ten.
-The 241 partial rows cover four [staged outputs](#staged-outputs)
+cover 18, [environment output](#environment-output) covers ten and
+[processor counts](#processor-counts) cover 40 across four routes.
+Fifteen names have complete scoped inventories. The thirty passing
+processor contracts reached through two multicall names leave the
+remaining operations of both dispatchers open.
+
+The 229 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
-48 [parallel encodes](#compression-workers), 88 [encoding operations](#encoding-pipes)
-and twelve [processor count operations](#processor-counts).
+48 [parallel encodes](#compression-workers) and
+88 [encoding operations](#encoding-pipes).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
-present. There are 296 names in 31 families with incomplete inventories.
+present. There are 295 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
 
 ### Processor counts
@@ -385,7 +390,7 @@ samples the present CPU list before confinement. On these musl targets
 both previous sysconf queries reflected process affinity. Keeping the
 available and installed samples separate lets the [command](../../applets/primitives/ports/nproc.rs)
 select the right one. All 32 failures now pass. The
-[guest](nproc_cli.py) runs 352 checks per installation. The
+[guest](nproc_cli.py) runs 916 checks per installation. The
 [review](nproc_cases.py) requires their exact sequence, provider hashes,
 and completion for both profiles on each architecture.
 
@@ -394,12 +399,24 @@ incorrectly reduced the count to one. An unlimited leaf below a parent
 with `cpu.max` of `100000 100000` reported two CPUs. Invalid lists such
 as `7,0` supplied a minimum, and even a truncated quota with an OpenMP
 override produced a successful count. The expanded suite reproduced
-80 failures per installation. At `338a341e` all 1,408 checks pass,
-including those 320 failures. The twelve partial rows track three
-operations across direct, environment, primitives and nested invocation.
+80 failures per installation. At `338a341e` all 3,664 checks pass,
+including those 320 failures. This includes the original 352 cases,
+seven checks per route for changed or damaged quotas, and 134 per
+route for arguments and delivery. Both profiles on ARM64 and x86_64
+used the same verified executables as the direct sweep.
+
+The scoped review covers ten operations for each of `nproc`,
+`rustbox-env nproc`, `rustbox-primitives nproc` and
+`rustbox-primitives rustbox-env nproc`. The rows distinguish affinity,
+cgroup v2 quotas, OpenMP bounds and exclusions, installed CPUs,
+installed CPUs with exclusions, repetition and ordering, unavailable
+counts, invalid arguments, help and version. Each route has its own
+guest observations. The [dispatch check](../release-mir/port_paths.py)
+matches the selected handler, confinement, arguments and exit behavior.
+
 
 Run `python3 tests/qualification/nproc_parsers.py` on a 64-bit host.
-It extracts four pure Rust functions and compares their results with
+It extracts five pure Rust functions and compares their results with
 Python integer, interval and grammar checks on 172,968 inputs per build.
 Both optimized builds pass, with overflow checks enabled and disabled.
 The cases include every byte as a suffix, short strings over a fixed
@@ -436,6 +453,16 @@ exercise actual procfs, cgroup v2 and descriptor reads.
   with surrounding ASCII whitespace in the minimum list and use the
   first. Accept only a single positive maximum. Ignore an invalid
   setting in its entirety to avoid applying a partial instruction.
+
+  Every nonempty long prefix is unique. Check attached and separate
+  exclusions, repeated flags, the option terminator, permutations,
+  information requests and malformed arguments. A valid exclusion is
+  decimal with optional leading ASCII whitespace and plus sign. Use
+  the last valid request if all preceding requests were valid. Values
+  larger than u64 saturate and give the same answer as exact arithmetic.
+  A missing, negative or malformed amount or an unexpected operand
+  yields status 1 with a diagnostic. Information flags can finish before
+  the count is needed, including with damaged quota data.
 * **Races.** Each child has its own affinity and holds its own samples.
   A child restricted to CPU 0 reports one while a second caller restricted
   to CPU 1 waits for output and subsequently reports two with `--all`.
@@ -443,7 +470,10 @@ exercise actual procfs, cgroup v2 and descriptor reads.
   sample. A snapshot need not describe a later hotplug event. The guest
   changes membership only for children and checks both quotas and the
   caller's membership afterward. Each quota file is pinned separately.
-  There is no atomic snapshot across files.
+  Once a child is observed blocked in a write, tighten or relax the
+  parent quota and run another child in the same leaf. The first child
+  keeps its answer and the second observes the new quota. There is no
+  atomic snapshot across files.
 * **Faults.** Missing sysfs, malformed or truncated ranges, IDs above
   2,147,483,647 and reads over 65,536 bytes leave the installed count
   unknown. Reporting a made-up count could misconfigure a caller, so
@@ -456,13 +486,29 @@ exercise actual procfs, cgroup v2 and descriptor reads.
   invalidate the available count. The membership limit is 65,536 bytes.
   An unavailable count fails with status 1 and no stdout even when
   OpenMP specifies a minimum. This failure leaves `--all` independent.
+  For counts, help and version, verify failed stdout, simultaneous
+  sink failures, a closed or full nonblocking pipe and exact prefixes
+  at regular file limits. Failed writes return 1. Lost diagnostics keep
+  the failure status. These cases assume ignored SIGPIPE and SIGXFSZ
+  when the corresponding write error is required.
 * **Deadlocks.** The parser consumes one byte per step and never iterates
   through a numeric range. Each ancestor step removes at least one
   path byte. Scanning stops at the mount root or a failed sample.
   The pinned regular input and output require
   eventual service or error under fair scheduling. The tests confirm the
   blocked writer completes after draining and that its peer can finish
-  first.
+  first. Hold either stdout or stderr and close or drain it after the
+  peer exits. Keep stdin open without sending data.
+
+The [delivery model](../../proofs/ProcessorSample.tla) explores 1,398
+states with two independently scheduled callers, one optional change
+in the live count, two possible counts and an unavailable result.
+Each caller writes a digit and LF in one or two steps or encounters
+an error. A diagnostic can succeed or fail. Under weak fairness of each
+caller's step, both terminate. Replacing a saved count with a later
+observation violates prefix preservation. Disabling the error return
+produces a deadlock. This model begins at selection of the count and
+assumes eventual kernel service or failure.
 
 The [compiled checks](../release-mir/README.md#processor-counts) cover
 sample selection, interval arithmetic and output decisions. They assume
@@ -470,10 +516,11 @@ a readable, stable sysfs with working descriptor reopening via procfs,
 sufficient memory and normal kernel reads. The quota checks assume a
 stable unified mount at `/sys/fs/cgroup` with membership paths relative
 to that root, no embedded line breaks and visible ancestors. They assume
-a working affinity query. Legacy controllers, other mount layouts,
-hidden ancestors, migration, hotplug, changing quotas and combinations
-of option parsing with delivery failures remain open. The inventory
-and four general guarantees are incomplete.
+a working affinity query, finite inputs, sufficient memory, the C
+locale and independently owned streams. The four decisions pass
+within these assumptions. Legacy controllers, nonstandard mounts,
+hidden ancestors, migration, hotplug and changes during sampling are
+outside the model. The controlled quota changes occur after sampling.
 
 ### Environment output
 

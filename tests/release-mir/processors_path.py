@@ -45,7 +45,29 @@ def extract(c):
     require('const b"OMP_THREAD_LIMIT"' in n[59][1],True)
     base, = re.findall(r'::(?:max|min)\(move (_\d+), move _66',n[62][-1])
     require('move _77, move _71' in n[63][-1],True)
+    d = c['strict']
+    def event(tag):
+        return project(n,{9:tag,11:257,34:'valid'},
+                       {12:'version',13:'help',15:'send',18:'send',22:'parse',
+                        31:'diag',33:'fail',35:'save'},9,{7:'[.next]'})
+    require('const Permute' in n[1][-1] and 'promoted[1]' in n[1][0],True)
+    require(n[35][0],'_45 = copy ((_46 as Some).0: u64);')
+    require(n[66][0],'_78 = Sub(move _76, move _45);')
+    require('saturating_mul(move _28' in d[26][-1] and 'saturating_add(move _29' in d[28][-1],True)
     return dict(
+        start=project(n,{2:'failed'},{1:'parse',4:'fail',5:'init'},1,{7:'[.next]'}),
+        defaults='['+str(int('true' in n[5][2]))+','+number(n,5,'u64')+']',
+        exitCodes='['+','.join(number(n,pc,'i32') for pc in (1,15,18,33,44))+']',
+        ignored=event(0),help=event(1),version=event(2),
+        tail=project(n,{39:'extra'},{38:'first',42:'diag',44:'fail'},10,{45:'[.get]'}),
+        space=project(d,{4:'white'},{5:'advance'},4,{1:'[.next]',8:'[.sign]'}),
+        sign=project(d,{8:'more',10:('plus',43,0)},{11:'advance'},8,{14:'[.digit]'}),
+        initial=project(d,{14:'endOfInput',18:'digit'},{19:'init',21:'unknown'},14,{22:'[.next]'}),
+        accumulate=project(d,{22:'more',25:'digit'},
+                           {26:'multiply',27:'unknown',28:'add',29:'advance',30:'save'},22,
+                           {29:'[.advance,.next]'}),
+        increments='['+','.join(number(d,pc,'usize') for pc in (5,11,29))+']',
+        radix=number(d,26,'u64'),zero=number(d,28,'u8'),
         samples='['+','.join('.'+sampleSlot(k) for k in re.findall(r'move (_\d+)',s[86][0]))+']',
         slots='['+slot(s[86][0])+','+slot(c['lookup'][2][0])+']',
         setup=project(s,{83:'requested'},{84:'available',85:'installed',86:'save'},83,{88:'[.ready]'}),
@@ -93,8 +115,17 @@ def extract(c):
 
 def validate(arch,files,out):
     port, = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn nproc::run(' in p.read_text()]
-    c,hits = group([port],None,'Operands',2,__name__,{'nproc','threads'}.__contains__)
+    c,hits = group([port],None,'Operands',3,__name__,{'nproc','threads','strict'}.__contains__)
     text = port.read_text()
+    spec, = re.findall(r"^const nproc::SPECS: \[OptSpec<'_>; 2\] = \{\n(.*?)^\}",text,re.M|re.S)
+    require([line.strip() for line in spec.splitlines() if line.strip().startswith('_')],[
+        '_3 = const "all";','_2 = &(*_3);',
+        "_1 = OptSpec::<'_>::long_flag(move _2, const ports::nproc::ALL_OPTION) -> [return: bb1, unwind: bb3];",
+        '_6 = const "ignore";','_5 = &(*_6);',
+        "_4 = OptSpec::<'_>::long_req(move _5, const ports::nproc::IGNORE_OPTION) -> [return: bb2, unwind: bb3];",
+        '_0 = [move _1, move _4];'])
+    for name,tag in [('ALL_OPTION',256),('IGNORE_OPTION',257)]:
+        require(text.count(f'const {name}: i32 = const {tag}_i32;'),1)
     for index,name in enumerate(('minimum','maximumMode')):
         (pos,sig,body), = [b for b in bodies(text) if b[1].startswith('fn nproc::run::{closure#%d}('%index)]
         require(graph(body),"""_4 = &_2; _3 = <alloc::vec::Vec<u8> as Deref>::deref(move _4) -> [return: bb1, unwind unreachable];
@@ -120,6 +151,25 @@ _0 = copy ((*_1).18: [usize; 2])[_3]; return;""")
 
 
 changes = (
+    ('nproc',2,'bb4','bb5','start true = [.parse,.fail]'),
+    ('nproc',(5,2),'false','true','defaults = [0,0]'),
+    ('nproc',(5,3),'0_u64','1_u64','defaults = [0,0]'),
+    ('nproc',9,'bb13','bb12','help = [.help,.send]'),
+    ('nproc',9,'bb12','bb13','version = [.version,.send]'),
+    ('nproc',11,'bb20','bb37','ignored true = [.parse,.save,.next]'),
+    ('nproc',15,'1_i32','0_i32','exitCodes = [1,1,1,1,1]'),
+    ('nproc',18,'1_i32','0_i32','exitCodes = [1,1,1,1,1]'),
+    ('nproc',34,'bb36','bb35','ignored false = [.parse,.diag,.fail]'),
+    ('nproc',39,'bb40','bb45','tail true = [.first,.diag,.fail]'),
+    ('strict',4,'bb5','bb6','space true = [.advance,.next]'),
+    ('strict',10,'43:','45:','sign true true = [.advance,.digit]'),
+    ('strict',14,'bb15','bb16','initial true true = [.unknown]'),
+    ('strict',18,'bb20','bb19','initial false false = [.unknown]'),
+    ('strict',22,'bb30','bb23','accumulate false true = [.save]'),
+    ('strict',25,'bb27','bb26','accumulate true false = [.unknown]'),
+    ('strict',26,'10_u64','11_u64','radix = 10'),
+    ('strict',(28,0),'48_u8','49_u8','zero = 48'),
+    ('strict',(29,0),'1_usize','0_usize','increments = [1,1,1]'),
     ('confine',83,'bb84','bb87','setup true = [.available,.installed,.save,.ready]'),
     # The previous implementation returned the affinity count in both slots.
     ('confine',84,'quota_count()','available()','pick false = some .available'),

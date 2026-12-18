@@ -2415,7 +2415,7 @@ a read. A short positional read is an error.
 
 ### Processor counts
 
-[The reader](processors_path.py) matches thirteen release bodies for
+[The reader](processors_path.py) matches fourteen release bodies for
 `nproc`. It follows the CPU samples before confinement, the Boolean
 index used by the accessor and the branches for environmental bounds,
 exclusions, diagnostics and output delivery. It checks the parser
@@ -2425,7 +2425,7 @@ The x86_64 graph uses its own stat layout. Four changed allocation
 numbers in Platform still describe the same generator, sort, loop
 control and procfs path bytes on both targets.
 
-[Nineteen theorems](ProcessorsPath.lean.in) include the strict increase
+[Twenty-three theorems](ProcessorsPath.lean.in) include the strict increase
 and upper bound for accepted CPU intervals, independence of the installed
 count, exact ceiling division for positive quota and period, bounds on
 a fold over ancestor limits and the ordering of OpenMP bounds and
@@ -2435,7 +2435,15 @@ separator and return edges. These are local results under the Linux
 input contracts, compiler branch correspondence and I/O assumptions
 in the [guest checks](../qualification/README.md#processor-counts).
 
-Each target rejects 53 isolated changes. These include using raw
+The option projection checks the two compiled specifications, defaults,
+help and version exits, replacement of the exclusion amount, rejection of
+operands and the decimal scanner. It connects the all-digit loop to the
+two saturating operations. For any decimal prefix and digit, clipping
+after each step yields the same stored value as clipping the exact result.
+Excluding that amount from a representable count gives the same output
+as excluding an unbounded integer, including the floor at one.
+
+Each target rejects 72 isolated changes. These include using raw
 affinity in place of the quota sample, stopping before the parent,
 rounding down, using the minimum as a replacement count, accepting
 an invalid list suffix, swapping samples and reporting success when

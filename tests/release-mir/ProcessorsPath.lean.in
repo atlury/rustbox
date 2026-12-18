@@ -6,6 +6,7 @@ inductive Op where
   | finish | multiply | add | digit | next | range | sum | reset | selectAll | ignore
   | raw | stat | scan | walk | parse | combine | truncate | ascend | pop | unlimited | round
   | advance | installedError | availableError | minimum | maximum | raise | cap
+  | init | version | help | first | sign
   | get | error | diag | fail | sub | floor | format | send | success | env
   deriving DecidableEq
 abbrev Trace := List Op
@@ -43,6 +44,21 @@ def consume (overflow : Bool) : Trace := @consume@
 def field (zero first : Bool) : Trace := @field@
 def separator (done allowList comma : Bool) : Trace := @separator@
 def bounded (available minimum maximum : Nat) := @upper@ (@lower@ @base@ minimum) maximum
+
+def start (failed : Bool) : Trace := @start@
+def defaults : List Nat := @defaults@
+def exitCodes : List Nat := @exitCodes@
+def ignored (valid : Bool) : Trace := @ignored@
+def help : Trace := @help@
+def version : Trace := @version@
+def tail (extra : Bool) : Trace := @tail@
+def space (white : Bool) : Trace := @space@
+def sign (more plus : Bool) : Trace := @sign@
+def initial (endOfInput digit : Bool) : Trace := @initial@
+def accumulate (more digit : Bool) : Trace := @accumulate@
+def increments : List Nat := @increments@
+def radix : Nat := @radix@
+def zero : Nat := @zero@
 
 theorem confine : setup true = [.available,.installed,.save,.ready] ∧
     setup false = [.ready] ∧ samples = [.available,.installed] := by decide
@@ -92,6 +108,33 @@ theorem nproc : codes = [1,1,0] ∧ option = [.selectAll,.next] ∧ flag = true 
       (if e then [if a then .installedError else .availableError,.diag,.fail] else
        (if a then [] else [.minimum,.maximum,.raise,.cap]) ++
        [if s then .sub else .floor,.format,.send,if f then .fail else .success]) := by decide
+
+theorem cli : defaults = [0,0] ∧ exitCodes = [1,1,1,1,1] ∧
+    start true = [.parse,.fail] ∧ start false = [.parse,.init,.next] ∧
+    help = [.help,.send] ∧ version = [.version,.send] ∧
+    ignored true = [.parse,.save,.next] ∧ ignored false = [.parse,.diag,.fail] ∧
+    tail true = [.first,.diag,.fail] ∧ tail false = [.first,.get] := by decide
+
+theorem strict : radix = 10 ∧ zero = 48 ∧ increments = [1,1,1] ∧
+    (∀ w, space w = if w then [.advance,.next] else [.sign]) ∧
+    (∀ m p, sign m p = if m && p then [.advance,.digit] else [.digit]) ∧
+    (∀ e d, initial e d = if !e && d then [.init,.next] else [.unknown]) ∧
+    ∀ m d, accumulate m d = if !m then [.save] else if d then
+      [.multiply,.add,.advance,.next] else [.unknown] := by decide
+
+def ceiling64 : Nat := 18446744073709551615
+
+theorem digitStep (value digit : Nat) :
+    min (min (min value ceiling64 * radix) ceiling64 + digit) ceiling64 =
+    min (value * 10 + digit) ceiling64 := by
+  simp only [ceiling64,radix]
+  omega
+
+theorem saturated (count amount : Nat) (bound : count ≤ ceiling64) :
+    let stored := min amount ceiling64
+    (if stored < count then count - stored else floor) = max (count - amount) 1 := by
+  simp only [floor]
+  split <;> omega
 
 theorem rounding (q p n : Nat) (hq : 0 < q) (hp : 0 < p) :
     units q p ≤ n ↔ q ≤ n*p := by

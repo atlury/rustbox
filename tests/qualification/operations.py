@@ -73,6 +73,39 @@ def families(names):
     return result
 
 
+def processor_counts(prefix):
+    # The dispatch reader checks the named handler, confinement request,
+    # forwarded arguments and status for all four routes. Keep a separate
+    # contract for each spelling, even when the callee claims coincide.
+    parsed = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
+              'standardpath.parse processorspath.cli processorspath.strict portExit')
+    samples = 'processorspath.confine processorspath.lookup processorspath.nproc'
+    installed = ('processorspath.installed processorspath.presentCount processorspath.sparse '
+                 'processorspath.independent')
+    available = ('processorspath.cpuInput processorspath.quotaCount processorspath.hierarchy '
+                 'processorspath.positive processorspath.cpuLimit processorspath.rounding '
+                 'processorspath.ancestors processorspath.progress')
+    omp = ('processorspath.minimum processorspath.maximumMode processorspath.threads '
+           'processorspath.bounds')
+    ignore = 'processorspath.digitStep processorspath.saturated'
+    for op,logic in (
+            ('--help',''),('--version',''),('invalid arguments',''),
+            ('available with affinity',available+' '+omp),
+            ('available with cgroup v2 quotas',available+' '+omp),
+            ('OpenMP bounds and --ignore',available+' '+omp+' '+ignore),
+            ('--all with restricted affinity',installed),
+            ('--all with --ignore',installed+' '+ignore),
+            ('repeated options and order',installed+' '+available+' '+omp+' '+ignore),
+            ('unavailable count',installed+' '+available)):
+        paths = ' '.join(filter(None,(samples if logic else '',logic)))
+        writes = 'send emit portStreams' if op not in ('invalid arguments','unavailable count') else ''
+        yield prefix+op,'Processor counts',(
+            ('pass',' '.join((parsed,paths,writes)).strip()),
+            ('pass',('scheduledReplies booleanIsolation processorspath.confine '+logic).strip()),
+            ('pass',('diagnose portDiagnostic write_all_sys_failure '+parsed+' '+paths+' '+writes).strip()),
+            ('pass',('scanProgress servicedWrite write_all_sys_bound processorspath.cli '+paths).strip()))
+
+
 def contracts(name,covered):
     # Each tuple names the status and the required Lean claims for a
     # single dimension. The guest and compiled checks are prerequisites.
@@ -105,6 +138,8 @@ def contracts(name,covered):
             ('pass',parsing+' pathPart errorResult'),('pass','scheduledReplies errorResult'),
             ('pass','errorResult write_all_sys_failure attachedValue'),
             ('pass','remaining servicedWrite write_all_sys_bound'))
+    elif name=='nproc':
+        yield from processor_counts('')
     elif name=='printenv':
         scope = 'Environment output'
         parsed = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
@@ -293,30 +328,10 @@ def contracts(name,covered):
                                 ('open',value),('open','output.scheduledReplies'),
                                 ('open',stream+' file-results.write_all_sys_failure'),
                                 ('open',stream+' output.servicedWrite file-results.write_all_sys_bound'))
-        for route in (('nproc',),('rustbox-env','nproc'),('rustbox-primitives','nproc'),
-                      ('rustbox-primitives','rustbox-env','nproc')):
-            if name!=route[0]:
-                continue
-            prefix = ''.join(word+' ' for word in route[1:])
-            yield prefix+'--all with restricted affinity','Processor counts',(
-                ('open','processorspath.confine processorspath.lookup processorspath.nproc '
-                        'processorspath.presentCount processorspath.sparse processorspath.independent'),
-                ('open','processorspath.independent output.scheduledReplies'),
-                ('open','processorspath.installed processorspath.nproc file-results.write_all_sys_failure'),
-                ('open','processorspath.installed processorspath.presentCount output.servicedWrite'))
-            yield prefix+'available with cgroup v2 quotas','Processor counts',(
-                ('open','processorspath.lookup processorspath.quotaCount processorspath.hierarchy '
-                        'processorspath.cpuLimit processorspath.rounding processorspath.ancestors'),
-                ('open','processorspath.cpuInput processorspath.confine output.scheduledReplies'),
-                ('open','processorspath.positive processorspath.cpuLimit processorspath.cpuInput '
-                        'processorspath.quotaCount processorspath.nproc file-results.write_all_sys_failure'),
-                ('open','processorspath.progress processorspath.hierarchy output.servicedWrite'))
-            yield prefix+'OpenMP bounds and --ignore','Processor counts',(
-                ('open','processorspath.nproc processorspath.minimum processorspath.maximumMode '
-                        'processorspath.threads processorspath.bounds'),
-                ('open','processorspath.confine output.scheduledReplies'),
-                ('open','processorspath.threads processorspath.nproc file-results.write_all_sys_failure'),
-                ('open','processorspath.threads output.servicedWrite'))
+        if name in ('rustbox-env','rustbox-primitives'):
+            yield from processor_counts('nproc ')
+        if name=='rustbox-primitives':
+            yield from processor_counts('rustbox-env nproc ')
         if name=='sed':
             yield 'undefined branch before input','Branch input',(
                 ('open','sedbranch.driver sedbranch.compile sedbranch.finish'),
