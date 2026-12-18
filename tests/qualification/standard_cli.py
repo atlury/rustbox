@@ -982,7 +982,7 @@ def fail_call(nr,stdin_ioctl=None,*,error=None,read_size=None):
     filters = []
     for i,(offset,value) in enumerate(fields):
         filters.extend([(0x20,0,0,offset),(0x15,0,2*(len(fields)-i)-1,value)])
-    filters.extend([(6,0,0,0x50000|(error or errno.EIO)),(6,0,0,0x7fff0000)])
+    filters.extend([(6,0,0,0x50000|(errno.EIO if error is None else error)),(6,0,0,0x7fff0000)])
     buf = c.create_string_buffer(b''.join(struct.pack('@HBBI',*f) for f in filters))
     prog = c.create_string_buffer(struct.pack('@HP',len(filters),c.addressof(buf)))
     libc = c.CDLL(None,use_errno=True)
@@ -998,8 +998,8 @@ def host_identifier(stage,workspace,record,env):
     assert not host.is_symlink() and not hosts.is_symlink() and not host.exists()
     original = hosts.read_bytes() if hosts.exists() else None
     address = b'192.0.2.71 '+os.uname().nodename.encode()+b'\n'
-    def read_error():
-        fail_call(63 if arm else 0,read_size=4)
+    def read_error(error=None):
+        fail_call(63 if arm else 0,read_size=4,error=error)
     def open_error():
         fail_call(56 if arm else 257)
     try:
@@ -1022,6 +1022,8 @@ def host_identifier(stage,workspace,record,env):
                 for label,data in [('exact',b'\x78\x56\x34\x12'),('long',b'\xfe\xdc\xba\x98extra')]:
                     test(label,data,b'%08x\n'%int.from_bytes(data[:4],'little'))
                     test(label+'-read',data,b'',b'read: Linux errno 5\n',read_error)
+                # The pin and size succeeded, but a concurrent truncation can leave no bytes.
+                test('eof',b'abcd',b'',b'hostid: truncated /etc/hostid\n',lambda: read_error(0))
                 op = b'pin /etc/hostid' if arm else b'open input'
                 test('open',b'abcd',b'',op+b': Linux errno 5\n',open_error)
     finally:

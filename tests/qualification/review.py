@@ -64,7 +64,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3842),('compact',3830)]:
+    for mode,count in [('full',3846),('compact',3834)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -114,7 +114,7 @@ for arch in ('aarch64','x86_64'):
                     sys.exit('invalid pressure result '+line)
                 observed[key] = tuple(values)
         host = {f'file-{i}-{label}' for i in range(4)
-                for label in ('absent','short','exact','long','exact-read','long-read','open')}
+                for label in ('absent','short','exact','long','exact-read','long-read','eof','open')}
         if {key for a,m,n,key in passed if (a,m,n)==(arch,mode,'hostid') and key.startswith('file-')}!=host:
             sys.exit('incomplete host identifier checks')
         if len(passed)-before!=count:
