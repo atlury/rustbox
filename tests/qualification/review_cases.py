@@ -186,6 +186,8 @@ with TemporaryDirectory() as tmp:
             'uptime': ('UPTIME '+arch+' compact 1 rustbox-env ','uptime 3-stale pass',
                        'uptime 0-future pass','uptime 2-archive-stale pass','uptime 1-archive-future pass',
                        'uptime 0-archive-negative pass','uptime 3-archive-zero pass',
+                       'uptime 0-attached pass','uptime 1-extra pass','uptime 2-diagnostic-close-first pass',
+                       'uptime 2-partial pass','uptime 1-data-nonblock pass','uptime 3-unknown-sink pass',
                        'uptime 0-load-dot pass','uptime 1-load-replace pass','uptime 2-load-fifo pass',
                        'uptime 3-load-read pass','uptime 0-load-stat pass','uptime 2-load-junk pass'),
             'utmpdump': ('UTMPDUMP '+arch+' compact 1 rustbox-primitives ','utmpdump 0-stdin pass',

@@ -149,7 +149,7 @@ for prefix in ('','rustbox-hash ','rustbox-primitives ','rustbox-primitives rust
     for size in (224,256,384,512):
         partial.add(tuple((prefix+f'sha{size}sum SHA-2 length').split(' ',1)))
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
-    for applet in ('hostid','users','logname'):
+    for applet in ('hostid','users','logname','uptime'):
         for op in ('--help','--version','extra operand','invalid option'):
             passed.add(tuple((prefix+applet+' '+op).split(' ',1)))
     for op in ('hostid identifier file','logname audit UID lookup','logname terminal login fallback',
@@ -180,8 +180,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1546 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=852 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1560 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=866 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -231,6 +231,8 @@ with TemporaryDirectory() as tmp:
         'console bytes clearCLI resetCLI resetFinish isolation stopped bound atomicSize rawState setTerm').split())
     controls.extend(('userspath',claim) for claim in (
         'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '
+        'uptimeOptions uptimeWall uptimeSource bootSeconds showElapsed badElapsed uptimeDuration '
+        'uptimeAverage uptimeFinish delimiterBound '
         'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())
     controls.extend(('dumppath',claim) for claim in (
         'options source filterInput identity regularMode sameFile layout ipv4 printable padding iteration '

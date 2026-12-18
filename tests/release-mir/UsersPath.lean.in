@@ -1,13 +1,15 @@
 import Std
-namespace Checked
 
 inductive Event where
+  | localTime | time | day | days | unknown | divide | remainder | write
   | scale | multiply | add
   | clock | subtract | count | mine | terminal | pin | descriptor | stat | sessions | streams
   | live | file | openDb | visit | sort | probe | found | absent | next | trim | save
   | name | space | newline | separator | iterate | error | done | read | truncated | advance | parse | info
   deriving DecidableEq
 abbrev Trace := List Event
+
+namespace Checked
 def keep (byte : Nat) := byte != @pad@
 def endPos (index : Nat) := index + @step@
 def entry (bad failed printed : Bool) : Trace := @entry@
@@ -27,7 +29,17 @@ def source (zero one : Bool) : Trace := @source@
 def start (failed : Bool) : Trace := @visit@
 def recordResult (failed : Bool) : Trace := @records@
 def whoResult (failed : Bool) : Trace := @who@
+def upOptions (bad failed printed : Bool) : Trace := @upOptions@
+def wall (denied failed : Bool) : Trace := @wall@
+def seconds (_sec _nsec : Int) : Int := @seconds@
+def visible (s : Int) := decide (s ≥ @show@)
+def unavailable (s : Int) := decide (s < @bad@)
+def duration (known days one : Bool) : Trace := @duration@
+def average (more later : Bool) : Trace := @average@
+def finish (failed missing : Bool) : Trace := @finish@
 def loads (failed bad : Bool) : Trace := @loads@
+def within (i size : Nat) := decide (i @within@ size)
+def delimiter (more : Bool) : Trace := @delimiter@
 def fraction (empty one more space : Bool) : Trace := @fraction@
 def hundredths (mulFailed addFailed : Bool) : Trace := @hundredths@
 def operand (zero one : Bool) : Trace := @operand@
@@ -52,6 +64,10 @@ theorem loadInput (failed bad : Bool) :
       [.read,.parse,if bad then .error else .next] := by
   cases failed <;> cases bad <;> decide
 
+theorem delimiterBound (i size : Nat) :
+    delimiter (within i size) = if i < size then [.read] else [] := by
+  by_cases h : i < size <;> simp [delimiter,within,h]
+
 theorem decimalEnd (empty one more space : Bool) :
     fraction empty one more space = if empty then [.error] else
       (if one then [.scale] else []) ++ [if more && !space then .error else .next] := by
@@ -71,6 +87,25 @@ theorem endIndex (i : Nat) (h : i < 32) : endPos i = i+1 ∧ endPos i ≤ 32 := 
 theorem options : ∀ bad failed printed, entry bad failed printed =
     if bad then [.parse,.error] else [.parse,.info,
     if failed then .error else if printed then .done else .next] := by decide
+
+theorem uptimeOptions : ∀ bad failed printed,
+    upOptions bad failed printed = entry bad failed printed := by decide
+theorem uptimeWall : ∀ denied failed, wall denied failed =
+    if denied then [.error] else if failed then [.clock,.error]
+    else [.clock,.localTime,.read] := by decide
+theorem bootSeconds (s ns : Int) : seconds s ns = s := rfl
+theorem showElapsed (s : Int) : visible s = decide (s ≥ 0) := rfl
+theorem badElapsed (s : Int) : unavailable s = !visible s := by
+  by_cases h : s < 0 <;> simp [visible, unavailable, h] <;> omega
+theorem uptimeDuration : ∀ known days one, duration known days one =
+    if known then (if days then [if one then .day else .days] else []) ++ [.time,.count]
+    else [.unknown,.count] := by decide
+theorem uptimeAverage : ∀ more later, average more later =
+    if more then (if later then [.separator] else []) ++ [.divide,.remainder,.next]
+    else [.newline] := by decide
+theorem uptimeFinish : ∀ failed missing, finish failed missing =
+    if failed then [.write,.error] else if missing then [.write,.unknown,.error]
+    else [.write,.done] := by decide
 
 theorem pinFile : pinFlags = 0x280000 := by decide
 theorem size : (∀ failed, metadata failed = [.stat,if failed then .error else .next]) ∧

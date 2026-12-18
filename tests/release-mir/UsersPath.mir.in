@@ -103,3 +103,12 @@ drop(_9) -> [return: bb27, unwind unreachable];
 drop(_3) -> [return: bb28, unwind unreachable];
 goto -> bb29;
 return;
+
+rustbox_primitives bootSeconds fn login::uptime::{closure#1}(_1: {closure@applets/primitives/src/login.rs:203:48: 203:51}, _2: (i64, i64)) -> i64 {
+_0 = copy (_2.0: i64); return;
+
+rustbox_primitives showElapsed fn login::uptime::{closure#3}(_1: {closure@applets/primitives/src/login.rs:221:39: 221:42}, _2: &i64) -> bool {
+_3 = copy (*_2); _0 = Ge(move _3, const 0_i64); return;
+
+rustbox_primitives badElapsed fn login::uptime::{closure#4}(_1: {closure@applets/primitives/src/login.rs:240:27: 240:30}, _2: i64) -> bool {
+_0 = Lt(copy _2, const 0_i64); return;

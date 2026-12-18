@@ -61,12 +61,40 @@ def who_paths(code,row):
                               {10:'space',12:'trim',13:'name',14:'save'},0,{17:'[.next]'}))
 
 
-def uptime_paths(code,row,load):
+def options(code):
+    require('options(move _1, move _5, const false, move _6)' in code[0][-1] and '::info(' in code[4][-1],True)
+    require('::Ok(' in code[12][0],True)
+    require(all('::from_residual(' in code[i][-1] for i in (5,10)),True)
+    return project(code,{2:'bad',8:'failed',9:'printed'},{0:'parse',4:'info'},0,
+                   {5:'[.error]',10:'[.error]',12:'[.done]',13:'[.next]'})
+
+
+def uptime_paths(c):
+    code,row,load = c['uptime'],c['uptimeArg'],c['loadavg']
+    require('uptime: extra operand' in code[15][-1] and '::Err(' in code[19][0],True)
+    require('::wall_time()' in code[23][-1] and 'local_clock(' in code[29][-1],True)
+    require(all('::from_residual(' in code[i][-1] for i in (24,30,123)),True)
+    require('::ok(move _55)' in code[47][-1] and '::map::' in code[48][-1],True)
+    require('::filter::' in code[71][-1] and '::is_none_or::' in code[122][-1],True)
+    require(code[71][0],'_91 = copy _53;')
+    require(code[122][0],'_172 = copy _53;')
+    require('???? days ??:??' in code[89][-1],True)
+    require('write_fd(const 1_i32, move _167)' in code[119][-1],True)
+    require("uptime: couldn't get boot time" in code[126][-1],True)
+    require('::Err(' in code[127][0] and '::Ok(' in code[128][0],True)
+    field, = re.findall(r'copy \(_2\.([01]): i64\)',c['bootSeconds'][0][0])
+    show, = re.findall(r'Ge\(move _3, const (\d+)_i64\)',c['showElapsed'][0][1])
+    bad, = re.findall(r'Lt\(copy _2, const (\d+)_i64\)',c['badElapsed'][0][0])
     require('optional_regular(const "/proc/loadavg")' in code[32][-1],True)
     require('parse_proc_loadavg(move _48)' in code[38][-1],True)
     require('uptime: invalid /proc/loadavg' in code[39][-1],True)
     require(all('::from_residual(' in code[i][-1] for i in (36,43)),True)
     require(all('::None;' in load[i][0] for i in (48,60)),True)
+    require(load[3][1],'_9 = PtrMetadata(copy _1);')
+    require(load[55][0],'_57 = copy _3;')
+    comparison, = re.findall(r'_56 = (Lt|Le)\(move _57, copy _9\);',load[55][1])
+    require(load[56][:2],['_60 = copy _3;','_61 = Lt(copy _60, copy _9);'])
+    require(load[57][0],'_59 = &(*_1)[_60];')
     require('::is_ascii_whitespace(' in load[57][-1],True)
     require(load[50][0],'_34 = Mul(copy _34, const 10_u32);')
     require('::checked_mul(move _33, const 100_u32)' in load[62][-1],True)
@@ -88,8 +116,19 @@ def uptime_paths(code,row,load):
     require('::user_session(' in row[6][-1],True)
     require(row[8][-2],'(*_14) = Add(copy (*_15), const 1_usize);')
     return dict(
+        upOptions=options(code),seconds=('_sec','_nsec')[int(field)],show=show,bad=bad,
+        wall=project(code,{22:'denied',28:'failed'},{23:'clock',29:'localTime'},20,
+                     {24:'[.error]',30:'[.error]',32:'[.read]'}),
+        duration=project(code,{72:'known',73:'days',74:'one'},{75:'day',76:'days',83:'time',89:'unknown'},
+                         71,{91:'[.count]'}),
+        average=project(code,{105:'more',106:'later'},{108:'separator',110:'divide',111:'remainder'},104,
+                        {107:'[.newline]',117:'[.next]'}),
+        finish=project(code,{121:'failed',125:'missing'},{119:'write',126:'unknown'},107,
+                       {123:'[.error]',127:'[.error]',128:'[.done]'}),
         loads=project(code,{34:'failed',41:'bad'},{32:'read',38:'parse'},32,
                       {36:'[.error]',43:'[.error]',42:'[.next]'}),
+        within='<' if comparison=='Lt' else '≤',
+        delimiter=project(load,{55:'more'},{},55,{56:'[.read]',61:'[]'}),
         fraction=project(load,{47:('empty',0,1),49:'one',55:'more',58:'space'},{50:'scale'},47,
                          {48:'[.error]',60:'[.error]',62:'[.next]'}),
         hundredths=project(load,{64:'mulFailed',69:'addFailed'},{62:'multiply',65:'add'},62,
@@ -153,7 +192,6 @@ def extract(c):
     require('::as_ptr(move _6)' in reopen[1][-1],True)
     flags, = re.findall(r'const -100_i32, move _5, const (\d+)_i32',reopen[2][-1])
     p = c['users']
-    require('options(move _1, move _5, const false, move _6)' in p[0][-1] and '::info(' in p[4][-1],True)
     require(p[14][0],'_19 = PtrMetadata(copy _17);')
     require(p[17][-2],'_66 = const false;')
     require(p[18][:2],['_21 = const login::UTMP;','_66 = const true;'])
@@ -162,7 +200,7 @@ def extract(c):
     for pc,op in ((27,'visit::<'),(35,'::sort_unstable('),(41,'::next('),
                   (45,'write_fd(const 1_i32, move _54)'),(54,'write_fd(const 1_i32, move _59)')):
         require(op in p[pc][-1],True)
-    for pc in (5,10,24,31,49,58):
+    for pc in (24,31,49,58):
         require('_0 = ' in p[pc][-1] and '::from_residual(' in p[pc][-1],True)
     require(p[48][0],'_61 = Add(copy _50, const 1_usize);')
     require(p[51][0],'_60 = Eq(move _61, move _62);')
@@ -170,7 +208,7 @@ def extract(c):
     require(p[57][-1],'goto -> bb41;')
     return dict(pad=pad,step=step,**framing(c['records'],callback),
         **who_paths(c['who'],c['whoArg']),
-        **uptime_paths(c['uptime'],c['uptimeArg'],c['loadavg']),
+        **uptime_paths(c),
         pinflags=pinflags,flags=flags,mask=mask,kind=kind,
         metadata=project(stat,{11:'failed'},{9:'stat',13:'error',16:'next'},9),
         connect=project(reopen,{3:'failed'},{0:'descriptor',5:'error',6:'next'}),
@@ -178,8 +216,7 @@ def extract(c):
                       {0:'pin',5:'error',8:'stat',12:'error',16:'error',18:'next'}),
         confine=project(login,{2:'failed',9:'live',13:'denied',20:'denied'},
                         {5:'error',11:'sessions',15:'error',18:'streams',22:'error',24:'next'}),
-        entry=project(p,{2:'bad',8:'failed',9:'printed'},{0:'parse',4:'info'},0,
-                      {5:'[.error]',10:'[.error]',12:'[.done]',13:'[.next]'}),
+        entry=options(p),
         visit=project(c['visit'],{2:'failed'},{4:'visit',5:'error'},2),
         records=propagate('records',callback+2),
         who=propagate('who',107),uptime=propagate('uptime',59),pinky=propagate('pinky',87),
@@ -201,7 +238,7 @@ def validate(arch,files,out):
     inputs = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn users(' in p.read_text()]
     names = {'users','records','who','whoArg','uptime','uptimeArg','pinky','dump','dumpArg'}
     code,hits = group(inputs,arch,'ConsoleTools',len(names),__name__,names.__contains__)
-    more,closures = group(inputs+[p for p in files if p.name.startswith('rustbox_sys-')],None,'UsersPath',7,__name__)
+    more,closures = group(inputs+[p for p in files if p.name.startswith('rustbox_sys-')],None,'UsersPath',10,__name__)
     platform = {'session','pinFile','size','reopen'}
     system,probes = group(files,arch,'Platform',len(platform),__name__,platform.__contains__)
     number = 56 if arch=='aarch64' else 257
@@ -281,10 +318,29 @@ changes = (
     ('filterSession',7,'bb10','bb9','gate true true false true true = [.probe,.error]'),
     ('visit',2,'bb5','bb4','start true = [.error]'),
     ('who',107,'bb109','bb108','whoResult true = [.error]'),
+    ('uptime',2,'1: bb5','1: bb4','upOptions true false false = [.parse,.error]'),
+    ('uptime',8,'1: bb10','1: bb9','upOptions false true false = [.parse,.info,.error]'),
+    ('uptime',9,'bb12','bb13','upOptions false false true = [.parse,.info,.done]'),
+    ('uptime',22,'1: bb24','1: bb23','wall true false = [.error]'),
+    ('uptime',28,'1: bb30','1: bb29','wall false true = [.clock,.error]'),
+    ('bootSeconds',(0,0),'_2.0','_2.1','seconds 1 2 = 1'),
+    ('showElapsed',(0,1),'0_i64','1_i64','visible 0 = true'),
+    ('badElapsed',(0,0),'0_i64','1_i64','unavailable 0 = false'),
+    ('uptime',72,'0: bb89','0: bb73','duration false false false = [.unknown,.count]'),
+    ('uptime',73,'bb74','bb83','duration true true true = [.day,.time,.count]'),
+    ('uptime',74,'1: bb75','1: bb76','duration true true true = [.day,.time,.count]'),
+    ('uptime',105,'0: bb107','0: bb106','average false false = [.newline]'),
+    ('uptime',106,'bb108','bb110','average true true = [.separator,.divide,.remainder,.next]'),
+    ('uptime',121,'1: bb123','1: bb122','finish true false = [.write,.error]'),
+    ('uptime',125,'bb126','bb128','finish false true = [.write,.unknown,.error]'),
+    ('uptime',125,'bb128','bb126','finish false false = [.write,.done]'),
     ('uptime',34,'1: bb36','1: bb35','loads true false = [.read,.error]'),
     ('uptime',41,'1: bb43','1: bb42','loads false true = [.read,.parse,.error]'),
     ('loadavg',47,'bb48','bb49','fraction true false false false = [.error]'),
     ('loadavg',49,'bb50','bb51','fraction false true false false = [.scale,.next]'),
+    ('loadavg',(55,1),'Lt(','Le(','delimiter (within 1 1) = []'),
+    ('loadavg',55,'0: bb61','0: bb56','delimiter (within 1 1) = []'),
+    ('loadavg',55,'bb56','bb61','delimiter (within 0 1) = [.read]'),
     ('loadavg',58,'bb60','bb59','fraction false false true false = [.error]'),
     ('loadavg',64,'bb66','bb65','hundredths true false = [.multiply,.error]'),
     ('loadavg',69,'bb71','bb70','hundredths false true = [.multiply,.add,.error]'),

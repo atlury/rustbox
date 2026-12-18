@@ -1018,7 +1018,7 @@ produce 05:30 and 18:00 respectively at the same instant.
 ### Uptime
 
 Run [the installed cases](uptime_cli.py) with `--uptime-operations` on
-each profile and ABI. The [reader](users_cases.py) requires 18 cases on
+each profile and ABI. The [reader](users_cases.py) requires 44 cases on
 each of four routes and the digest of the executable on each route.
 
 **Clock selection.** Bracket each invocation with independent readings of
@@ -1046,8 +1046,21 @@ decimal point requires a digit after it. Truncate after hundredths and
 reject values exceeding the unsigned 32-bit range in hundredths. The
 [release library checks](../release-mir/core_tools.rs) cover the maximum,
 both overflow stages and every possible byte after a third decimal.
-Clock service failures, timezone handling and the full output path remain
-open.
+**Options and output.** On `53790b4b`, all 704 installed checks passed.
+Exercise short, long and attached option errors, extra operands and
+information flags, including broken output and diagnostic streams.
+An explicit `-- -` selects a literal filename. Two boot records around
+one user must produce the last positive boot and a singular user count.
+Block two report writers, drain one pipe and close the other in both
+orders. Also check a full nonblocking pipe, a full device, the first
+byte left after a short write, and write failure taking precedence over
+unknown boot time. Require an unchanged workspace after every call.
+
+The [compiled checks](../release-mir/UsersPath.lean.in) cover clock
+selection, the option branches and output status. Assume finite
+input, service of blocked writes and returning clock calls. Clock service
+fault injection, timezone interpretation and a proof of the entire
+formatted line remain open.
 
 ### Session listings
 

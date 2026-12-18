@@ -674,12 +674,18 @@ fail on a concrete boundary case.
 
 | Release assert terminators | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Bounds | 3,831 | 3,824 |
+| Bounds | 3,832 | 3,825 |
 | Zero divisor | 152 | 152 |
 | Signed overflow | 13 | 13 |
-| Total | 3,996 | 3,989 |
+| Total | 3,997 | 3,990 |
 | Comparison defined in a different block | 401 | 396 |
 | Distinct bodies | 1,069 | 1,068 |
+
+At `32d951c4` the load parser gained one bounds check per architecture
+when validating the delimiter after a number. The [session proof](UsersPath.lean.in)
+checks that the byte is inspected exactly when the cursor is below the
+input length. The changed comparisons and branch destinations must fail
+at the end of input or with a byte remaining.
 
 At `4f1c1a91` the four bounds assertions on the fixed line counter in
 `cat` disappeared. Vector indexing uses library calls. The
@@ -2667,8 +2673,15 @@ The archive branch checks for a positive boot record and uses checked
 subtraction. The load projection follows file and parse failures before
 the scan. The [decimal graph](CoreTools.mir.in) checks the empty
 fraction, one-digit scaling, field boundary and both final arithmetic
-failure branches. These checks assume the digit loop supplies the stated
-values. They do not prove clock accuracy or the final formatted line.
+failure branches. The option and information branches have the same
+outcomes as `users`. The clock projection checks confinement, wall time
+failure, and selection of seconds from the boot clock. For every elapsed
+second, the test for an unknown duration complements the display test.
+Check day selection, separators between averages, the final newline and
+write failure taking precedence over a missing duration. These checks
+assume the digit loop supplies the stated values, standard option and
+iterator semantics and returning clock calls. Clock accuracy and the
+complete formatted line remain open.
 
 For `who`, a boot record stores the timestamp in an option. The
 [reader](users_path.py) checks the initial state, captured slot and
@@ -2678,12 +2691,12 @@ requires a boot request or all records, no terminal filter and an
 available kernel time. The proof assumes the caller supplies those
 flag values correctly.
 
-The [40 theorems](UsersPath.lean.in) include preservation of duplicate
+The [49 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 94 individual changes, including accepting another
+the loop. Each target rejects 113 individual changes, including accepting another
 operand pair, ignoring the terminal when counting, bypassing the
 live type check, continuing after confinement fails, accepting
 an unexpected probe error as a live session, dropping a permission-denied

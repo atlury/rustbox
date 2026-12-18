@@ -548,8 +548,8 @@ for name,group in sorted(rows.items()):
     if name in ('uptime','rustbox-env','rustbox-primitives'):
         regular.append('kernel uptime despite stale or future boot records, file timestamps for explicit paths')
         race += ' + uptime reads the pinned load averages while a second reader sees the replacement'
-        fault += ' + uptime reports load metadata, read and format failures before output'
-        progress += ' + uptime rejects a load average FIFO without waiting for a writer'
+        fault += ' + uptime reports load input failures before output and stops on a partial write'
+        progress += ' + uptime rejects load FIFOs before opening for read and handles independent blocked writers'
     if name in ('utmpdump','rustbox-primitives'):
         regular.append('native utmp records in UTC from stdin and named files')
         race += ' + utmpdump pinned file replacement and independent blocked readers'
