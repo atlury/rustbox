@@ -2413,6 +2413,25 @@ There is no guarantee of detecting truncation followed by regrowth
 between samples, or of delivering bytes concurrently rewritten during
 a read. A short positional read is an error.
 
+### Repeated output
+
+The [yes reader](yes_path.py) matches the command and byte builder
+in Operands and CoreTools. It projects the default bytes, separator,
+terminator, loop increments, packing threshold, capacity and transitions
+on successful and rejected writes. The [11 theorems](YesPath.lean.in)
+cover the entry paths, rendering a finite list of operands and repeating
+the line. The packed buffer has positive length at most the larger of
+8,192 and the line length. After any finite number of complete buffers,
+any accepted prefix of the next buffer preserves the sequence of input
+lines. Each successful write strictly increases the accepted byte count.
+
+Each architecture rejects 18 isolated changes, including interchanging
+the information flags, dropping a separator, changing a loop increment,
+truncating a long line and continuing after a failed write. The reader
+assumes the matched vector operations, iterator contracts and successful
+allocation for representable Linux argv. The [guest](../qualification/README.md#repeated-output)
+checks the finite observations and the required reader service.
+
 ### File synchronization
 
 The [reader](sync_path.py) matches the compiled sync command, flush

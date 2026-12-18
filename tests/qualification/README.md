@@ -271,7 +271,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 150 incomplete or misattributed reports.
+to check rejection of 162 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -314,8 +314,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 142 proof results
-on each architecture. All 291 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 152 proof results
+on each architecture. All 311 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -335,10 +335,11 @@ on each architecture. All 291 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `e8e747e9` executable set, 72 contracts pass all four checks.
+On the `e8e747e9` executable set, 79 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
-41 and [file synchronization](#file-synchronization) covers eight.
+41, [file synchronization](#file-synchronization) covers eight and
+[repeated output](#repeated-output) covers seven.
 The 141 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
@@ -346,8 +347,47 @@ for `cp` and `mv`, five [move operations](#move-identity),
 and 48 [parallel encodes](#compression-workers).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
-present. There are 300 names in 31 families with incomplete inventories.
+present. There are 299 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
+
+### Repeated output
+
+The seven scoped `yes` operations cover help, version, invalid options,
+the default line, operand lines, literal operands following `--` and
+option order under POSIXLY_CORRECT. The [guest](yes_cli.py) checks 255
+results per installation, invoking the applet directly, through
+`rustbox-text`, through `rustbox-primitives` and through both dispatchers.
+
+* **Correctness.** No operands produce repeated `y` lines. One empty
+  operand produces empty lines. Join the original bytes with one space
+  between arguments, preserve embedded newlines and non-UTF-8 bytes
+  and append a newline. Compare exact prefixes at 0, 1, 8,192 and
+  16,387 bytes for 13 argument sets. These include line lengths
+  immediately below, at and above 4,096 and 8,192 bytes. Exercise all
+  nonempty long information flag prefixes and reject attached values.
+* **Races.** Observe one writer blocked on a full pipe through procfs.
+  Run a peer with separate streams and a full device. Its failure must
+  leave the stalled writer's output unchanged. On resumption, verify
+  the pipe filler and the next 20,003 bytes in sequence.
+* **Faults.** Require status 1 and the appropriate diagnostic after a
+  file size limit, full device, full nonblocking pipe or disconnected
+  reader with SIGPIPE ignored. With the default disposition, require
+  SIGPIPE termination. Check both streams failing together and the
+  finite information and error paths under output pressure.
+* **Progress.** A successful iteration adds a nonempty buffer. The
+  [compiled proof](../release-mir/README.md#repeated-output) shows growth
+  and the prefix property for any finite number of complete writes and
+  any final accepted prefix. A failed write exits after one diagnostic
+  attempt. Successful streaming continues until an external stop or
+  failed write.
+
+Assume finite Linux arguments, successful initialization, normal allocation,
+C locale, independent streams, fair scheduling and serviced writes with
+finite interruptions. The controlled closure schedules and the
+[writer model](../../proofs/WriterProgress.tla) apply to individual
+writes. A reader that holds the pipe open indefinitely without draining
+can block a writer. No output ordering between writers sharing a sink
+is claimed.
 
 ### File synchronization
 

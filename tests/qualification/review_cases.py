@@ -47,6 +47,19 @@ with TemporaryDirectory() as tmp:
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     for arch in ('aarch64','x86_64'):
+        log = arch+'-yes.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('YES '+arch+' compact rustbox-primitives ', 'EFFECT yes 0-help pass',
+                       'EFFECT yes 1-line4096-8192 pass','EFFECT yes 2-both-line pass',
+                       'EFFECT yes 3-drain pass','EFFECT yes 0-nonblock pass'):
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete yes evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
+    for arch in ('aarch64','x86_64'):
         log = arch+'-sync.log'
         for item in sweep.iterdir():
             if item.name!=log:

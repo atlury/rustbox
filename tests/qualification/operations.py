@@ -17,7 +17,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import output_path, port_paths, primitive_bytes, startup
-import sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
+import yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
 
@@ -31,7 +31,7 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -105,6 +105,24 @@ def contracts(name,covered):
             ('pass',parsing+' pathPart errorResult'),('pass','scheduledReplies errorResult'),
             ('pass','errorResult write_all_sys_failure attachedValue'),
             ('pass','remaining servicedWrite write_all_sys_bound'))
+    elif name=='yes':
+        parse = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
+                 'standardScan yespath.yes')
+        progress = 'scanProgress servicedWrite write_all_sys_bound'
+        failed = 'diagnose portDiagnostic portExit write_all_sys_failure'
+        for op in ('--help','--version'):
+            yield op,'Repeated output',(
+                ('pass',parse+' portStreams'),('pass','scheduledReplies booleanIsolation yespath.yes'),
+                ('pass',failed+' send emit portStreams booleanStreams'),('pass',progress+' yespath.yes'))
+        yield 'invalid arguments','Repeated output',(
+            ('pass',parse+' portExit'),('pass','scheduledReplies yespath.yes'),
+            ('pass',failed+' yespath.yes'),('pass',progress+' yespath.yes'))
+        for op in ('default line','operand lines','literal operands','POSIX option order'):
+            yield op,'Repeated output',(
+                ('pass',parse+' yespath.repeated yespath.joined yespath.contents yespath.streamPrefix'),
+                ('pass','scheduledReplies yespath.writing yespath.streamPrefix'),
+                ('pass',failed+' yespath.writing yespath.streamPrefix'),
+                ('pass',progress+' yespath.copiesBound yespath.copyLength yespath.productive yespath.growth'))
     elif name=='sync':
         parse = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
                  'standardpath.parse syncpath.options syncpath.phases')
@@ -242,7 +260,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
+                     'yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
             claims = re.findall(r"^'Checked\.(\w+)' ",log,re.M)

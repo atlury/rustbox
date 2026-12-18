@@ -150,6 +150,19 @@ def outcome(arch,mode,name,label):
     return f'{cmd} ({normal}/{broken})'
 
 
+def yes_cases():
+    lines = 'default empty spaces many bytes delimiter posix line4095 line4096 line4097 line8191 line8192 line8193'
+    for route in range(4):
+        for flag in ('help','version','invalid'):
+            yield f'{route}-{flag}'
+        for label in lines.split():
+            for n in (0,1,8192,16387):
+                yield f'{route}-{label}-{n}'
+        for label in ('both-line','both-help','both-version','both-invalid','close','drain','signal','nonblock'):
+            yield f'{route}-{label}'
+    yield from ('invalid-pressure','help-pressure','version-pressure')
+
+
 def sync_cases():
     modes = ['all','file','data','filesystem']
     for mode in modes:
@@ -208,6 +221,15 @@ with (sweep/'effects.csv').open() as f:
 if installed or len(binaries)!=54 or len(rows)!=310 or not {'objdump','link','unlink'} <= rows.keys():
     sys.exit('incomplete command inventory')
 for arch in ('aarch64','x86_64'):
+    expected = []
+    for mode in ('full','compact'):
+        digest = binaries[arch,mode,'rustbox-primitives']
+        expected.extend(['BEGIN '+mode,f'YES {arch} {mode} rustbox-primitives {digest}'])
+        expected.extend('EFFECT yes '+case+' pass' for case in yes_cases())
+        expected.extend(['YES_OPERATIONS 255 0','END '+mode])
+    log = (sweep/f'{arch}-yes.log').read_text().splitlines()
+    if [s.rstrip() for s in log if s.strip()]!=expected+['WAVE_PASS']:
+        sys.exit('incomplete yes evidence '+arch)
     expected = []
     for mode in ('full','compact'):
         digest = binaries[arch,mode,'rustbox-primitives']
@@ -410,6 +432,11 @@ for name,group in sorted(rows.items()):
         regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
     if name=='sed':
         regular.append('9 branch input checks')
+    if name=='yes':
+        regular.append('255 prefix, information and fault checks')
+        race += ' + isolated peer fails while writer is stalled'
+        fault += ' + both streams failing, zero to 16387 byte caps, EAGAIN and both SIGPIPE dispositions'
+        progress += ' + reader resumes for 20003 bytes, growth per successful write'
     if name=='sync':
         regular.append('130 flush checks including all four syscall choices')
         race += ' + replace two names and run peer during blocked diagnostic'

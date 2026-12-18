@@ -1,0 +1,111 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | help | version | send | diagnose | fail | build | write | again | next
+  | defaultLine | start | operand | space | lf | pack | append | done
+  deriving DecidableEq
+abbrev Trace := List Op
+abbrev Bytes := List Nat
+def helpPath (bad present : Bool) : Trace := @help@
+def versionPath (bad present : Bool) : Trace := @version@
+def turn (bad : Bool) : Trace := @turn@
+def beginLine (empty : Bool) : Trace := @empty@
+def piece (more later : Bool) : Trace := @operand@
+def single (large : Bool) : Bool := @single@
+def packStep (more : Bool) : Trace := @step@
+def fallback : Bytes := @default@
+def space : Nat := @space@
+def lf : Nat := @lf@
+def increments : List Nat := @advance@
+def threshold : Nat := @threshold@
+def capacity : Nat := @capacity@
+def count (n : Nat) := if single (decide (threshold < n)) then 1 else capacity / n
+
+theorem yes : ∀ bad present,
+    helpPath bad present = (if bad then [.diagnose,.fail] else
+      if present then [.help,.send] else [.build,.write]) ∧
+    versionPath bad present = (if bad then [.diagnose,.fail] else
+      if present then [.version,.send] else [.build,.write]) := by decide
+
+theorem writing : ∀ bad, turn bad =
+    if bad then [.write,.diagnose,.fail] else [.write,.again] := by decide
+
+theorem repeated : increments = [0,1,0,1] ∧ threshold = 4096 ∧ capacity = 8192 ∧
+    ∀ m later, beginLine m = (if m then [.defaultLine,.pack] else [.start,.next]) ∧
+    piece m later = (if !m then [.lf,.pack] else if later then [.space,.operand,.next]
+                     else [.operand,.next]) ∧
+    packStep m = (if m then [.append,.next] else [.done]) := by decide
+
+-- Interpret the loop over the operand iterator. Later operands get a
+-- separator even if the preceding operand contains no bytes.
+def render : List Bytes → Bool → Bytes
+  | [], _ => [lf]
+  | x :: xs, later =>
+    (if (piece true later).contains .space then [space] else []) ++ x ++ render xs true
+
+def line (xs : List Bytes) :=
+  if (beginLine xs.isEmpty).contains .defaultLine then fallback else render xs false
+
+theorem joined (x : Bytes) (xs : List Bytes) (later : Bool) :
+    render (x :: xs) later =
+      (if later then [32] else []) ++ List.intercalate [32] (x :: xs) ++ [10] := by
+  induction xs generalizing x later with
+  | nil => cases later <;> simp [render,piece,space,lf,List.intercalate]
+  | cons y ys ih =>
+    rw [render,ih,List.intercalate_cons_cons]
+    cases later <;> simp [piece,space]
+
+theorem contents (xs : List Bytes) :
+    line xs = if xs.isEmpty then [121,10] else List.intercalate [32] xs ++ [10] := by
+  cases xs with
+  | nil => rfl
+  | cons x xs => simp [line,beginLine,joined]
+
+theorem copiesBound (n : Nat) (h : 0 < n) :
+    0 < count n ∧ count n * n ≤ max 8192 n := by
+  by_cases b : 4096 < n
+  · simp [count,single,threshold,b,Nat.le_max_right]
+  · have p : 0 < 8192 / n := Nat.div_pos (by omega) h
+    simp only [count,single,threshold,capacity,decide_eq_true_eq,ite_false,b]
+    exact ⟨p,Nat.le_trans (Nat.div_mul_le_self _ _) (Nat.le_max_left _ _)⟩
+
+def copies (b : Bytes) : Nat → Bytes
+  | 0 => []
+  | k+1 => b ++ copies b k
+
+theorem copyLength (b : Bytes) (k : Nat) : (copies b k).length = k * b.length := by
+  induction k with
+  | zero => simp [copies]
+  | succ k ih => simp [copies,ih,Nat.succ_mul,Nat.add_comm]
+
+def buffer (xs : List Bytes) := copies (line xs) (count (line xs).length)
+
+theorem productive (xs : List Bytes) :
+    0 < (buffer xs).length ∧ (buffer xs).length ≤ max 8192 (line xs).length := by
+  have h : 0 < (line xs).length := by rw [contents]; split <;> simp
+  rw [buffer,copyLength]
+  exact ⟨Nat.mul_pos (copiesBound _ h).1 h,(copiesBound _ h).2⟩
+
+theorem combine (b : Bytes) (m n : Nat) :
+    copies b m ++ copies b n = copies b (m+n) := by
+  induction m with
+  | zero => simp [copies]
+  | succ m ih => simp [copies,Nat.succ_add,ih]
+
+-- k complete write calls followed by any accepted byte prefix of the
+-- next call, even if the caller subsequently reports an error.
+theorem streamPrefix (xs : List Bytes) (k n : Nat) :
+    (copies (buffer xs) k ++ (buffer xs).take n) <+:
+      copies (line xs) ((k+1)*count (line xs).length) := by
+  have h (b : Bytes) (m j : Nat) : copies (copies b m) j = copies b (j*m) := by
+    induction j with
+    | zero => simp [copies]
+    | succ j ih => rw [copies,ih,combine,Nat.succ_mul,Nat.add_comm]
+  refine ⟨(buffer xs).drop n, ?_⟩
+  rw [List.append_assoc,List.take_append_drop,buffer,h,combine,Nat.succ_mul]
+
+theorem growth (xs : List Bytes) (k : Nat) :
+    (copies (buffer xs) k).length < (copies (buffer xs) (k+1)).length := by
+  rw [copyLength,copyLength,Nat.succ_mul]
+  exact Nat.lt_add_of_pos_right (productive xs).1
