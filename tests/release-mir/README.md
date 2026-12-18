@@ -565,8 +565,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,334 | 14,334 |
-| Blocks | 276,520 | 276,502 |
-| Blocks in bodies with local checks | 276,520 | 276,502 |
+| Blocks | 276,496 | 276,478 |
+| Blocks in bodies with local checks | 276,496 | 276,478 |
 | Acyclic bodies | 12,460 | 12,461 |
 | Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without local checks | 0 | 0 |
@@ -623,11 +623,11 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,334 | 14,334 |
-| Block and flag combinations | 292,086 | 292,068 |
-| Explicit non-consuming uses including value returns | 234,678 | 234,488 |
-| Consuming uses including whole drops | 226,246 | 226,236 |
+| Block and flag combinations | 292,062 | 292,044 |
+| Explicit non-consuming uses including value returns | 234,664 | 234,474 |
+| Consuming uses including whole drops | 226,225 | 226,215 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
-| Blocks in the 1,774-body subset | 70,052 | 70,039 |
+| Blocks in the 1,774-body subset | 70,034 | 70,021 |
 | Independently rejected mutations in that subset | 1,774 | 1,774 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
@@ -664,12 +664,16 @@ fail on a concrete boundary case.
 
 | Release assert terminators | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Bounds | 3,836 | 3,829 |
+| Bounds | 3,835 | 3,828 |
 | Zero divisor | 152 | 152 |
 | Signed overflow | 13 | 13 |
-| Total | 4,001 | 3,994 |
+| Total | 4,000 | 3,993 |
 | Comparison defined in a different block | 401 | 396 |
 | Distinct bodies | 1,070 | 1,069 |
+
+Removing the loop that reset unrelated control characters in `stty dec`
+removed one bounds check in `apply_termios_noarg` on both targets. The
+assertion counts for every other function stayed the same.
 
 The 1,774-body subset contributes 2,051 sites in 433 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
@@ -2267,7 +2271,7 @@ regular files.
 
 ## File utilities and streaming codecs
 
-The [reader](utilities.py) checks 109 graphs, 8,840 blocks and 160 promoted
+The [reader](utilities.py) checks 109 graphs, 8,816 blocks and 160 promoted
 constants. Ten graphs differ on x86_64. It also verifies that the four
 SHA-2 callbacks each pass the entire chunk to the expected update method
 once before returning success. The [local claims](Utilities.lean.in)
