@@ -1,0 +1,48 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | copyName | save | account | missing | strip | scan | failure | writeName | newline
+  deriving DecidableEq
+abbrev Trace := List Op
+def activeUser (kind : Int) (empty : Bool) := if kind == @tag@ then !empty else false
+def pick (active same vacant : Bool) : Trace := @pick@
+def lookup (uid tty devPath complete found sent : Bool) : Trace := @lookup@
+
+theorem session (kind : Int) (empty : Bool) :
+    activeUser kind empty = (decide (kind = 7) && !empty) := by
+  simp [activeUser]
+
+theorem loginArg : ∀ active same vacant, pick active same vacant =
+    if active && same && vacant then [.copyName,.save] else [] := by decide
+
+theorem logname : ∀ uid tty devPath complete found sent,
+    lookup uid tty devPath complete found sent =
+      if uid then [.account] else if !tty then [.missing] else
+      if !devPath then [.strip,.missing] else if !complete then [.strip,.scan,.failure] else
+      if !found then [.strip,.scan,.missing] else
+      [.strip,.scan,.writeName,if sent then .newline else .failure] := by decide
+
+def choice (prior : Option Nat) (r : Bool × Bool × Nat) : Option Nat :=
+  if pick r.1 r.2.1 prior.isNone == [.copyName,.save] then some r.2.2 else prior
+
+theorem retained (rows : List (Bool × Bool × Nat)) (name : Nat) :
+    rows.foldl choice (some name) = some name := by
+  induction rows with
+  | nil => rfl
+  | cons r rest ih => simp [choice,loginArg,ih]
+
+theorem first (rows : List (Bool × Bool × Nat)) :
+    rows.foldl choice none =
+      (rows.find? (fun r => r.1 && r.2.1)).map (fun r => r.2.2) := by
+  induction rows with
+  | nil => rfl
+  | cons r rest ih =>
+    by_cases h : (r.1 && r.2.1) = true
+    · simp [List.find?,choice,loginArg,h,retained]
+    · simp [List.find?,choice,loginArg,h,ih]
+
+theorem isolated (left right : List (Bool × Bool × Nat)) :
+    (left.foldl choice none, right.foldl choice none) =
+    ((left.find? (fun r => r.1 && r.2.1)).map (fun r => r.2.2),
+     (right.find? (fun r => r.1 && r.2.1)).map (fun r => r.2.2)) := by rw [first,first]

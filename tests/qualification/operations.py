@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-import advertised, compression_cases, radix_cases
+import advertised, logname_cases, compression_cases, radix_cases
 from installed_names import arches, inventory
 import lexical, standard_cli
 
@@ -17,7 +17,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import output_path, port_paths, primitive_bytes, startup
-import decimal_path, hexfloat_path, duration_path
+import logname_path, decimal_path, hexfloat_path, duration_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -32,7 +32,7 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -379,6 +379,14 @@ def contracts(name,covered):
                     ('open',''),
                     ('open','durationpath.waitError durationpath.nanosleep durationpath.pause'),
                     ('open','durationpath.finiteService durationpath.nanosleep'))
+        for route in logname_cases.routes:
+            entry,*args = route.split()
+            if name==entry:
+                yield ' '.join((*args,'terminal login fallback')),'Terminal login fallback',(
+                    ('open','lognamepath.session lognamepath.loginArg lognamepath.first lognamepath.logname'),
+                    ('open','lognamepath.retained lognamepath.isolated'),
+                    ('open','lognamepath.logname file-results.write_all_sys_failure'),
+                    ('open','lognamepath.logname output.servicedWrite file-results.write_all_sys_bound'))
         yield from numeric_fields(name)
         if name in radix_cases.entries:
             for applet,selectors in radix_cases.formats.items():
@@ -477,7 +485,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'decimalpath','hexfloatpath','durationpath',
+                     'lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

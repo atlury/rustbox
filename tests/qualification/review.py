@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, logname_cases, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -251,6 +251,7 @@ radix_cases.check(sweep,binaries)
 echo_cases.check(sweep,binaries)
 decimal_cases.check(sweep,binaries)
 hexfloat_cases.check(sweep,binaries)
+logname_cases.check(sweep,binaries)
 sleep_cases.check(sweep,binaries)
 compression_cases.check(sweep,binaries)
 compression_cases.check_workers(sweep,binaries)
@@ -450,6 +451,11 @@ for name,group in sorted(rows.items()):
     if name in ('flock','rustbox-env','rustbox-primitives'):
         race += ' + contended decimal lock wait with a separate file description'
         progress += ' + lock acquired after an observed retry and peer release'
+    if name in ('logname','rustbox-env','rustbox-primitives'):
+        regular.append('first active session for the input terminal')
+        race += ' + independent logname reader after database replacement during blocked output'
+        fault += ' + missing and truncated session files, failed name and newline writes'
+        progress += ' + logname output resumed or disconnected after the peer exited'
     if name in sleep_cases.entries:
         regular.append('56 sleep checks across four routes')
         fault += ' + wait EIO, invalid arguments and zero suppression'

@@ -138,6 +138,20 @@ with TemporaryDirectory() as tmp:
             check(root,'incomplete hexadecimal argument evidence '+arch)
         for item in root.iterdir():
             item.unlink()
+        log = arch+'-logname.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('LOGNAME '+arch+' compact 1 rustbox-env ','LOGNAME '+arch+' full 3 rustbox-primitives ',
+                       'logname 0-late pass','logname 1-first pass','logname 2-newline pass',
+                       'logname 3-replace pass','logname 3-disconnect pass'):
+            if marker not in source:
+                sys.exit('missing terminal login marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete terminal login evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-echo.log'
         for item in sweep.iterdir():
             if item.name!=log:
