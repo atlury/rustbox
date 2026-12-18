@@ -245,6 +245,14 @@ passed. All 54 binaries matched independent builds. Only
 `rustbox-primitives` changed from `dd30826c`, growing by 304 bytes on
 ARM64 and 416 bytes on x86_64.
 
+At `f53011b3` the four installations passed all 15,360 direct checks
+and all 37 workload markers per installation. Against `1ebb1e7a`, all
+3,332 passes and 112 differences in the original archive were unchanged.
+All 3,444 adjusted cases passed. The six executables using the
+[shared map](#map-indices) changed. Their combined size fell by 720 bytes
+on ARM64 and 960 on x86_64 in each profile. All 54 executable hashes
+matched the independent builds.
+
 Every installed name must have a separate boundary case. These cover missing
 operands or files, malformed data, rejected actions and valid limits. Each
 checks exit status, stdout, a diagnostic rule and the workspace snapshot.
@@ -324,7 +332,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 663 incomplete or misattributed reports.
+to check rejection of 717 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -370,7 +378,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 416 distinct references on this candidate give 923 incomplete reviews.
+The 465 distinct references on this candidate give 1,022 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -402,7 +410,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `1ebb1e7a` executable set, 724 contracts across 103 names pass all four checks.
+On the `f53011b3` executable set, 754 contracts across 103 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -418,13 +426,15 @@ on eight routes and eight additional invocations of `rust-init`. Another
 for 70 names. [Concatenation](#concatenation) adds 62 beyond those two.
 [Stream checksums](#stream-checksums) add 38 beyond the two direct requests for `sum`.
 [Random identifiers](#random-identifiers) cover ten contracts.
-Twenty-one names have complete scoped inventories. Five multicall names
+[Graph ordering](#graph-ordering) adds 30 beyond the two direct requests for `tsort`.
+Twenty-two names have complete scoped inventories. Five multicall names
 account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
-21 repeated output, 48 concatenation, 30 checksum and five random identifier contracts.
+21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 361 partial rows cover four [graph ordering routes](#graph-ordering),
+The 370 partial rows cover two [record reversal routes](#record-reversal),
+11 [map index checks](#map-indices),
 four [host identifier routes](#host-identifier),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -438,10 +448,10 @@ for `cp` and `mv`, five [move operations](#move-identity),
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
 four for [terminal login fallback](#terminal-login-fallback) and 26
 for [session listings](#session-listings).
-All four dimensions remain open on each of these rows. Of the 289
-incomplete inventories in 31 families, 52 have partial rows and 169 have
-no reviewed operations. The remaining 68 names have passing rows and open
-inventories. Of those, 59 use the shared help and version parser, seven
+All four dimensions remain open on each of these rows. Of the 288
+incomplete inventories in 31 families, 58 have partial rows and 164 have
+no reviewed operations. The remaining 66 names have passing rows and open
+inventories. Of those, 57 use the shared help and version parser, seven
 are init aliases and the other two are `rust-init` and `rustbox-fs`.
 Historical fixture results remain separate.
 
@@ -652,31 +662,120 @@ Inputs remained unchanged. The unmodified installations exercise the
 million-line case separately. The 64 scoped contracts include the two
 direct information requests counted above.
 
+### Record reversal
+
+Run `--rev-operations` in the [guest](rev_cli.py). The
+[reader](primitive_cases.py) requires 35 cases for `rev` and the same
+35 for `rustbox-primitives rev` per installation. All 280 passed twice
+at `f53011b3` with matching logs.
+
+* **Correctness.** Reverse bytes in the C locale and Unicode scalar
+  values in UTF-8. Compare with Python using `surrogateescape` for
+  invalid bytes. Include every Unicode scalar, every two-byte sequence, truncated sequences,
+  a combining mark and a four-byte character crossing a 64 KiB read
+  boundary at each interior byte. Check locale precedence, `-0`,
+  `--zero`, repeated flags, empty records and a final partial record.
+* **Races.** Replace the second file while the first write is blocked.
+  The original process must read the pinned file and a peer must see
+  the replacement. Check workspace contents and file identity.
+* **Faults.** A missing first file stops output. A missing later file
+  leaves earlier output intact and stops before the next file. Reject
+  a directory or the output file as input. A read failure after a
+  complete record must leave only that record. Check full, nonblocking,
+  disconnected and one-byte sinks and both information flags.
+* **Deadlocks.** Exercise independent writers with the reader draining
+  and disconnecting in either order. A positive read reduces twice the
+  unread source length plus the buffered length. Consuming a delimiter
+  or nonempty chunk decreases the same measure.
+
+The [compiled checks](../release-mir/rev_path.py) and
+[model](../release-mir/RevPath.lean.in) assume finite input, stable
+opened files, sufficient memory, fair scheduling and serviced streams.
+Reversing each cell in place and then reversing the record preserves
+the bytes in each cell in reverse cell order. The proof assumes a
+correct cell partition. The full link from locale selection and the
+scanner to that partition, and composition over arbitrary read
+boundaries and operand lists, remain open on both routes.
+
 ### Graph ordering
 
-Run `--tsort-operations` in the [guest](tsort_cli.py). At `1ebb1e7a` all
-1,216 checks passed across the four installations. The [reader](primitive_cases.py)
-requires 76 cases per route, directly, through `rustbox-text`, through
-`rustbox-primitives` and through both.
+Run `--tsort-operations` in the [guest](tsort_cli.py). All 1,488 checks
+passed at `f53011b3`. The [reader](primitive_cases.py)
+requires 93 cases per route, directly, through `rustbox-text`, through
+`rustbox-primitives` and through both. The 32 contracts include the two
+direct information requests counted under [help and version](#help-and-version-replays).
 
-* **Correctness.** Declare three names with self-pairs, including a
-  non-UTF-8 name. Exercise all 64 subsets of the six directed edges,
-  duplicating alternate edges. Require each reported cycle to use
-  existing edges and remove one copy of its closing edge. The output
-  must contain each node once and respect every remaining edge. Require
-  status 1 exactly when cycles were reported. Check empty input, explicit
-  stdin and a file with a leading dash across a 16 KiB read boundary.
-* **Races and progress.** Hold two independent writers under backpressure.
-  Resume one and disconnect the other in either order. Require the exact
-  output from the successful caller and an error from the other.
-* **Faults.** Check odd token counts, extra operands, a missing file,
-  read failure, full and nonblocking sinks and a write limited to one
-  byte. Check the directory snapshot after each case.
+* **Correctness.** Split on space, tab and LF. Preserve CR, NUL and other
+  bytes within names. A self-pair declares a name. Every other pair adds
+  one directed edge. On all 64 graphs on three declared nodes, including
+  a non-UTF-8 name, duplicate alternate edges. Check each witness against
+  the current edges and remove one copy of its closing edge. Require each
+  name once in an order respecting every surviving edge. On successful
+  I/O require status 1 exactly when a cycle was reported. Also check a
+  4,097-node chain, empty input, explicit stdin, a leading dash after
+  `--`, a read boundary at 16 KiB and both information flags.
+* **Races.** Graph and queue state belong to one invocation. Replace the
+  named input while output is blocked. The caller must retain its result
+  and an independent caller must see the replacement. Assume stable
+  contents on the opened inode and separate input and output streams.
+* **Faults.** Reject odd token counts, invalid arguments, missing files,
+  directories and failed reads, including EAGAIN after a valid pair.
+  Emit no order on input failure. Check full and nonblocking sinks,
+  disconnects and a one-byte limit on results and cycle diagnostics.
+  Completed writes can survive a later error. A failed diagnostic still
+  leaves a nonzero status. Check the directory snapshot after each case.
+* **Deadlocks.** Block two callers on results and separately on cycle
+  diagnostics. Resume one and disconnect the other in either order.
+  The [model](../release-mir/README.md#sorting-and-grouping) bounds
+  predecessor search by fresh links. Emitting a node or cutting an edge
+  decreases the number of remaining nodes plus edges.
 
-The [local proof](../release-mir/OrderTools.lean.in) checks when decrementing
-a positive incoming count makes a node ready. It leaves the general
-queue invariant, cycle removal, progress on arbitrary graphs and resource
-limits open. All four decisions remain open on these routes.
+Assume finite input, fair scheduling, eventual service or failure for
+Linux I/O, finitely many interrupts and room for the Rust vectors, map,
+queue and output buffers. This excludes allocator aborts, concurrent
+in-place edits, permanently stalled pipes and a specific tie order.
+The model relies on byte equality in the interner, a permutation of
+the names from sorting and the Rust collection contracts.
+
+### Map indices
+
+At `750ae2ee`, `FxMap` stored entry indices in 32 bits. Live indices
+4,294,967,294 and 4,294,967,295 could be mistaken for deleted and empty
+slots. The [regression](../../engines/primitive-core/src/fxhash.rs)
+`slot_markers_are_outside_the_entry_arena` fails on that implementation.
+Run `cargo test --frozen -p rustbox-primitive-core fxhash::tests`.
+At `f53011b3` the slots use `usize`, adding four bytes per slot on
+both targets. Each entry contains a hash of at least eight bytes.
+[Checked marker values](../release-mir/SlotIndex.lean.in) exceed every
+possible index under the Rust vector byte limit.
+
+For a small reproduction, in a disposable copy of `750ae2ee` change
+`u32` to `u8` only between `pub struct FxMap` and the `FxSet` documentation
+in that file. Keep the hash unchanged. Rebuild `rustbox-primitives`,
+`awk`, `bc`, `flex`, `m4` and `sed`. Run [the same cases](slot_cli.py)
+with `--map-slots` in each guest. The 255th and 256th entries now reach
+the two markers. This simulates the index boundary without allocating
+billions of entries.
+
+Across four installations the narrowed build failed 100 cases. Repeated
+names appeared twice in `tsort`, `ptx` printed ignored words and `awk`,
+`gawk`, `bc`, `flex` and `m4` lost entries. All 64 controls passed,
+including lookup after moving an entry on deletion, `sed` patterns and
+a deterministic sparse `shuf` permutation. All 164 cases passed on three runs
+with identical logs on the unmodified release binaries. Every failure
+in the reduced-width replay left the workspace unchanged. The reader
+requires the six executable hashes, status, output checks, diagnostics
+and unchanged workspace. This checks the shared representation only.
+The other callers' complete contracts remain open.
+
+Other tables have separate bounds. [The comparison commands](../../applets/grep/src/compare.rs)
+limit each side to 2¹⁸ lines before calling [the classifier](../../engines/diffy/src/lib.rs).
+Each `diff`, `sdiff` or `diff3` comparison can classify at most 2¹⁹
+records, including both sides. [The depmod reader](../../applets/archive/src/kmod.rs)
+caps System.map at 64 MiB. Each indexed line contains at least the
+ten bytes of `__ksymtab_`. Both bounds keep indices below the reserved
+32-bit value. These arguments do not bound generated `jq` objects or
+the number of parser states in `bison`.
 
 ### Random identifiers
 

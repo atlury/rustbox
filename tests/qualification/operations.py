@@ -18,7 +18,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import ordertools, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
+import ordertools, topology, rev_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -40,7 +40,8 @@ def implementation(arch,messages):
     for reader in (components,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (init_usage,ordertools,cat_path,sum_path,terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    ordertools.slots(arch,files,work)
+    for reader in (init_usage,ordertools,topology,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -232,6 +233,42 @@ def checksums(name):
                 path = 'sumpath.byteCount '+('sumpath.chunksRead' if op.startswith(('CRC','SHA')) else
                                              'sumpath.checksum sumpath.errno')
                 yield ' '.join((*args,op)),'Stream checksums',(('open',path),('open',''),('open',path),('open',''))
+
+
+def graph_ordering(name):
+    parse = 'topology.options optionsteps.options optionsteps.priority optionsteps.info'
+    source = ('topology.source topology.input topology.token file-results.reader_read '
+              'ordertools.getInsert slotindex.agreement slotindex.distinct')
+    queue = 'topology.build topology.bounds topology.counters topology.queue topology.process topology.successor'
+    cycles = 'topology.search topology.chase topology.restart topology.close topology.tracePath topology.status'
+    output = 'topology.writeResult topology.result output.portStreams'
+    progress = ('topology.seed topology.pop topology.decrement topology.drained topology.searchBound '
+                'topology.findCycle topology.enabled topology.consume topology.smaller topology.cut topology.finish')
+    for route in ('tsort','rustbox-text tsort','rustbox-primitives tsort','rustbox-primitives rustbox-text tsort'):
+        entry,*args = route.split()
+        if entry!=name:
+            continue
+        for op in ('--help','--version','invalid arguments','stdin and -','named file',
+                   'graph ordering','cycle reporting','odd token count'):
+            if not args and op.startswith('--'):
+                continue  # direct information flags already have their own contracts
+            logic = race = faults = parse
+            wait = 'optionsteps.remaining output.servicedWrite'
+            if op.startswith('--') or op=='invalid arguments':
+                logic += ' output.returnedWrite' if op.startswith('--') else ' output.errorResult'
+                faults = logic
+            else:
+                logic += ' '+source
+                race += ' topology.source topology.input'
+                faults += ' '+source+' output.portDiagnostic'
+                wait += ' topology.input ordertools.rehash ordertools.get'
+                if op!='odd token count':
+                    logic += ' '+queue+' '+cycles+' topology.ordered '+output
+                    faults += ' '+output
+                    wait += ' '+progress
+            yield ' '.join((*args,op)),'Graph ordering',(
+                ('pass',logic),('pass',race+' output.scheduledReplies'),
+                ('pass',faults+' file-results.write_all_sys_failure'),('pass',wait))
 
 
 def concatenation(name):
@@ -462,13 +499,22 @@ def contracts(name,covered):
     else:
         yield from concatenation(name)
         yield from checksums(name)
-        for route in ('tsort','rustbox-text tsort','rustbox-primitives tsort','rustbox-primitives rustbox-text tsort'):
-            entry,_,args = route.partition(' ')
+        yield from graph_ordering(name)
+        if name in ('rev','rustbox-primitives'):
+            prefix = '' if name=='rev' else 'rev '
+            read = 'revpath.operand revpath.input revpath.refill revpath.record revpath.boundary'
+            yield prefix+'reverse records','Record reversal',(
+                ('open','revpath.options revpath.delimiters '+read+' revpath.reversal revpath.send'),
+                ('open','revpath.inputs catpath.source catpath.descriptor catpath.identityCheck output.scheduledReplies'),
+                ('open',read+' revpath.send file-results.reader_read file-results.write_all_sys_failure'),
+                ('open','revpath.received revpath.consumed revpath.advance revpath.shorter output.servicedWrite'))
+        for route in ('ptx','rustbox-text ptx','rustbox-primitives ptx','rustbox-primitives rustbox-text ptx',
+                      'awk','gawk','bc','flex','m4','sed','shuf'):
+            entry,*args = route.split()
             if entry==name:
-                yield (args+' graph ordering').lstrip(),'Graph ordering',(
-                    ('open','ordertools.topo'),('open','output.scheduledReplies'),
-                    ('open','file-results.reader_read file-results.write_all_sys_failure'),
-                    ('open','output.servicedWrite'))
+                yield ' '.join((*args,'map indices')),'Map indices',(
+                    ('open','slotindex.agreement slotindex.distinct slotindex.moved'),('open',''),
+                    ('open','slotindex.distinct'),('open','ordertools.rehash ordertools.get'))
         if name in ('mcookie','rustbox-primitives'):
             prefix = '' if name=='mcookie' else 'mcookie '
             path = 'cookiepath.route cookiepath.options optionsteps.options optionsteps.priority'
@@ -701,11 +747,13 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        if name not in ('cat','sum','mcookie'):
+        if name not in ('cat','sum','mcookie','tsort'):
             yield 'inventory open','Per-applet review',(('open',''),)*4
 
 
 def info_messages(surfaces):
+    if tuple(surfaces['rev'])!=(0,'rev [-0] [FILE...]\n',''):
+        sys.exit('unexpected rev advertisement')
     if tuple(surfaces['mcookie'])!=(0,'mcookie\n',''):
         sys.exit('unexpected mcookie advertisement')
     messages = {}
@@ -760,7 +808,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'initusage','ordertools','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
+                     'initusage','ordertools','slotindex','topology','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

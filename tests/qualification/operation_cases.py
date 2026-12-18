@@ -99,7 +99,7 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             partial.add((entry,' '.join((*args,'decimal fields'))))
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
-complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie'}
+complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort'}
 passed.update((name,op) for name in operations.help_replay.info_names for op in ('--help','--version'))
 for name in 'rust-init agetty getty crontab klogd logger syslogd udhcpc'.split():
     passed.update((name,op) for op in ('--version','--help'))
@@ -156,7 +156,13 @@ for prefix in ('','rustbox-primitives '):
     for op in ('generate','extra operand','invalid option','--help','--version'):
         passed.add(tuple((prefix+'mcookie '+op).split(' ',1)))
 for prefix in ('','rustbox-text ','rustbox-primitives ','rustbox-primitives rustbox-text '):
-    partial.add(tuple((prefix+'tsort graph ordering').split(' ',1)))
+    for op in ('--help','--version','invalid arguments','stdin and -','named file','graph ordering',
+               'cycle reporting','odd token count'):
+        passed.add(tuple((prefix+'tsort '+op).split(' ',1)))
+for route in ('ptx','rustbox-text ptx','rustbox-primitives ptx','rustbox-primitives rustbox-text ptx',
+              'awk','gawk','bc','flex','m4','sed','shuf'):
+    partial.add(tuple((route+' map indices').split(' ',1)))
+partial.update((('rev','reverse records'),('rustbox-primitives','rev reverse records')))
 partial.add(('sed','undefined branch before input'))
 partial.update((name,'preserve symlink ownership and times') for name in ('cp','mv'))
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
@@ -165,8 +171,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1374 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=724 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1412 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=754 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -182,6 +188,8 @@ with TemporaryDirectory() as tmp:
         (root/arch).mkdir()
         for log in (source/arch).glob('*.log'):
             shutil.copy(log,root/arch)
+    reject('unexpected rev advertisement',operations.write_reports,names,
+           dict(surfaces,rev=[0,'rev [FILE...]\n','']),covered)
     reject('unexpected mcookie advertisement',operations.write_reports,names,
            dict(surfaces,mcookie=[0,'mcookie [FILE]\n','']),covered)
     for cmd in operations.help_replay.info_names:
