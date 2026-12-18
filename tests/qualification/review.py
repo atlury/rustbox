@@ -463,6 +463,8 @@ for name,group in sorted(rows.items()):
         progress += ' + no input consumed and fair ContextRead model'
     if name in radix_cases.entries:
         regular.append('complete and split fixed-width groups through direct and nested dispatch')
+        race += ' + open output retained across input name replacement'
+        fault += ' + same inode, invalid width and extra operand before opening input'
         progress += ' + replies before EOF and bounded EncodingPipe model'
         if name in ('basenc','rustbox-encode','rustbox-primitives'):
             regular.append('Base58 waits for complete input')

@@ -33,7 +33,7 @@ def prepare(root,arch,binaries,pkgs,*,suite=None):
                    'printenv_cli.py','nproc_cli.py'):
         shutil.copy(Path(__file__).with_name(script),root)
     flags = {'branches':'--sed-branch-input','compression':'--compression-operations','workers':'--codec-workers',
-             'sync':'--sync-operations','yes':'--yes-operations','radix':'--radix-operations',
+             'sync':'--sync-operations','yes':'--yes-operations','radix':'--radix-operations','codec':'--codec-options',
              'context':'--context-operations','printenv':'--printenv-operations','nproc':'--nproc-operations'}
     run = ('    python3 -u /effects.py /"$mode"/usr/bin '+flags[suite] if suite else
            '    python3 /dns.py /"$mode"/usr/bin /reference.json\n'
@@ -143,7 +143,7 @@ def integration(arch):
 build = inventory(stage)
 with ThreadPoolExecutor(2) as pool:
     results = dict(zip(arches,pool.map(direct,arches)))
-    for suite in ('branches','compression','workers','sync','yes','radix','context','printenv','nproc'):
+    for suite in ('branches','compression','workers','sync','yes','radix','codec','context','printenv','nproc'):
         list(pool.map(supplemental,arches,[suite]*len(arches)))
     list(pool.map(integration,arches))
 for suite in ('archive','kernel'):

@@ -79,6 +79,12 @@ if sys.argv[2:]==['--context-operations']:
     print('CONTEXT_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--codec-options']:
+    import radix_cli
+    radix_cli.options(stage,workspace,files,snapshot,record,env)
+    print('CODEC_OPTIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--radix-operations']:
     import radix_cli
     radix_cli.check(stage,workspace,files,snapshot,record,env)

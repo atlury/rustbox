@@ -53,10 +53,14 @@ def exchange(cmd,raw,expected,env,*,whole=False):
         return observed==want and not (job.returncode or out or err),(observed,job.returncode,out,err)
 
 
-def check(stage,workspace,files,snapshot,record,env):
+def providers(stage):
     for entry in ('base32','base64','basenc','rustbox-encode','rustbox-primitives'):
         binary = (stage/entry).resolve(strict=True)
         print('RADIX',os.uname().machine,stage.parts[1],entry,binary.name,hashlib.sha256(binary.read_bytes()).hexdigest())
+
+
+def check(stage,workspace,files,snapshot,record,env):
+    providers(stage)
     with workspace():
         files()
         before = snapshot()
@@ -203,3 +207,60 @@ def vectors(stage,workspace,files,snapshot,record,env):
                     for label,opts,b,other in [('source',['-w0'],b'\0',b'1'),('digits',['-d'],b'1',b'\0')]:
                         run(label+'-limit',opts,b*size,other*size)
                         run(label+'-over',opts,b*(size+1),error='input too large')
+
+
+def options(stage,workspace,files,snapshot,record,env):
+    """Exercise flag order and descriptor identity on each route."""
+    import standard_cli
+    providers(stage)
+    routes = ([],['rustbox-encode'],['rustbox-primitives'],['rustbox-primitives','rustbox-encode'])
+    with workspace():
+        files()
+        for name in ('base32','base64','basenc'):
+            for index,route in enumerate(routes):
+                cmd = [*route,name]
+                cmd[0] = stage/cmd[0]
+                for fmt,plain,packed in (*VECTORS,('base58',b'hello world',b'StV1DL6CwTryKyV')):
+                    if name!='basenc' and name!=fmt:
+                        continue
+                    flags = ['--'+fmt] if name=='basenc' else []
+                    prefix = f'{index}-{fmt}-'
+                    for op,opts,data,want in [('encode',['--wrap=0'],plain,packed),
+                                             ('decode',['--decode'],packed,plain)]:
+                        # Open the sink before rebinding its name. Retain the
+                        # old inode through a hard link across both commands.
+                        Path('sink').write_bytes(b'start')
+                        os.link('sink','retained')
+                        with open('sink','ab') as sink:
+                            Path('sink').unlink()
+                            Path('sink').write_bytes(data)
+                            before = snapshot()
+                            p = subprocess.run([*cmd,*flags,*opts,'retained'],env=env,input=b'',
+                                               stdout=sink,stderr=subprocess.PIPE,timeout=5)
+                            diag = f'{name}: input file is output file\n'.encode()
+                            record(name,prefix+op+'-alias',p.returncode==1 and p.stderr==diag
+                                   and snapshot()==before,(p.returncode,p.stderr))
+                            p = subprocess.run([*cmd,'sink',*flags,*opts],env=env,input=b'',
+                                               stdout=sink,stderr=subprocess.PIPE,timeout=5)
+                            after = snapshot()
+                            old,new = before.pop('retained'),after.pop('retained')
+                            ok = (p.returncode==0 and not p.stderr and after==before and
+                                  old[:-2]==new[:-2] and new[-1]==b'start'+want)
+                            record(name,prefix+op+'-rebound',ok,(p.returncode,p.stderr,new[-1]))
+                        Path('retained').unlink()
+                        Path('sink').unlink()
+
+                    def case(label,args,data,out,reason=''):
+                        before = snapshot()
+                        p = subprocess.run([*cmd,*flags,*args],env=env,input=data,capture_output=True,timeout=5)
+                        err = standard_cli.error(name,reason) if label=='extra' else (
+                            f'{name}: {reason}\n'.encode() if reason else b'')
+                        expected = int(bool(reason)),out,err
+                        actual = p.returncode,p.stdout,p.stderr
+                        record(name,prefix+label,actual==expected and snapshot()==before,(actual,expected))
+
+                    split = b''.join(packed[i:i+2]+b'\n' for i in range(0,len(packed),2))
+                    case('rewrap',['-iw0','--wrap','2','-'],plain,split)
+                    case('filtered',['--ignore-garbage','-dw1','--','-'],b'\xff'+packed,plain)
+                    case('negative',['--wrap=-1','missing'],b'',b'',"invalid wrap size: '-1'")
+                    case('extra',['--','missing','second'],b'',b'',"extra operand 'second'")

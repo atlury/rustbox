@@ -37,7 +37,21 @@ def labels():
                 yield name,fmt+'-'+label
 
 
+def option_labels():
+    for name,selectors in formats.items():
+        for route in range(4):
+            for fmt in selectors:
+                for case in ('encode-alias','encode-rebound','decode-alias','decode-rebound',
+                             'rewrap','filtered','negative','extra'):
+                    yield name,f'{route}-{fmt}-{case}'
+
+
 def check(sweep,binaries):
+    verify(sweep,binaries,'radix',labels,'RADIX_OPERATIONS 334 0')
+    verify(sweep,binaries,'codec',option_labels,'CODEC_OPTIONS 352 0')
+
+
+def verify(sweep,binaries,suite,cases,summary):
     for arch in ('aarch64','x86_64'):
         expected = []
         for mode in ('full','compact'):
@@ -45,8 +59,8 @@ def check(sweep,binaries):
             expected.append('BEGIN '+mode)
             for entry in entries:
                 expected.append(f'RADIX {arch} {mode} {entry} rustbox-primitives {digest}')
-            expected.extend(f'EFFECT {name} {label} pass' for name,label in labels())
-            expected.extend(['RADIX_OPERATIONS 334 0','END '+mode])
-        log = (sweep/f'{arch}-radix.log').read_text().splitlines()
+            expected.extend(f'EFFECT {name} {label} pass' for name,label in cases())
+            expected.extend([summary,'END '+mode])
+        log = (sweep/f'{arch}-{suite}.log').read_text().splitlines()
         if [s.rstrip() for s in log if s.strip()]!=expected+['WAVE_PASS']:
-            sys.exit('incomplete radix evidence '+arch)
+            sys.exit(f'incomplete {suite} evidence '+arch)

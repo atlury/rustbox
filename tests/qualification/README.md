@@ -170,11 +170,12 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `338a341e`, all four installations passed the direct checks and
+At `44c7be76`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
-byte. Against `2833544c`, the sixteen changed hashes belonged to
-`rustbox-primitives`, `awk`, `m4` and `sed` in the four installations.
+byte. Against `338a341e`, only `rustbox-primitives` changed in each
+installation. The [codec option checks](#encoding-pipes) ran separately
+on those same binaries and are included in the regular sweep.
 The [toolchain replay](../toolchain/README.md#production-qualification)
 passed 561 cases per installation. The original archive comparison
 has 28 historical differences per installation. All 3,444 adjusted cases
@@ -287,7 +288,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 321 incomplete or misattributed reports.
+to check rejection of 335 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -351,7 +352,7 @@ on each architecture. All 441 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `338a341e` executable set, 147 contracts pass all four checks.
+On the `44c7be76` executable set, 147 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -701,10 +702,25 @@ Base32hex and 115 Z85 cases with overflow checks enabled. The fix
 passed all splits with overflow checks both enabled and disabled.
 
 For each installation, check 88 input schedules, 104 alphabet cases
-and 142 additional vectors. Invoke `base32`, `base64` and all nine `basenc` formats directly,
-through `rustbox-encode`, through `rustbox-primitives` and through both.
+and 142 additional vectors. Invoke `base32`, `base64` and all nine
+`basenc` formats directly, through `rustbox-encode`, through
+`rustbox-primitives` and through both.
 The [evidence reader](radix_cases.py) requires the complete sequence and
 the installed executable digest for each entry.
+
+The separate `--codec-options` run adds 352 checks per installation.
+For each route and format, open a regular output for append, retain
+its inode via a hard link and replace the original name with new input.
+Both encoding and decoding must reject the retained file without
+changing it and accept the replacement with the output still open.
+Check the exact appended bytes, inode and link counts, mode, owner and
+the rest of the workspace. This controls name replacement before the
+input opens. Changes during an input read remain outside the test.
+Check option permutation, repeated wrap widths, combined flags, ignored
+bytes, and diagnostics for an invalid width or excess operands before
+opening a missing file. The first test expectation omitted the help
+hint after an extra operand. Requiring the complete diagnostic passed
+on the same binaries.
 
 * **Correctness.** Compare exact bytes against independent arithmetic,
   Python codecs and known words. Include all byte values, empty input,

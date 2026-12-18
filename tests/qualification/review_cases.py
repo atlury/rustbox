@@ -127,6 +127,21 @@ with TemporaryDirectory() as tmp:
             check(root,'incomplete radix evidence '+arch)
         for item in root.iterdir():
             item.unlink()
+        log = arch+'-codec.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('RADIX '+arch+' compact basenc rustbox-primitives ',
+                       'base32 1-base32-encode-alias pass','base64 2-base64-decode-rebound pass',
+                       'basenc 3-z85-filtered pass','basenc 0-base32hex-negative pass',
+                       'basenc 2-base58-extra pass','basenc 1-base2lsbf-rewrap pass'):
+            if marker not in source:
+                sys.exit('missing codec control marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete codec evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-yes.log'
         for item in sweep.iterdir():
             if item.name!=log:
