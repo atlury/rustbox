@@ -321,7 +321,7 @@ patch 2.7.6, grep 3.8 and GNU Awk 5.4.1.
 | grep differential | 147 |
 
 At `e8e747e9`, `338a341e`, `44c7be76`, `a0f71aa8`, `7a071980`,
-`4ef11e3f`, `c4c4f964`, `d73ebe81` and `71516f3d`, all four installations passed these 561 checks
+`4ef11e3f`, `c4c4f964`, `d73ebe81`, `71516f3d` and `adec5462`, all four installations passed these 561 checks
 with fresh musl drivers and the same reference versions. The separate
 [glibc generator replay](#glibc-generator-replay) used GNU Awk 5.2.1
 and the three pinned inputs. Each installation matched 22 generated

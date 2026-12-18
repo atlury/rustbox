@@ -575,8 +575,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,334 | 14,334 |
-| Blocks | 276,496 | 276,478 |
-| Blocks in bodies with local checks | 276,496 | 276,478 |
+| Blocks | 276,503 | 276,485 |
+| Blocks in bodies with local checks | 276,503 | 276,485 |
 | Acyclic bodies | 12,460 | 12,461 |
 | Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without local checks | 0 | 0 |
@@ -633,11 +633,11 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,334 | 14,334 |
-| Block and flag combinations | 292,062 | 292,044 |
-| Explicit non-consuming uses including value returns | 234,664 | 234,474 |
-| Consuming uses including whole drops | 226,225 | 226,215 |
+| Block and flag combinations | 292,069 | 292,051 |
+| Explicit non-consuming uses including value returns | 234,657 | 234,467 |
+| Consuming uses including whole drops | 226,227 | 226,217 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
-| Blocks in the 1,774-body subset | 70,034 | 70,021 |
+| Blocks in the 1,774-body subset | 70,029 | 70,016 |
 | Independently rejected mutations in that subset | 1,774 | 1,774 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
@@ -715,19 +715,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,429 ARM64 and 7,427 x86_64
+[The error reader](residual.py) checks all 7,430 ARM64 and 7,428 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,327 and 5,326 cases respectively. The remaining successful
+Continue in 5,328 and 5,327 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,812 bodies on each target there are 7,415
-conversions on ARM64 and 7,413 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,813 bodies on each target there are 7,416
+conversions on ARM64 and 7,414 on x86_64. Of these, 200 use constant Err
 and 605 use None on each target. The two new None conversions in
 `parse_f80` check the decimal field slice and the index of the separator
 in its translated copy. The two extra payload transfers are in
@@ -2091,8 +2091,8 @@ shadow. The guest checked mode 0600 on shadow.
 
 ## Platform operations
 
-The [reader](sysplatform.py) checks 187 graphs, 7,726 ARM64 blocks and
-7,727 x86_64 blocks, with 70 x86_64 graph variants. Of 98 promoted
+The [reader](sysplatform.py) checks 187 graphs, 7,733 ARM64 blocks and
+7,734 x86_64 blocks, with 70 x86_64 graph variants. Of 98 promoted
 constants, one poll list differs on x86_64. The comparison substitutes
 that exact line once. The [claims](Platform.lean.in) include terminal
 settings, publication decisions, partition entry offsets, worker counts
@@ -2164,7 +2164,7 @@ preserved the previous file on HTTP 404. Only guest loopback was used.
 ## Console tools and dispatch
 
 The [reader](consoletools.py) checks 75 graphs, 141 promoted constants,
-6,770 blocks on ARM64 and 6,773 on x86_64 with two variant graphs.
+6,761 blocks on ARM64 and 6,764 on x86_64 with two variant graphs.
 It checks utmp field offsets and follows wc counters into the output
 column order. The [local claims](ConsoleTools.lean.in) include set ranges,
 checksum block counts, buffer consumption and dispatch. Lean rejected 75
@@ -2575,20 +2575,24 @@ a read-modify-write atomic or force a device to drain.
 
 ### Session listings
 
-The [users reader](users_path.py) checks the ConsoleTools entry and
-[three visitor graphs](UsersPath.mir.in). It projects the default and
-explicit file choices, PID probe conditions, trimming, collection,
+The [users reader](users_path.py) checks the ConsoleTools entries, the
+[visitor graphs](UsersPath.mir.in) and the [signal-zero probe](Platform.mir.in).
+For a positive PID, the result distinguishes success and permission
+denial from absence and other errors. The shared callback propagates
+an unexpected error through the record loop. The caller checks cover
+`users`, `who` and `uptime` before any listing is published.
+For `users`, the reader also projects file selection, trimming, collection,
 sort entry and one output iteration. The active record predicate comes
 from the [terminal login check](#terminal-login-fallback).
 
-The [ten theorems](UsersPath.lean.in) include preservation of duplicate
+The [16 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 20 individual changes, including skipping
-a PID probe, emitting after truncation and continuing after a failed
-separator.
+the loop. Each target rejects 29 individual changes, including accepting
+an unexpected probe error as a live session, dropping a permission-denied
+session, continuing after a failed scan and ignoring a failed separator.
 
 Assume correct field decoding, PID probe replies, reverse search,
 bounded slices, a sorted permutation, a faithful iterator and returning
