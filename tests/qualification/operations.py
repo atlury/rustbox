@@ -346,6 +346,14 @@ def contracts(name,covered):
                         ('open','compose.archivePaths compressionjob.exclusiveCommit compressionjob.links compressionjob.checkedIdentity'),
                         ('open','compressionjob.preserve compressionjob.durableBeforeUnlink'),
                         ('open','compressionjob.retire compressionjob.bounded'))
+        for route in ('sleep','rustbox-env sleep','rustbox-primitives sleep','rustbox-primitives rustbox-env sleep'):
+            entry,*args = route.split()
+            if entry==name:
+                yield ' '.join((*args,'wait and cancellation')),'Sleep waits',(
+                    ('open','durationpath.pause durationpath.sumDuration durationpath.carry'),
+                    ('open',''),
+                    ('open','durationpath.waitError durationpath.nanosleep durationpath.pause'),
+                    ('open','durationpath.finiteService durationpath.nanosleep'))
         yield from hexadecimal_fractions(name)
         if name in radix_cases.entries:
             for applet,selectors in radix_cases.formats.items():

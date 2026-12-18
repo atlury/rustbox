@@ -81,7 +81,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     if (total.0 > 0 || total.1 > 0) && let Err(errno) = sys.nanosleep(total.0, total.1) {
         emit_stderr(
             sys,
-            &format_error(program_name, Some(errno), b"cannot read realtime clock"),
+            &format_error(program_name, Some(errno), b"cannot sleep"),
         );
         return 1;
     }

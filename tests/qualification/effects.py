@@ -61,6 +61,12 @@ def files():
     os.link('dst','alias')
 
 
+if sys.argv[2:]==['--sleep-operations']:
+    import sleep_cli
+    sleep_cli.check(stage,workspace,files,snapshot,record,env)
+    print('PAUSE_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--hexfloat-operations']:
     import hexfloat_cli
     hexfloat_cli.check(stage,workspace,files,snapshot,record,env)

@@ -5867,7 +5867,7 @@ goto -> bb63;
 goto -> bb71;
 _76 = &(*_3); _77 = copy (_39.0: u64); _78 = copy (_39.1: u32); _75 = rustbox_sys::primitives::Sys::nanosleep(move _76, move _77, move _78) -> [return: bb64, unwind unreachable];
 _79 = discriminant(_75); switchInt(move _79) -> [1: bb65, 0: bb70, otherwise: bb4];
-_80 = copy ((_75 as Err).0: i32); _85 = core::option::Option::<i32>::Some(copy _80); _86 = const b"cannot read realtime clock" as &[u8] (PointerCoercion(Unsize, Implicit)); _84 = format_error(move _1, move _85, move _86) -> [return: bb66, unwind unreachable];
+_80 = copy ((_75 as Err).0: i32); _85 = core::option::Option::<i32>::Some(copy _80); _86 = const b"cannot sleep" as &[u8] (PointerCoercion(Unsize, Implicit)); _84 = format_error(move _1, move _85, move _86) -> [return: bb66, unwind unreachable];
 _83 = &_84; _82 = <alloc::vec::Vec<u8> as Deref>::deref(move _83) -> [return: bb67, unwind unreachable];
 _81 = emit_stderr(move _3, move _82) -> [return: bb68, unwind unreachable];
 drop(_84) -> [return: bb69, unwind unreachable];

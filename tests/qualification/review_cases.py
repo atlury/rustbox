@@ -77,6 +77,22 @@ with TemporaryDirectory() as tmp:
             check(root,'incomplete processor evidence '+arch)
         for item in root.iterdir():
             item.unlink()
+        log = arch+'-sleep.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('PAUSE '+arch+' compact sleep rustbox-primitives ',
+                       'PAUSE '+arch+' full rustbox-env rustbox-primitives ',
+                       'PAUSE '+arch+' compact rustbox-primitives rustbox-primitives ',
+                       'sleep 0-invalid pass','sleep 1-zero pass','sleep 2-whole pass',
+                       'sleep 3-nano pass','sleep 1-carry pass','sleep 2-saturate pass','sleep 3-cancel pass'):
+            if marker not in source:
+                sys.exit('missing wait marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete sleep evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-hexfloat.log'
         for item in sweep.iterdir():
             if item.name!=log:

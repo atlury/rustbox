@@ -20,6 +20,11 @@ def extract(c):
     call('sleep',18,'suffix_multiplier')
     call('pause',37,'add_sleep_durations')
     call('pause',63,'::nanosleep')
+    call('pause',65,'format_error(move _1, move _85, move _86)')
+    call('pause',67,'emit_stderr(move _3, move _82)')
+    require(c['pause'][65][0],'_80 = copy ((_75 as Err).0: i32);')
+    require(c['pause'][65][1],'_85 = core::option::Option::<i32>::Some(copy _80);')
+    reason, = re.findall(r'_86 = const b"([a-z ]+)" as &',c['pause'][65][2])
     call('nanosleep',5,'syscall(')
     call('nanosleep',11,'::assume_init(')
     call('sumDuration',1,'::checked_add')
@@ -31,6 +36,9 @@ def extract(c):
     def list_(seq):
         return '['+','.join(seq)+']'
     return dict(
+        reason='"'+reason+'"',
+        failure=project(c['pause'],{},{65:'report',67:'emit'},65,{69:'[.fail]'}),
+        status=list_(num('pause',pc,'i32',0) for pc in (69,71)),
         printing=project(c['floatArg'],{6:'ok',7:('dot',46,0),8:'complete'},
                         {5:'parse',11:'retry'},5,{15:'[.result]'}),
         sequence=project(c['scanArg'],{1:'ok',3:'complete'},{0:'parse'},0,
@@ -101,6 +109,9 @@ changes = (
     ('pause',35,'bb54','bb53','finish false true true false = [.report,.fail]'),
     ('pause',53,'bb59','bb60','finish true true false false = [.sleep,.done]'),
     ('pause',60,'bb61','bb62','finish true false true false = [.sleep,.done]'),
+    ('pause',(65,2),'cannot sleep','cannot read realtime clock','reason = "cannot sleep"'),
+    ('pause',66,'bb67','bb68','failure = [.report,.emit,.fail]'),
+    ('pause',(69,0),'1_i32','0_i32','status = [1,0]'),
     ('pause',64,'bb65','bb70','finish true false true true = [.sleep,.report,.fail]'),
     ('sumDuration',3,'bb5','bb6','total false = [.saturate]'),
     ('sumDuration',(1,0),'1000000000','100000000','nanos = [1000000000,1000000000]'),

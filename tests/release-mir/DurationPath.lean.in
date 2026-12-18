@@ -3,9 +3,12 @@ namespace Checked
 inductive Op where
   | parse | result | retry | invalid | defaultZero | unit | seconds | value
   | duration | enable | disable | clamp | add | report | bad | next | sleep | fail | done
-  | saturate | call | error | remaining | replace | again
+  | emit | saturate | call | error | remaining | replace | again
   deriving DecidableEq
 abbrev Trace := List Op
+def reason : String := @reason@
+def failure : Trace := @failure@
+def status : List Nat := @status@
 def printing (ok complete dot : Bool) : Trace := @printing@
 def sequence (ok complete : Bool) : Trace := @sequence@
 def macroRoute : Trace := @macro@
@@ -44,6 +47,9 @@ theorem duration : ∀ ok secs nanos, timeout ok secs nanos =
 
 theorem watch : bounds = [100,86400] ∧ ∀ error, poll error =
     if error then [.duration,.invalid] else [.duration,.clamp,.result] := by decide
+
+theorem waitError : reason = "cannot sleep" ∧ failure = [.report,.emit,.fail] ∧
+    status = [1,0] := by decide
 
 theorem pause : (∀ ok, collect ok =
     if ok then [.duration,.add,.next] else [.duration,.report,.bad,.next]) ∧
