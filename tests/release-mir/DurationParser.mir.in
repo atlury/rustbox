@@ -1,0 +1,14 @@
+rustbox_primitive_core localeTime fn parse_sleep_duration_locale(_1: &[u8], _2: u8) -> Option<(u64, u32)> {
+_3 = try_parse_sleep_with_sep(copy _1, copy _2) -> [return: bb1, unwind unreachable];
+_5 = &_2; _4 = {closure@engines/primitive-core/src/sleep.rs:65:18: 65:20} { dec_pt: copy _5, arg: copy _1 }; _0 = Option::<(u64, u32)>::or_else::<{closure@engines/primitive-core/src/sleep.rs:65:18: 65:20}>(move _3, move _4) -> [return: bb2, unwind unreachable];
+return;
+
+rustbox_primitive_core fallback fn parse_sleep_duration_locale::{closure#0}(_1: {closure@engines/primitive-core/src/sleep.rs:65:18: 65:20}) -> Option<(u64, u32)> {
+_3 = no_retag copy (_1.0: &u8); _2 = copy (*_3); switchInt(copy _2) -> [46: bb2, otherwise: bb1];
+_4 = no_retag copy (_1.1: &[u8]); _0 = try_parse_sleep_with_sep(move _4, const 46_u8) -> [return: bb3, unwind unreachable];
+_0 = Option::<(u64, u32)>::None; goto -> bb3;
+return;
+
+rustbox_primitive_core plainTime fn parse_sleep_duration(_1: &[u8]) -> Option<(u64, u32)> {
+_0 = parse_sleep_duration_locale(move _1, const 46_u8) -> [return: bb1, unwind unreachable];
+return;

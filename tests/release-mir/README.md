@@ -565,8 +565,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,332 | 14,332 |
-| Blocks | 276,508 | 276,490 |
-| Blocks in bodies with local checks | 276,508 | 276,490 |
+| Blocks | 276,510 | 276,492 |
+| Blocks in bodies with local checks | 276,510 | 276,492 |
 | Acyclic bodies | 12,458 | 12,459 |
 | Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without local checks | 0 | 0 |
@@ -623,9 +623,9 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,332 | 14,332 |
-| Block and flag combinations | 292,048 | 292,030 |
-| Explicit non-consuming uses including value returns | 234,684 | 234,494 |
-| Consuming uses including whole drops | 226,246 | 226,236 |
+| Block and flag combinations | 292,050 | 292,032 |
+| Explicit non-consuming uses including value returns | 234,685 | 234,495 |
+| Consuming uses including whole drops | 226,248 | 226,238 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
 | Blocks in the 1,772-body subset | 70,024 | 70,011 |
 | Independently rejected mutations in that subset | 1,772 | 1,772 |
@@ -2495,6 +2495,33 @@ parser and output checks and [installed schedules](../qualification/README.md#di
 cover the exposed flags, actual bytes, failure channels and interference.
 The proof assumes the caller's directory and terminal bindings remain
 stable as specified there.
+
+### Hexadecimal fractions
+
+The [parser projection](hexfloat_path.py) checks the 286-block
+`parseExtended` graph in CoreTools. The [nine theorems](HexFloatPath.lean.in)
+separate positional scale from significand storage. After a digit the
+scale is the number of fractional positions minus the number of digits
+discarded for lack of storage. When the significand is full it must
+already be active. A leading fractional zero advances the scale without
+taking a slot. A discarded integer digit decreases it and a discarded
+fractional digit leaves it unchanged. A nonzero discarded digit sets
+the sticky bit. The shift bound assumes a nibble below 16 and a fitting
+prefix. The progress argument assumes a finite slice and representable
+indices and scale arithmetic. All 22 modified decisions were rejected
+per architecture. The leading-zero witness also failed on the actual
+`44c7be76` digit graph on both targets.
+
+The [caller projection](duration_path.py) checks 12 bodies across text,
+macro, duration and system code. The [14 theorems](DurationPath.lean.in)
+trace parser calls, selected retries and errors, enabling a nonzero timer,
+watch bounds, accumulation, the zero wait and the nanosleep retry loop.
+The sum lemma assumes normalized nanosecond fields. The retry trace assumes
+the kernel supplies a valid remainder on interruption and eventually
+returns success or a different error. Each target rejected 28 changed
+paths. Events describe the observed control flow. They leave error text,
+floating-point rounding, the timing of system calls, child scheduling
+and the complete command paths open.
 
 ### Echo output
 

@@ -1,0 +1,72 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | check | advance | fraction | integer | nonzero | shift | keep | sticky
+  | mark | digit | again | finish | limit
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def digit (point room zero active : Bool) : Trace := @digit@
+def token (more digit point separator : Bool) : Trace := @token@
+def exponent (valid : Bool) : Trace := @exponent@
+def sizes : List Nat := @sizes@
+def steps : List Nat := @steps@
+def cap : Nat := @cap@
+
+theorem parseExtended : sizes = [24,24,4,4] ∧ ∀ point room zero active,
+    digit point room zero active =
+      (if point && room then [.fraction] else []) ++
+      (if zero && !active then [] else
+        (if !zero then [.nonzero] else []) ++
+        (if room then [.shift,.keep] else
+           (if !zero then [.sticky] else []) ++ (if !point then [.integer] else []))) ++
+      [.advance,.again] := by decide
+
+theorem separator : ∀ more hex seen sep, token more hex seen sep =
+    if !more then [.finish] else if hex then [.check,.digit]
+    else if sep && !seen then [.check,.mark,.again] else [.check,.finish] := by decide
+
+theorem expScan : cap = 1000000 ∧ ∀ valid,
+    exponent valid = (if valid then [.limit,.advance,.again] else [.finish]) := by decide
+
+def delta (t : Trace) : Int :=
+  (if .fraction ∈ t then 1 else 0) - (if .integer ∈ t then 1 else 0)
+
+-- Include skipped leading zeros among fractional positions. Only excess
+-- digits after the storage limit count as discarded positions.
+theorem scaleStep (point room zero active : Bool) (saturated : room = false → active = true) :
+    delta (digit point room zero active) =
+      (if point then 1 else 0 : Int) - (if room then 0 else 1) := by
+  cases point <;> cases room <;> cases zero <;> cases active <;>
+    first | decide | contradiction | simp_all
+
+theorem invariant (fractional discarded : Nat) (scale : Int)
+    (h : scale = (fractional : Int) - discarded)
+    (point room zero active : Bool) (saturated : room = false → active = true) :
+    scale + delta (digit point room zero active) =
+      ((fractional : Int) + (if point then 1 else 0)) -
+      ((discarded : Int) + (if room then 0 else 1)) := by
+  rw [h, scaleStep point room zero active saturated]
+  omega
+
+theorem leading : digit true true true false = [.fraction,.advance,.again] ∧
+    digit false true true false = [.advance,.again] ∧
+    digit true false false true = [.nonzero,.sticky,.advance,.again] := by decide
+
+theorem capacity (used mant v : Nat) (room : used < 24) (fit : mant < 16^used) (small : v < 16) :
+    used+1 ≤ 24 ∧ mant * 16 + v < 16^(used+1) ∧ mant * 16 + v < 2^128 := by
+  have bound : 16^used ≤ (16:Nat)^23 :=
+    Nat.pow_le_pow_right (by decide) (by omega)
+  rw [Nat.pow_succ]
+  omega
+
+theorem power (scale p : Int) :
+    p - 4 * (scale+1) = (p - 4*scale) - 4 ∧
+    p - 4 * (scale-1) = (p - 4*scale) + 4 := by omega
+
+theorem progress : steps = [1,1,1,1,1] ∧ ∀ i n : Nat, i < n →
+    i+1 ≤ n ∧ n-(i+1) < n-i := by
+  constructor
+  · decide
+  · intros; omega

@@ -1,0 +1,74 @@
+import Std
+namespace Checked
+inductive Op where
+  | parse | result | retry | invalid | defaultZero | unit | seconds | value
+  | duration | enable | disable | clamp | add | report | bad | next | sleep | fail | done
+  | saturate | call | error | remaining | replace | again
+  deriving DecidableEq
+abbrev Trace := List Op
+def printing (ok complete dot : Bool) : Trace := @printing@
+def sequence (ok complete : Bool) : Trace := @sequence@
+def macroRoute : Trace := @macro@
+def dots : List Nat := @dots@
+def retry (dot : Bool) : Trace := @fallback@
+def convert (failed empty one badUnit : Bool) : Trace := @convert@
+def timeout (ok secs nanos : Bool) : Trace := @timeout@
+def poll (error : Bool) : Trace := @watch@
+def bounds : List Nat := @bounds@
+def collect (ok : Bool) : Trace := @collect@
+def finish (ok secs nanos error : Bool) : Trace := @finish@
+def nanos : List Nat := @nanos@
+def total (fits : Bool) : Trace := @total@
+def wait (ok interrupted : Bool) : Trace := @wait@
+
+theorem floatArg : ∀ ok complete dot, printing ok complete dot =
+    if dot || (ok && complete) then [.parse,.result] else [.parse,.retry,.result] := by decide
+
+theorem scanArg : ∀ ok complete, sequence ok complete =
+    [.parse,if ok && complete then .result else .invalid] := by decide
+
+theorem format : macroRoute = [.parse,.defaultZero,.result] := by decide
+
+theorem plainTime : dots = [46,46,46,46,46] := by decide
+
+theorem fallback : ∀ dot, retry dot = [if dot then .invalid else .retry] := by decide
+
+theorem sleep : ∀ failed empty one badUnit, convert failed empty one badUnit =
+    if failed || !(empty || one) then [.parse,.invalid]
+    else [.parse,if empty then .seconds else .unit,if badUnit then .invalid else .value] := by decide
+
+theorem localeTime : ∀ dot, (retry dot = [.retry] ↔ dot = false) := by decide
+
+theorem duration : ∀ ok secs nanos, timeout ok secs nanos =
+    [.duration, if !ok then .invalid else if secs || nanos then .enable else .disable] := by decide
+
+theorem watch : bounds = [100,86400] ∧ ∀ error, poll error =
+    if error then [.duration,.invalid] else [.duration,.clamp,.result] := by decide
+
+theorem pause : (∀ ok, collect ok =
+    if ok then [.duration,.add,.next] else [.duration,.report,.bad,.next]) ∧
+    ∀ ok secs nanos error, finish ok secs nanos error =
+      if !ok then [.report,.fail] else if !(secs || nanos) then [.done]
+      else if error then [.sleep,.report,.fail] else [.sleep,.done] := by decide
+
+theorem sumDuration : nanos = [1000000000,1000000000] ∧
+    ∀ fits, total fits = [if fits then .result else .saturate] := by decide
+
+theorem carry (a b : Nat) (small : a < 1000000000) (other : b < 1000000000) :
+    a + b < 2^32 ∧ (a+b)/1000000000 ≤ 1 ∧ (a+b)%1000000000 < 1000000000 ∧
+    (a+b)/1000000000 * 1000000000 + (a+b)%1000000000 = a+b := by omega
+
+theorem nanosleep : ∀ ok interrupted, wait ok interrupted =
+    if ok then [.call,.done] else if interrupted then [.call,.error,.remaining,.replace,.again]
+    else [.call,.error,.fail] := by decide
+
+def calls : Nat → Bool → Trace
+  | 0, ok => wait ok false
+  | n+1, ok => wait false true ++ calls n ok
+
+theorem finiteService (n : Nat) (ok : Bool) :
+    calls n ok = (List.replicate n [.call,.error,.remaining,.replace,.again]).flatten ++
+      (if ok then [.call,.done] else [.call,.error,.fail]) := by
+  induction n with
+  | zero => cases ok <;> rfl
+  | succ n ih => simp [calls, ih, List.replicate_succ, nanosleep]
