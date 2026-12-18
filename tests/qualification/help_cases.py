@@ -27,7 +27,6 @@ if before:
     sys.exit('incomplete sweep')
 
 # Use the original help bytes, including the installation path printed by m4.
-lost = []
 references = {}
 for arch in arches:
     lines = (sweep/(arch+'-effects.log')).read_text().splitlines()
@@ -40,16 +39,9 @@ for arch in arches:
                     sys.exit('invalid advertisement '+str(key))
                 references[key] = (str(1 if out else 2 if err else 0),str(rc),
                                    hashlib.sha256((out or err).encode()).hexdigest())
-for arch,mode,name,_,_,stream,rc,digest,*codes in rows:
+for arch,mode,name,_,_,stream,rc,digest,*_ in rows:
     if references.pop((arch,mode,name),None)!=(stream,rc,digest):
         sys.exit(f'changed help output {arch} {mode} {name}')
-    if stream=='1' and '0' in codes:
-        sys.exit('unreported stdout failure '+name)
-    if stream=='2' and rc!='0' and codes!=[rc]*5:
-        sys.exit('changed rejection status '+name)
-    if stream=='2' and rc=='0' and '0' in codes:
-        lost.append((arch,mode,name))
-        print('OPEN',arch,mode,name,'reported success after stderr failure')
 if references:
     sys.exit('unmatched advertisements')
 
@@ -67,9 +59,19 @@ def reject(bad,label):
 
 
 # Even a consistent wrong status across both profiles and targets must fail.
-for name in 'agetty getty logger syslogd klogd crontab udhcpc'.split():
-    reject({arch:[s[:-1]+'2' if s.startswith('HELPCASE ') and s.split()[2]==name else s for s in src]
-            for arch,src in logs.items()},name)
+positions = {}
+for arch,src in logs.items():
+    for i,line in enumerate(src):
+        if line.startswith('HELPCASE '):
+            positions.setdefault(line.split()[2],[]).append((arch,i))
+for name,sites in positions.items():
+    bad = {a:lines.copy() for a,lines in logs.items()}
+    for arch,i in sites:
+        line = logs[arch][i]
+        # Silent test has no short-write result. Supply a spurious one.
+        bad[arch][i] = (line+' 1' if name=='test' else
+                        line.rsplit(' ',1)[0]+(' 2' if line.endswith(' 1') else ' 1'))
+    reject(bad,name)
 
 for arch in arches:
     src = logs[arch]
@@ -83,5 +85,3 @@ for arch in arches:
                          [line.rsplit(' ',1)[0]],[line,'WAVE_FAIL']):
         reject({**logs,arch:src[:i]+replacements+src[i+1:]},arch)
 print(len(rows),'help observations matched and',rejected,'damaged reports rejected')
-if lost:
-    sys.exit(f'{len(lost)} successful help calls lost required stderr output')

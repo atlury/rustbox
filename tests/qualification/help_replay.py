@@ -92,9 +92,30 @@ def exercise(stage):
                 os.chdir('/tmp')
 
 
+# These calls reject the invocation and write usage to stderr. rust-init
+# also uses stderr but succeeds only when the complete help was delivered.
+rejections = set("""attr chacl lsinitramfs mkinitramfs unmkinitramfs rustbox-accounts
+    rustbox-archive rustbox-compress rustbox-elf rustbox-encode rustbox-env rustbox-fs
+    rustbox-hash rustbox-primitives rustbox-text""".split())
+
+
+def help_status(name):
+    from versions import expected
+    if name=='test':
+        return '0','0',[]
+    if name=='jq':
+        return '2','3',['3']*5
+    if name in rejections:
+        return '2','1',['1']*5
+    if name=='rust-init':
+        return '2','0',['1']*5
+    failure = 2 if name in ('awk','gawk','grep','egrep','fgrep','sort') else expected.get(name,1)
+    return '1',str(int(name=='false')),[str(failure)]*5
+
+
 def collect(logs,before):
     from installed_names import arches,profiles
-    rows,common = {},{}
+    rows = {}
     for arch in arches:
         if logs[arch].count('WAVE_PASS')!=1 or 'WAVE_FAIL' in logs[arch]:
             raise ValueError('incomplete guest '+arch)
@@ -114,15 +135,14 @@ def collect(logs,before):
             key = arch,mode,name
             if key not in before or before[key][1]!=binary:
                 raise ValueError(('wrong help executable',arch,line))
-            if name in helper_usage and (stream,normal,digest,codes)!=(
-                    '1','0',hashlib.sha256(helper_usage[name]).hexdigest(),['1']*5):
+            if (stream,normal,codes)!=help_status(name):
+                raise ValueError(('wrong help stream or status',arch,line))
+            if name in helper_usage and digest!=hashlib.sha256(helper_usage[name]).hexdigest():
                 raise ValueError(('incorrect helper help',arch,line))
-            if name=='rust-init' and (stream,normal,digest,codes)!=('2','0',usage,['1']*5):
+            if name=='rust-init' and digest!=usage:
                 raise ValueError(('incorrect rust-init help',arch,line))
-            values = stream,normal,codes
-            if (key in rows or stream not in ('0','1','2') or len(bytes.fromhex(digest))!=32 or
-                    len(codes)!=(0 if stream=='0' else 5) or any(not 0<=int(x)<126 for x in codes) or
-                    common.setdefault(name,values)!=values):
+            if (key in rows or len(bytes.fromhex(digest))!=32 or
+                    (digest==hashlib.sha256(b'').hexdigest())!=(stream=='0')):
                 raise ValueError(line)
             rows[key] = (*key,*before[key],stream,normal,digest,*codes)
     if rows.keys()!=before.keys():

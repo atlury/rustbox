@@ -1549,6 +1549,18 @@ schedules and 1,234 prefix checks. Require an unchanged working directory
 and match executable hashes before accepting either report. These checks
 cannot establish the accuracy of help text or general progress.
 
+At `fd3cc487`, the report reader accepted a different nonzero exit
+code after a one-byte write for 285 of 292 stdout writers when the
+same substitution appeared on every installation of that name.
+The [reader](help_replay.py) now checks the normal stream and status
+and all five failure statuses independently of cross-target agreement.
+For stdout, use the [version failure codes](versions.py) where applicable,
+2 for `awk`, `gawk`, `grep`, `egrep`, `fgrep` and `sort`, and 1 otherwise.
+Commands rejecting the option on stderr retain their status, including
+3 for `jq`. The [controls](help_cases.py) substitute a wrong result
+for each of 310 names in turn, including a spurious write result for
+silent `test`. All 330 damaged reports were rejected.
+
 **Init help and argument rejection outside PID 1.** Use the same scheduling
 and descriptor assumptions as for version output. Require finite valid
 arguments, successful allocation, independent sinks and returning startup
