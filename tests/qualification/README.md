@@ -382,7 +382,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `adec5462` executable set, 595 contracts across 101 names pass all four checks.
+On the `4f1c1a91` executable set, 676 contracts across 101 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -394,14 +394,14 @@ cover 76, [environment output](#environment-output) covers 40,
 cover eight `clear`, six `reset` and 128 `stty` contracts.
 The [init contracts](#help-and-version-replays) cover help and version
 on eight routes and eight additional invocations of `rust-init`. Another
-70 contracts cover [direct help](#help-and-version-replays).
-[Concatenation](#concatenation) adds 51 beyond direct help.
-Eighteen names have complete scoped inventories. Four multicall names account for 30 processor, 39 echo,
-four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment
-and 21 repeated output contracts.
+140 cover [direct help and version output](#help-and-version-replays)
+for 70 names. [Concatenation](#concatenation) adds 62 beyond those two.
+Nineteen names have complete scoped inventories. Four multicall names account for 30 processor, 39 echo,
+four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
+21 repeated output and 48 concatenation contracts.
 Other operations of those dispatchers remain open.
 
-The 333 partial rows cover 12 [terminal operations](#terminal-commands),
+The 321 partial rows cover 12 [terminal operations](#terminal-commands),
 four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
@@ -411,13 +411,12 @@ for `cp` and `mv`, five [move operations](#move-identity),
 [hexadecimal fractions](#hexadecimal-fractions), four for
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
 four for [terminal login fallback](#terminal-login-fallback) and 26
-for [session listings](#session-listings), plus 12 for [line numbering](#concatenation).
-Each row names the evidence for individual decisions. The 12 numbering
-rows pass the race and deadlock checks. All dimensions remain open on
-the other partial rows. Of the 292 incomplete inventories in 31 families,
-45 have partial rows and 176 have no reviewed operations. The remaining
-71 names have passing rows and open inventories. These include 62 names
-whose only reviewed operation is direct help.
+for [session listings](#session-listings).
+All four dimensions remain open on each of these rows. Of the 291
+incomplete inventories in 31 families, 44 have partial rows and 176 have
+no reviewed operations. The remaining 71 names have passing rows and open
+inventories. These include 62 names with only direct help and version
+output reviewed.
 Historical fixture results remain separate.
 
 ### Terminal commands
@@ -566,7 +565,7 @@ remain outside the scoped decisions.
 
 Run [the cat suite](cat_cli.py) with `--cat-operations` in the disposable
 guest. The [reader](cat_cases.py) requires 1,349 cases per installation.
-All 5,396 passed at `adec5462`. Test direct `cat`, `rustbox-text cat`,
+All 5,396 passed at `4f1c1a91`. Test direct `cat`, `rustbox-text cat`,
 `rustbox-primitives cat` and `rustbox-primitives rustbox-text cat`.
 
 Split the input between CR and LF. Compute the expected result by
@@ -596,9 +595,13 @@ the reader to change the replacement.
 The [compiled reader](../release-mir/cat_path.py) checks the parser
 tables, all 512 encoder inputs, file selection, device and inode
 comparisons, line decisions and failure exits. The
-[22 theorems](../release-mir/CatPath.lean.in) cover finite chunks,
+[25 theorems](../release-mir/CatPath.lean.in) cover finite chunks,
 continuation after input errors, stopping on output errors and pending
-CR across buffers. Each architecture rejects 32 changed decisions.
+CR across buffers. For any valid decimal prefix, each carry moves one
+digit left. The three vector accesses stay in bounds and an exhausted
+prefix gains one leading digit. Induction checks the value, digit range,
+growth and padding. Each architecture rejects 38 changed decisions,
+including the old overflow marker and all three off-by-one indices.
 Assume finite operands and data, successful allocation, faithful pinned
 opens, stable data on each opened inode, independent streams, returning
 reads and writes with only finitely many interruptions, fair scheduling
@@ -606,11 +609,22 @@ and the standard slice and iterator contracts. A pin fixes one lookup.
 There is no atomic snapshot across paths. Inputs and sinks sharing a
 pipe or waiting forever for external service remain outside this model.
 
-Correctness and fault handling remain open for `-b`, `-n` and combined
-flags on all four routes. At `305df7fc`, seeding the counter with 18
-nines produced `>00000000000000000` in place of the next decimal number.
-This is a counter-level observation with overflow checks both enabled
-and disabled. The installed million-line test does not reach it.
+At `305df7fc` the number after 18 nines was `>00000000000000000`.
+The [decimal_carries test](../../applets/primitives/src/cat.rs) seeds
+all nines and checks two successive numbers against independent
+`u128` formatting. With the old buffer seeded through 18 digits the
+test failed on the carry. At `4f1c1a91` it passes through 38 digits.
+
+In separate test builds, initialize only the counter to 18 nines. On
+each route, concatenate files containing `x` and `y` each followed by LF.
+Check `-n`, `-b`, `-A -s -nb`, `--number` and `--number-nonblank`.
+Require decimal 10^18 and 10^18 + 1 followed by tabs, the input lines
+and the requested end markers. All 80 wrong results on the old build
+were corrected. The normal calls returned zero with empty diagnostics.
+All 80 writes to a full sink returned 1 with errno 28 on both revisions.
+Inputs remained unchanged. The unmodified installations exercise the
+million-line case separately. The 64 scoped contracts include the two
+direct information requests counted above.
 
 ### Session listings
 
@@ -1588,15 +1602,16 @@ The [version checks](versions.py) follow the 79 names that print the
 literal option `--version` in response to `--help`. Also follow all eight
 names that reach the version check in `rust-init` before helper dispatch,
 including `agetty`, `getty`, `crontab`, `udhcpc`, `logger`, `syslogd` and
-`klogd`. Other unlisted operations may exist. Check the banner format
+`klogd`. Check another 70 names that accept the shared parser's version
+flag without listing it. Other unlisted operations may exist. Check the banner format
 and cross-installation byte agreement, including the separate formats
 for `getopt`, pkgconf and ACL and attribute tools. The author list is
 not independently verified. Require the normal
 status (one for `false`, zero otherwise), then the selected failure code
 (1, 2, 3 or 125) and exact stderr bytes for each injected error. The
 `rust-init` routes report a failed version write with status 1 and empty
-stderr. The four installations passed 348 cases with 1,392 paired
-schedules and 348 one-byte limits. The checker rejected 24 damaged reports.
+stderr. The four installations passed 628 cases with 2,512 paired
+schedules and 628 one-byte limits. The checker rejected 94 damaged reports.
 
 **Standalone `--version` on the eight init routes.** Run outside PID 1
 with valid startup arguments and stable, usable standard descriptors.
@@ -1640,14 +1655,14 @@ Commands rejecting the option on stderr retain their status, including
 for each of 310 names in turn, including a spurious write result for
 silent `test`. All 404 damaged reports were rejected.
 
-**Direct help through the shared option parser.** The 70 names in
+**Direct help and version through the shared option parser.** The 70 names in
 [`info_names`](help_replay.py) include `cal` and `ncal` sharing one
 message and `less` and `more` sharing another. Invoke each name with
-exactly `--help`. Require its complete usage on stdout, status 0 and
-empty stderr. Each of the five write faults must return 1 with exactly
+exactly `--help` and then with `--version`. Require its complete usage
+or `Rustbox 0.1.0` followed by LF on stdout, status 0 and empty stderr. Each of the five write faults must return 1 with exactly
 `write: Linux errno N` and LF on stderr. Expect 28, 32, 32, 11 and 27
 in the order described above. Only the file limit case retains one
-byte. All 280 normal calls and 1,400 fault cases passed at `adec5462`.
+byte. All 560 normal calls and 2,800 fault cases passed at `4f1c1a91`.
 
 At `b7b09453` the replay reader alone accepted all 70 substituted
 message digests when every installation agreed. The separate comparison
@@ -1659,8 +1674,9 @@ bytes in the sweep and the [compiled callers](../release-mir/option_steps.py).
 
 All 68 handlers have the same projected return decisions. The
 [proof](../release-mir/OptionSteps.lean.in) checks selection of the exact
-help key, delivery and return before ordinary processing. It rejects
-both a suppressed write failure and a fallthrough after printing.
+help and version keys, delivery and return before ordinary processing.
+It rejects a version request redirected to help, a suppressed write
+failure and a fallthrough after printing.
 Assume the [lexical parser](#lexical-paths) iterator and byte operations,
 successful allocation and startup, faithful descriptor replies,
 independent streams, fair scheduling and eventual I/O service.
@@ -2239,7 +2255,7 @@ checks the wrapper, helper bodies, version and usage constants, and all
 initials. [Sixteen theorems](../release-mir/OptionSteps.lean.in) check
 parser decisions, arbitrary bundles, offset bounds, consumption of a
 separate value, the transition to literal operands and the direct help
-return. Sixteen changed decisions must fail per architecture.
+and version returns. Seventeen changed decisions must fail per architecture.
 
 The [output proof](../release-mir/Output.lean.in) covers the normal
 returned write and diagnostic-only failure. These contracts use the
