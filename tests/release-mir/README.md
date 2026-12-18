@@ -634,8 +634,8 @@ length zero. The proof assumes these types are inhabited.
 | --- | ---: | ---: |
 | Functions | 14,337 | 14,337 |
 | Block and flag combinations | 292,109 | 292,091 |
-| Explicit non-consuming uses including value returns | 234,656 | 234,466 |
-| Consuming uses including whole drops | 226,254 | 226,244 |
+| Explicit non-consuming uses including value returns | 234,651 | 234,461 |
+| Consuming uses including whole drops | 226,252 | 226,242 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
 | Blocks in the 1,774-body subset | 70,030 | 70,017 |
 | Independently rejected mutations in that subset | 1,774 | 1,774 |
@@ -3382,6 +3382,34 @@ key projections, byte filtering, prefix order, tie breaking, merge pass
 progress and duplicate counts. The graph correspondence is manual.
 These claims leave full comparator correctness and whole-command
 refinement open.
+
+For [map indices](../qualification/README.md#map-indices), the reader
+extracts six empty markers and six deletion markers from the release
+probes, including rehash and the store on deletion. [Lean](SlotIndex.lean.in)
+checks their exact values on each target. A vector of entries must use
+fewer than 2⁶³ bytes. Each entry includes a u64, so neither a live
+index nor the last index during a swap can equal a marker. Each of 12
+individual substitutions of the old 32-bit values breaks a witness.
+
+For [graph ordering](../qualification/README.md#graph-ordering),
+[the reader](topology.py) projects parser and input decisions, queue
+operations, predecessor search, cycle reporting and final writes from
+`tsort`. It checks the closures for delimiters, empty tokens, new nodes
+and edge equality. The [model](Topology.lean.in) counts each parallel
+edge separately. At a queue boundary every live node with no incoming
+edges occurs once in the queue. A pop consumes one node and visiting
+its successors restores this invariant. When the queue is empty, every
+remaining node has a predecessor. Each fresh link preserves paths from
+the new head to all linked nodes. Reusing a link gives a cycle whose
+closing edge can be cut once. Either step decreases the sum of remaining
+nodes and edges. Every complete run emits a permutation respecting the
+uncut edges, with no cuts exactly when the input admits a strict ranking.
+
+These checks assume faithful collection operations and a complete scan
+of the node permutation. The correspondence between the graph data in
+Rust and the abstract lists is manual. Lean checks 37 claims and rejects
+34 altered decisions on each target, including reversed readiness tests,
+incorrect counter updates and discarded output failures.
 
 The ordinary and prefix comparisons now share one byte transform.
 On Apple ARM64 the old and new comparators agreed on 2,097,152 pairs
