@@ -565,8 +565,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,332 | 14,332 |
-| Blocks | 276,510 | 276,492 |
-| Blocks in bodies with local checks | 276,510 | 276,492 |
+| Blocks | 276,495 | 276,477 |
+| Blocks in bodies with local checks | 276,495 | 276,477 |
 | Acyclic bodies | 12,458 | 12,459 |
 | Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without local checks | 0 | 0 |
@@ -623,11 +623,11 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,332 | 14,332 |
-| Block and flag combinations | 292,050 | 292,032 |
-| Explicit non-consuming uses including value returns | 234,685 | 234,495 |
-| Consuming uses including whole drops | 226,248 | 226,238 |
-| Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,772-body subset | 70,024 | 70,011 |
+| Block and flag combinations | 292,061 | 292,043 |
+| Explicit non-consuming uses including value returns | 234,656 | 234,466 |
+| Consuming uses including whole drops | 226,235 | 226,225 |
+| Tracked Boolean slots in 287 functions | 475 | 475 |
+| Blocks in the 1,772-body subset | 70,026 | 70,013 |
 | Independently rejected mutations in that subset | 1,772 | 1,772 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
@@ -664,10 +664,10 @@ fail on a concrete boundary case.
 
 | Release assert terminators | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Bounds | 3,840 | 3,833 |
+| Bounds | 3,836 | 3,829 |
 | Zero divisor | 152 | 152 |
 | Signed overflow | 13 | 13 |
-| Total | 4,005 | 3,998 |
+| Total | 4,001 | 3,994 |
 | Comparison defined in a different block | 401 | 396 |
 | Distinct bodies | 1,070 | 1,069 |
 
@@ -681,40 +681,42 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,637 bodies per target, `Flow.result` checks that the return place
+For 12,643 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
 orders right-hand operands before the store. A call writes its destination
 on the normal edge. The verifier rejects a read added before the first
-assignment and a move inserted before return. Of these bodies, 12,620
+assignment and a move inserted before return. Of these bodies, 12,626
 have an explicit assignment. The remaining 17 have no normal return
 instruction. The 1,689 unit or unit-like bodies are excluded.
 
 Each graph starts with the result mode, followed by blocks recording
 rank, loop header, possible arrival without a live result, ordered
 operations (`r` requires a value, `m` consumes, `w` assigns, `-` means
-none), normal return and successor indices. Each architecture has 502
-non-consuming uses and 54 moves across the checked bodies. See
+none), normal return and successor indices. Each architecture has 504
+non-consuming uses and 55 moves across the checked bodies. See
 `result_mode` in `ARCH-flow.tsv`. This checks explicit MIR operations on
 the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,428 ARM64 and 7,426 x86_64
+[The error reader](residual.py) checks all 7,430 ARM64 and 7,428 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,326 and 5,325 cases respectively. The remaining successful
+Continue in 5,328 and 5,327 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,812 bodies on each target there are 7,414
-conversions on ARM64 and 7,412 on x86_64. Of these, 200 use constant Err
-and 603 use None on each target. The two extra payload transfers are in
+constant Err or None. In 1,812 bodies on each target there are 7,416
+conversions on ARM64 and 7,414 on x86_64. Of these, 200 use constant Err
+and 605 use None on each target. The two new None conversions in
+`parse_f80` check the decimal field slice and the index of the separator
+in its translated copy. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
 entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
 
@@ -2075,8 +2077,8 @@ shadow. The guest checked mode 0600 on shadow.
 
 ## Platform operations
 
-The [reader](sysplatform.py) checks 185 graphs, 7,704 ARM64 blocks and
-7,705 x86_64 blocks, with 70 x86_64 graph variants. Of 97 promoted
+The [reader](sysplatform.py) checks 185 graphs, 7,706 ARM64 blocks and
+7,707 x86_64 blocks, with 70 x86_64 graph variants. Of 97 promoted
 constants, one poll list differs on x86_64. The comparison substitutes
 that exact line once. The [claims](Platform.lean.in) include terminal
 settings, publication decisions, partition entry offsets, worker counts
@@ -2496,9 +2498,23 @@ cover the exposed flags, actual bytes, failure channels and interference.
 The proof assumes the caller's directory and terminal bindings remain
 stable as specified there.
 
+### Decimal fields
+
+The [reader](decimal_path.py) projects the decimal branch of the same
+CoreTools parser used for hexadecimal fractions. The [seven theorems](DecimalPath.lean.in)
+check digit, point and exponent scanning, rollback at a missing exponent
+digit, the complete consumed prefix, the separator offset and progress.
+The checked range starts at the first unsigned byte and ends at the
+parser cursor. Only the branch with a non-dot separator clones the field
+and translates the point. The checks assume valid slice and conversion
+operations. They leave binary64 rounding and allocation failure open.
+Each target rejected 17 changes, including substituting an end capped
+at byte 800 for the consumed position. This mutation checks retention
+of the first significant digit after a long run of zeros.
+
 ### Hexadecimal fractions
 
-The [parser projection](hexfloat_path.py) checks the 286-block
+The [parser projection](hexfloat_path.py) checks the 269-block
 `parseExtended` graph in CoreTools. The [nine theorems](HexFloatPath.lean.in)
 separate positional scale from significand storage. After a digit the
 scale is the number of fractional positions minus the number of digits
@@ -2513,15 +2529,18 @@ per architecture. The leading-zero witness also failed on the actual
 `44c7be76` digit graph on both targets.
 
 The [caller projection](duration_path.py) checks 12 bodies across text,
-macro, duration and system code. The [15 theorems](DurationPath.lean.in)
+macro, duration and system code. The [18 theorems](DurationPath.lean.in)
 trace parser calls, selected retries and errors, enabling a nonzero timer,
 watch bounds, accumulation, the zero wait and the nanosleep retry loop.
 The sum lemma assumes normalized nanosecond fields. The retry trace assumes
 the kernel supplies a valid remainder on interruption and eventually
 returns success or a different error. The failed wait path passes
 its errno and the reason `cannot sleep` to the formatter, sends the
-result to stderr and returns 1. Each target rejected 31 changed paths,
-including restoration of the old clock message. These checks leave
+result to stderr and returns 1. For normalized subsecond inputs, the
+initial requested nanoseconds equal the minimum of the input duration
+and `2^63 * 1000000000 - 1`. This value is monotone. Each target rejected
+36 changes, including restoration of the old clock message and clipping
+only the seconds field. These checks leave
 diagnostic delivery, floating-point rounding, system call timing,
 child scheduling and the complete command paths open.
 
@@ -3009,7 +3028,7 @@ reads. All installed binaries remained identical.
 ## Shared numeric and text operations
 
 [The checker](coretools.py) matches 61 rustbox-primitive-core graphs
-with 3,276 blocks and 39 promoted constants. It extracts the early
+with 3,261 blocks and 38 promoted constants. It extracts the early
 trial divisors from the release MIR and compares every decision from
 2 through 1,680 with an independent sieve. Replacing each of the
 twelve primes by 41 changed the result. [Lean](CoreTools.lean.in)

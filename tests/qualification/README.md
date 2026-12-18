@@ -170,13 +170,18 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `7a071980`, all four installations passed the direct checks and
+At `4ef11e3f`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
-byte. Only `rustbox-primitives` changed against `a0f71aa8` in each
-installation.
+byte. Only `rustbox-primitives` and `m4` changed against `7a071980`
+in each installation.
 The [toolchain replay](../toolchain/README.md#production-qualification)
-passed 561 cases per installation. The first full ARM64 archive run
+passed 561 cases per installation.
+
+The first adjusted compact x86_64 run at `4ef11e3f` reached the 20-second
+deadline in `compression_aliases`. Keep this observation open.
+
+At `7a071980`, the first full ARM64 archive run
 reached the 20-second deadline in `linux_mktemp`. Repeating both ARM64
 profiles with the same binaries and deadline restored 3,332 passes and
 112 historical differences. All 3,444 adjusted checks passed. Keep the
@@ -295,7 +300,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 406 incomplete or misattributed reports.
+to check rejection of 430 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -338,8 +343,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 255 proof results
-on each architecture. All 517 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 265 proof results
+on each architecture. All 537 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -359,7 +364,7 @@ on each architecture. All 517 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `7a071980` executable set, 199 contracts pass all four checks.
+On the `4ef11e3f` executable set, 199 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -372,14 +377,14 @@ scoped inventories. The 30 processor and 39 echo contracts reached
 through three multicall names leave the other operations of those
 dispatchers open.
 
-The 254 partial rows cover four [staged outputs](#staged-outputs)
+The 279 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
 48 [parallel encodes](#compression-workers),
 88 [encoding operations](#encoding-pipes), 21 routes for
-[hexadecimal fractions](#hexadecimal-fractions) and four for
-[sleep waits](#sleep-waits).
+[hexadecimal fractions](#hexadecimal-fractions), four for
+[sleep waits](#sleep-waits) and 25 for [decimal fields](#decimal-fields).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 294 names in 31 families with incomplete inventories.
@@ -425,6 +430,62 @@ stay open. General rounding, decimal conversion, invalid syntax, extreme
 lengths, interrupted waits, timer and child races, failed output and
 progress under resource pressure need further evidence.
 
+A subsequent check on `4ef11e3f` found a separate exponent error.
+For each of 250,000, 250,001 and 262,145 places, shift the hexadecimal
+point that many places on either side of a one. Supply the opposite
+power of two in the exponent, four bits per place. All six results must
+equal one. The first two did, but the parser capped the exponent at one
+million before cancellation. On each installation `m4` printed `16.000`,
+`0.062`, `inf` and `0.000` for the other four cases. All exited zero
+with empty diagnostics and an unchanged workspace.
+
+### Decimal fields
+
+At `7a071980` the shared parser replaced integer digits with zeros
+or dropped fractional digits once its buffer held 800 bytes. Even an
+integer one preceded by 800 zeros became zero. Capping the exponent
+magnitude at 100,000 also changed a quarter to 2.5 for a significand
+of 25 followed by 99,999 zeros and exponent −100,001. The
+[fix](../../engines/primitive-core/src/extfloat80.rs) at `4ef11e3f`
+passes the entire scanned field to the binary64 converter. A non-dot
+separator requires a copy with that byte replaced. Missing digits after
+an exponent marker leave the marker and optional sign unconsumed.
+
+The [regression](decimal_cli.py) checks `m4` directly and six primitive
+commands directly, through each applicable dispatcher and through both.
+The [reader](decimal_cases.py) binds the ten names to two providers and
+requires all 65 cases for each installed profile and architecture.
+On each old installation four `printf` cases, eight `seq` cases,
+one `m4` expansion, four `sleep` waits, four `timeout` outcomes,
+eight `watch` headers and four `flock` schedules failed. The four
+corrected installations passed all 260 checks.
+
+The timer tests distinguish one nanosecond from a pending 60-second
+request. Both can reach the syscall and report the same injected error.
+Observe `sleep` waiting twice before canceling it. With a long deadline,
+`timeout` must let a 0.1-second child finish. With the short deadline,
+it must expire before a 0.4-second child finishes. These observations
+assume timely scheduling of the guests and their children.
+
+For `flock`, hold the exclusive lock on one open file description.
+Pass another to the child. Observe the retry sleep before releasing the
+first lock. After the child exits, a conflicting nonblocking attempt
+must still fail while the parent retains the second description. Use
+the local guest filesystem, visible procfs and no other lock holders.
+Check output, status and the unchanged workspace. The watchdog cannot
+establish progress under arbitrary contention.
+
+Run `python3 tests/qualification/decimal_values.py` to compare consumed
+length, sign, range status and binary64 bits against exact rational
+values. The old overflow-checked parser disagreed on 11,307 of 22,062
+cases. Both overflow modes passed on the fix, including a decimal
+midpoint, a nonzero tail beyond 100,000 positions, comma separators and
+incomplete exponents. The [compiled paths](../release-mir/README.md#decimal-fields)
+cover the cursor and field selection. All four decisions remain open.
+Full conversion semantics, allocation failure, extreme precision,
+competing timers, interrupted commands and general progress are outside
+this evidence.
+
 ### Sleep waits
 
 At `a0f71aa8`, [sleep](../../applets/primitives/ports/sleep.rs) blamed
@@ -449,21 +510,27 @@ visibility, default signal disposition and eventual kernel service.
 
 Run `python3 tests/qualification/sleep_service.py` to check the
 [accumulator and retry loop](sleep_service.py) with scripted kernel
-replies. Both overflow modes pass 160,380 sums and 1,512 traces
+replies. Both overflow modes pass 160,380 sums and 2,268 traces
 through 1,024 interruptions. Check the exact remainder on each retry
 and immediate return after success or any of six terminal errors.
 The model supplies initialized normalized remainders on EINTR. See the
 [compiled checks](../release-mir/README.md#hexadecimal-fractions) for
 the dispatch to the wait and the failure branch.
 
-Keep all four decisions open. The separate `--saturation` check
-reproduces an ordering failure beyond the signed seconds limit at
-`7a071980`. Increasing the interval from `(i64::MAX, 999999999)` to
-`(i64::MAX + 1, 0)` lowers the requested nanoseconds to zero without
-increasing the seconds. This is an observation at the syscall boundary.
-Actual elapsed time at those lengths is untested. Long decimal
-arguments can also lose significant digits. Real interruptions,
-competing signals and failed diagnostic writes still require review.
+At `7a071980`, running the service test with `--saturation` exposed an
+ordering error. Increasing the request from `(i64::MAX, 999999999)` to
+`(i64::MAX + 1, 0)` lowered the nanoseconds to zero without increasing
+the seconds. At `4ef11e3f`, the default test includes that case.
+The [wrapper](../../crates/rustbox-sys/src/primitives.rs) now saturates
+the whole duration. Only `sleep` can pass more than the signed maximum
+to this wrapper. The sampling loops use signed seconds (`top`, `free`)
+or a positive 32-bit delay (`vmstat`, `iostat`). The `watch` interval
+is bounded to a day and `tail` requests one second.
+
+Keep all four decisions open. The signed limit is a property of the
+request at the syscall boundary. Actual elapsed time, kernel timer
+limits, real interruption sequences, competing signals and failed
+diagnostic writes still need review.
 
 ### Echo output
 
