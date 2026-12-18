@@ -56,11 +56,11 @@ theorem send : ∀ ended failed, line ended failed =
 theorem advance : unit true = [.scan,.reverse,.advance,.units] ∧ unit false = [.whole] := by decide
 
 -- Each cell is a scalar's original bytes or a single undecodable byte.
-def prepare : List (List UInt8) → List UInt8
+def prepare : List (List (Fin 256)) → List (Fin 256)
   | [] => []
   | x :: xs => x.reverse ++ prepare xs
 
-theorem reversal (xs : List (List UInt8)) :
+theorem reversal (xs : List (List (Fin 256))) :
     (prepare xs).reverse = xs.reverse.flatten := by
   induction xs with
   | nil => rfl
@@ -86,3 +86,104 @@ theorem consumed (left pos last n : Nat) (found : Bool) (nonempty : pos < last)
     consume pos n found ≤ last ∧ fuel left (last - consume pos n found) < fuel left (last - pos) := by
   unfold fuel consume
   cases found <;> simp_all <;> omega
+
+-- A byte-at-a-time specification. A new operand starts with no pending bytes.
+abbrev Bytes := List (Fin 256)
+variable (sep : Fin 256) (render : Bytes → Bytes)
+
+def records : Bytes → Bytes → Bytes
+  | pending, [] => if pending.isEmpty then [] else render pending
+  | pending, b::rest =>
+    if b = sep then render pending ++ sep :: records [] rest
+    else records (pending ++ [b]) rest
+
+theorem spanInput (part pending rest : Bytes) (clean : sep ∉ part) :
+    records sep render pending (part ++ rest) = records sep render (pending ++ part) rest := by
+  induction part generalizing pending with
+  | nil => simp
+  | cons b part ih =>
+    obtain ⟨diff,tail⟩ := show sep ≠ b ∧ sep ∉ part by simpa using clean
+    rw [List.cons_append,records,ite_eq_right (Ne.symm diff),ih _ tail]
+    simp
+
+-- Each memchr search consumes the rest of a buffer or a complete record.
+-- Opening and reading can fail before a record. A failed write can retain
+-- any accepted prefix of that record. Neither failure visits a later file.
+inductive Read : Bytes → Bytes → Bytes → Bool → Prop
+  | refill {pending part rest out ok} (progress : part ≠ []) (clean : sep ∉ part)
+      (more : Read (pending ++ part) rest out ok) :
+      Read pending (part ++ rest) out ok
+  | found {pending part rest out ok} (clean : sep ∉ part) (more : Read [] rest out ok) :
+      Read pending (part ++ sep::rest) (render (pending ++ part) ++ sep::out) ok
+  | eof (pending) : Read pending [] (if finalRecord pending.isEmpty then render pending else []) true
+  | failed (pending rest) : Read pending rest [] false
+  | writeError {pending part rest acceptedBytes} (clean : sep ∉ part)
+      (accepted : acceptedBytes <+: render (pending ++ part) ++ [sep]) :
+      Read pending (part ++ sep::rest) acceptedBytes false
+  | finalError {pending acceptedBytes} (live : pending ≠ []) (accepted : acceptedBytes <+: render pending) :
+      Read pending [] acceptedBytes false
+
+def resultOf (out expected : Bytes) (ok : Bool) :=
+  if ok then out = expected else out <+: expected
+
+theorem precede (fixed : Bytes) {out expected ok} (h : resultOf out expected ok) :
+    resultOf (fixed ++ out) (fixed ++ expected) ok := by
+  cases ok <;> simp [resultOf] at * <;> exact h
+
+theorem reads {pending input out ok} (r : Read sep render pending input out ok) :
+    resultOf out (records sep render pending input) ok := by
+  induction r with
+  | refill _ clean _ ih => rw [spanInput _ _ _ _ _ clean]; exact ih
+  | found clean _ ih =>
+    rw [spanInput _ _ _ _ _ clean,records,ite_eq_left rfl]
+    exact precede _ (precede [sep] ih)
+  | eof p => cases p <;> simp [records,resultOf,finalRecord]
+  | failed => simp [resultOf]
+  | writeError clean accepted =>
+    rw [spanInput _ _ _ _ _ clean,records,ite_eq_left rfl]
+    obtain ⟨suffix,e⟩ := accepted
+    simp only [resultOf,Bool.false_eq_true,ite_false]
+    exact ⟨suffix ++ _,by rw [← List.append_assoc,e,List.append_assoc]; rfl⟩
+  | finalError live accepted => simpa [records,resultOf,live] using accepted
+
+inductive Files : List Bytes → Bytes → Bool → Prop
+  | done : Files [] [] true
+  | next {input inputs x xs ok} (first : Read sep render [] input x true)
+      (more : Files inputs xs ok) : Files (input::inputs) (x ++ xs) ok
+  | stop {input inputs x} (failure : Read sep render [] input x false) :
+      Files (input::inputs) x false
+
+theorem operands {inputs out ok} (r : Files sep render inputs out ok) :
+    resultOf out (inputs.flatMap (records sep render [])) ok := by
+  induction r with
+  | done => rfl
+  | next first _ ih =>
+    have e := reads _ _ first
+    simp only [resultOf,ite_true] at e
+    rw [e,List.flatMap_cons]
+    exact precede _ ih
+  | stop failure =>
+    rw [List.flatMap_cons]
+    exact List.IsPrefix.trans (reads _ _ failure) ⟨_,rfl⟩
+
+-- A successful trace exists even when each read supplies just one byte.
+theorem readable (pending input : Bytes) :
+    Read sep render pending input (records sep render pending input) true := by
+  induction input generalizing pending with
+  | nil =>
+    rw [records]
+    simpa [finalRecord] using Read.eof (sep:=sep) (render:=render) pending
+  | cons b bs ih =>
+    rw [records]
+    split
+    · rename_i h
+      subst b
+      simpa using Read.found (pending:=pending) (part:=[]) (by simp) (ih [])
+    · rename_i h
+      exact Read.refill (part:=[b]) (by simp) (by simp [Ne.symm h]) (ih _)
+
+theorem allInputs (inputs : List Bytes) :
+    Files sep render inputs (inputs.flatMap (records sep render [])) true := by
+  induction inputs with
+  | nil => exact .done
+  | cons x xs ih => exact .next (readable _ _ [] x) ih

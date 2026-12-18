@@ -1,0 +1,129 @@
+import Std
+set_option maxRecDepth 8192
+set_option maxHeartbeats 2000000
+namespace Checked
+abbrev Byte := Fin 256
+def step (v b : Nat) := (v <<< @shift@) ||| (b &&& @payload@)
+abbrev scalar (lo v : Nat) := lo @minimum@ v ∧ (v < 0xd800 ∨ v ≥ 0xe000) ∧ v ≤ 0x10ffff
+abbrev tailByte (b : Nat) := 128 ≤ b ∧ b < 192
+abbrev cont (b : Nat) := @cont@
+
+-- The decode loop visits at most three continuation bytes.
+def scan (utf : Bool) (n a b c d : Nat) : Nat :=
+  if a < @ascii@ then @single@ else if !@decode@ then @other@ else
+  let invalid := @invalid@
+  @branches@
+  invalid
+
+def variables : List String := [@variables@]
+def window (i n m : Nat) := decide (i @outer@ n-m)
+def inside (j m : Nat) := decide (j @inner@ m)
+def patterns : List String := [@patterns@]
+def picked (present empty : Bool) : Bool := @picked@
+def locale (present c posix hyphen compact : Bool) : Bool := @locale@
+
+-- Independent legal byte ranges. Invalid and truncated sequences consume one byte.
+def width (utf : Bool) (n a b c d : Nat) : Nat :=
+  if !utf then 1
+  else if 0xc2 ≤ a ∧ a ≤ 0xdf ∧ 2 ≤ n ∧ tailByte b then 2
+  else if 0xe0 ≤ a ∧ a ≤ 0xef ∧ 3 ≤ n ∧ tailByte b ∧ tailByte c ∧
+           (a ≠ 0xe0 ∨ 0xa0 ≤ b) ∧ (a ≠ 0xed ∨ b < 0xa0) then 3
+  else if 0xf0 ≤ a ∧ a ≤ 0xf4 ∧ 4 ≤ n ∧ tailByte b ∧ tailByte c ∧ tailByte d ∧
+           (a ≠ 0xf0 ∨ 0x90 ≤ b) ∧ (a ≠ 0xf4 ∨ b < 0x90) then 4
+  else 1
+theorem masks : ∀ i : Byte, let a := i.val
+    (a &&& 224 = 192 ↔ 192 ≤ a ∧ a < 224) ∧
+    (a &&& 240 = 224 ↔ 224 ≤ a ∧ a < 240) ∧
+    (a &&& 248 = 240 ↔ 240 ≤ a ∧ a < 248) ∧
+    (a &&& 192 = 128 ↔ 128 ≤ a ∧ a < 192) ∧
+    (192 ≤ a → a < 224 → a &&& 31 = a - 192) ∧
+    (224 ≤ a → a < 240 → a &&& 15 = a - 224) ∧
+    (240 ≤ a → a < 248 → a &&& 7 = a - 240) := by decide +kernel
+
+theorem next (v b : Nat) (h : 128 ≤ b ∧ b < 192) :
+    step v b = v * 64 + (b - 128) := by
+  have e : b &&& 63 = b % 64 := Nat.and_two_pow_sub_one_eq_mod b 6
+  have m : b &&& 63 < 2^6 := by rw [e]; omega
+  unfold step
+  rw [← Nat.shiftLeft_add_eq_or_of_lt m v, Nat.shiftLeft_eq, e]
+  omega
+
+theorem agreement (utf : Bool) (n : Nat) (a b c d : Byte) :
+    scan utf n a b c d = width utf n a b c d := by
+  obtain ⟨h2,h3,h4,_,m2,m3,m4⟩ := masks a
+  have tr (v : Byte) : cont v ↔ tailByte v := (masks v).2.2.2.1
+  simp only [scan,width,h2,h3,h4,tr]
+  have hs (v : Nat) (i : Byte) (h : tailByte i) : step v i = v * 64 + (i.val - 128) := next v i h
+  grind (splits := 32)
+
+theorem size (utf : Bool) (n : Nat) (a b c d : Byte) (live : 0 < n) :
+    1 ≤ scan utf n a b c d ∧ scan utf n a b c d ≤ n := by
+  rw [agreement]
+  unfold width
+  split <;> try omega
+  all_goals split <;> try omega
+  all_goals split <;> try omega
+  all_goals split <;> omega
+
+-- A lead byte contributes at most five bits. Before the final shift
+-- there are at most two further six-bit payloads.
+theorem fits (v b : Nat) (prior : v < 2^17) (h : tailByte b) :
+    step v b < 2^23 ∧ step v b < 2^32 := by
+  rw [next v b h]
+  omega
+
+theorem selection : variables = ["LC_ALL","LC_CTYPE","LANG"] ∧ patterns = ["utf-8","utf8"] ∧
+    (∀ p e, picked p e = (p && !e)) ∧
+    ∀ p c posix hyphen compact, locale p c posix hyphen compact =
+      (p && !c && !posix && (hyphen || compact)) := by decide
+
+-- Include the last possible start position, and compare only bytes in the window.
+theorem search (i j n m : Nat) (fits : m ≤ n) :
+    (window i n m = true ↔ i + m ≤ n) ∧
+    (inside j m = true ↔ j < m) ∧
+    (window i n m = true → inside j m = true →
+      i + j < n ∧ m - (j+1) < m-j ∧ n-m+1-(i+1) < n-m+1-i) := by
+  simp only [window,inside,decide_eq_true_eq]
+  refine ⟨by omega,True.intro,?_⟩
+  intro a b
+  omega
+
+-- Bytes beyond the record can be arbitrary. The length guards exclude them.
+def first (f : Bool → Nat → Nat → Nat → Nat → Nat → Nat)
+    (utf : Bool) (xs : List Byte) :=
+  let atByte (i : Nat) := (xs[i]?.getD (0 : Byte)).val
+  f utf xs.length (atByte 0) (atByte 1) (atByte 2) (atByte 3)
+
+inductive Cells (utf : Bool) : List Byte → List (List Byte) → Prop
+  | done : Cells utf [] []
+  | more {x xs out} : x ≠ [] → x.length = first width utf (x ++ xs) →
+      Cells utf xs out → Cells utf (x ++ xs) (x :: out)
+
+def divide (utf : Bool) : Nat → List Byte → List (List Byte)
+  | 0,_ | _,[] => []
+  | k+1,a::xs =>
+    let n := first scan utf (a::xs)
+    (a::xs).take n :: divide utf k ((a::xs).drop n)
+
+theorem partition (utf : Bool) (k : Nat) (xs : List Byte) (fuel : xs.length ≤ k) :
+    Cells utf xs (divide utf k xs) ∧ (divide utf k xs).flatten = xs := by
+  induction k generalizing xs with
+  | zero =>
+    have : xs = [] := List.eq_nil_of_length_eq_zero (by omega)
+    subst xs
+    exact ⟨.done,rfl⟩
+  | succ k ih =>
+    cases xs with
+    | nil => exact ⟨.done,rfl⟩
+    | cons a xs =>
+      let n := first scan utf (a::xs)
+      have bounds : 1 ≤ n ∧ n ≤ (a::xs).length := size _ _ _ _ _ _ (by simp)
+      have eq : n = first width utf (a::xs) := agreement _ _ _ _ _ _
+      have take : ((a::xs).take n).length = n := by rw [List.length_take, Nat.min_eq_left bounds.2]
+      obtain ⟨tail,flat⟩ := ih ((a::xs).drop n) (by rw [List.length_drop]; omega)
+      have mem : (a::xs).take n ≠ [] := by intro h; rw [h,List.length_nil] at take; omega
+      have head := Cells.more mem (show _ = first width utf ((a::xs).take n ++ (a::xs).drop n)
+        from by rw [List.take_append_drop, take, eq]) tail
+      rw [List.take_append_drop] at head
+      rw [divide]
+      exact ⟨head,by rw [List.flatten_cons,flat,List.take_append_drop]⟩
