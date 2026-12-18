@@ -117,6 +117,7 @@ with TemporaryDirectory() as tmp:
         for marker in ('HEXFLOAT '+arch+' compact m4 m4 ',
                        'HEXFLOAT '+arch+' full rustbox-text rustbox-primitives ',
                        'printf 0-scale pass','seq 1-first pass','seq 3-step pass','m4 format pass',
+                       'm4 above-left pass','m4 above-right pass','m4 long-left pass','m4 long-right pass',
                        'timeout 1-scale pass','sleep 2-scale pass','watch 3-power pass','sleep 1-decimal pass'):
             if marker not in source:
                 sys.exit('missing hexadecimal scale marker '+marker)

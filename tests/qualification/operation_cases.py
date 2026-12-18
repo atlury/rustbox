@@ -141,7 +141,7 @@ with TemporaryDirectory() as tmp:
     controls.extend(('decimalpath',claim) for claim in (
         'parseExtended exponent separator completeField afterPadding offset progress').split())
     controls.extend(('hexfloatpath',claim) for claim in (
-        'parseExtended separator expScan scaleStep invariant leading capacity power progress').split())
+        'parseExtended separator expScan accumulation scaleBound scaleStep invariant leading capacity power progress').split())
     controls.extend(('durationpath',claim) for claim in (
         'floatArg scanArg format plainTime fallback sleep localeTime duration watch pause '
         'sumDuration carry nanosleep finiteService waitError waitLimit saturation ordered').split())

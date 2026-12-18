@@ -259,7 +259,7 @@ pub fn parse_f80(input: &[u8], dec_pt: u8) -> Option<ParsedFloat> {
         i += 2;
         let mut mant = 0u128;
         let mut sig_nibs = 0usize;
-        let mut frac_nibs = 0i64;
+        let mut frac_nibs = 0i128;
         let mut seen_dot = false;
         let mut sticky = false;
         let mut any_nonzero = false;
@@ -311,9 +311,12 @@ pub fn parse_f80(input: &[u8], dec_pt: u8) -> Option<ParsedFloat> {
                 false
             };
             if i < input.len() && input[i].is_ascii_digit() {
-                let mut e_val = 0i64;
+                // Even four bits per byte of a 64-bit slice cannot
+                // cancel this limit back into the binary64 range.
+                const LIMIT: i128 = 1 << 67;
+                let mut e_val = 0i128;
                 while i < input.len() && input[i].is_ascii_digit() {
-                    e_val = e_val.saturating_mul(10).saturating_add(i64::from(input[i] - b'0')).min(1_000_000);
+                    e_val = (e_val * 10 + i128::from(input[i] - b'0')).min(LIMIT);
                     i += 1;
                 }
                 exp2_adj += if exp_neg { -e_val } else { e_val };
@@ -329,7 +332,7 @@ pub fn parse_f80(input: &[u8], dec_pt: u8) -> Option<ParsedFloat> {
             });
         }
         let bit_len = 128 - mant.leading_zeros();
-        let top_exp = exp2_adj + i64::from(bit_len) - 1;
+        let top_exp = exp2_adj + i128::from(bit_len) - 1;
         let norm128 = mant << mant.leading_zeros();
         let sig64 = (norm128 >> 64) as u64;
         sticky |= (norm128 as u64) != 0;

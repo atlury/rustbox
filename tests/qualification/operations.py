@@ -78,7 +78,7 @@ def numeric_fields(name):
     digits = ' '.join('decimalpath.'+lemma for lemma in
                       'parseExtended exponent separator completeField afterPadding offset'.split())
     parser = ' '.join('hexfloatpath.'+lemma for lemma in
-                      'parseExtended separator expScan scaleStep invariant leading capacity power'.split())
+                      'parseExtended separator expScan accumulation scaleBound scaleStep invariant leading capacity power'.split())
     for applet,wrapper,caller in (
             ('printf','rustbox-text','floatArg'), ('seq','rustbox-text','scanArg'),
             ('m4',None,'format'), ('sleep','rustbox-env','pause sumDuration carry'),

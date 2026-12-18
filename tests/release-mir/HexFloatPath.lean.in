@@ -13,6 +13,14 @@ def exponent (valid : Bool) : Trace := @exponent@
 def sizes : List Nat := @sizes@
 def steps : List Nat := @steps@
 def cap : Nat := @cap@
+def radix : Nat := @radix@
+def appendDigit (e d : Nat) := min (e * radix + d) cap
+
+def top (negative : Bool) (e : Nat) (scale bits : Int) : Int :=
+  (if negative then -(e : Int) else (e : Int)) - 4 * scale + bits - 1
+
+def boundedTop (negative : Bool) (e : Nat) (scale bits : Int) : Int :=
+  top negative (min e cap) scale bits
 
 theorem parseExtended : sizes = [24,24,4,4] ∧ ∀ point room zero active,
     digit point room zero active =
@@ -27,8 +35,24 @@ theorem separator : ∀ more hex seen sep, token more hex seen sep =
     if !more then [.finish] else if hex then [.check,.digit]
     else if sep && !seen then [.check,.mark,.again] else [.check,.finish] := by decide
 
-theorem expScan : cap = 1000000 ∧ ∀ valid,
+theorem expScan : cap = 2^67 ∧ radix = 10 ∧ ∀ valid,
     exponent valid = (if valid then [.limit,.advance,.again] else [.finish]) := by decide
+
+theorem accumulation (e d : Nat) (digitBound : d < 10) :
+    appendDigit (min e cap) d = min (e * 10 + d) cap ∧
+    min e cap * radix + d < 2^127 := by
+  unfold appendDigit radix cap
+  omega
+
+-- A finite 64-bit slice has fewer than 2^64 positions. At most 24
+-- significant nibbles can contribute to the final bit length.
+theorem scaleBound (negative : Bool) (e : Nat) (s b : Int)
+    (lo : -(2^64) ≤ s) (hi : s ≤ 2^64) (bits : 1 ≤ b ∧ b ≤ 96) :
+    let n := boundedTop negative e s b;
+    -(2^127) < n ∧ n + 1 < 2^127 ∧
+    min 100000 (max (-100000) n) =
+      min 100000 (max (-100000) (top negative e s b)) := by
+  cases negative <;> simp only [boundedTop, top, cap, Bool.false_eq_true, ↓reduceIte] <;> omega
 
 def delta (t : Trace) : Int :=
   (if .fraction ∈ t then 1 else 0) - (if .integer ∈ t then 1 else 0)

@@ -30,6 +30,15 @@ def check(stage,workspace,files,snapshot,record,env):
         run('m4','format',['m4'],b'0.03125 1.00000\n',
             data=b"format("+b"\x60%.5f %.5f',\x600x0.08',\x600x0.001p12')\n")
 
+        # m4 accepts long fields on stdin beyond Linux's per-argument limit.
+        # Moving the point n hexadecimal places is exactly a factor 2^(4*n).
+        for label,n in [('below',249999),('above',250000),('long',262144)]:
+            exponent = str(4*(n+1)).encode()
+            for side,token in [('left',b'0x1'+b'0'*(n+1)+b'p-'+exponent),
+                               ('right',b'0x0.'+b'0'*n+b'1p+'+exponent)]:
+                run('m4',label+'-'+side,['m4'],b'1.000\n',
+                    data=b"format(\x60%.3f',\x60"+token+b"')\n")
+
         # The old parser requested 512 s for 8 * 2^(10-28) = 1/32768 s.
         small = '0x0.0000008p10'
         for idx,route in enumerate(([],['rustbox-env'],['rustbox-primitives'],['rustbox-primitives','rustbox-env'])):

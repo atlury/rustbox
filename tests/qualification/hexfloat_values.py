@@ -22,6 +22,12 @@ def vectors():
             for n in ('0','1','f'):
                 yield '8'+'0'*(i-1),'0'*j+n,-4*i
                 yield '0'*i,'0'*j+n,0
+    # An exponent compensating for the position of the only nonzero bit
+    # can be very large even for a result of exactly one.
+    for n in (249999,250000,250001,262144):
+        for delta in (-1075,-1074,-1,0,1,1023,1024):
+            yield '1'+'0'*n,'',-4*n+delta
+            yield '0','0'*(n-1)+'1',4*n+delta
     rng = Random(0x16f0)
     for _ in range(12000):
         n = rng.randrange(1,80)
@@ -47,7 +53,16 @@ def inputs():
         source = f'{sign}0x{whole}.{frac}p{power:+d}'.encode().replace(b'.',sep)
         if i%5==0:
             source = source.upper()
-        yield struct.pack('<Hc?d',len(source),sep,error,expected)+source+b'!'
+        yield struct.pack('<Ic?d',len(source),sep,error,expected)+source+b'!'
+
+    # Well beyond possible scale cancellation, one overflows or underflows
+    # while zero stays exact. Exercise the cap and further digit updates.
+    for power in (2**67-1,2**67,2**67+1,2**127,2**4096):
+        for sign in ('-','+'):
+            for digit in (0,1):
+                expected = float('inf') if digit and sign=='+' else 0.
+                source = f'0x{digit}p{sign}{power}'.encode()
+                yield struct.pack('<Ic?d',len(source),b'.',bool(digit),expected)+source+b'!'
 
 
 HARNESS = r"""
@@ -61,16 +76,16 @@ fn main() {
     let mut data = input.as_slice();
     let (mut total, mut wrong) = (0,0);
     while !data.is_empty() {
-        let (header, rest) = data.split_at(12);
-        let n = u16::from_le_bytes(header[..2].try_into().unwrap()) as usize;
+        let (header, rest) = data.split_at(14);
+        let n = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
         let (field, rest) = rest.split_at(n+1);
         data = rest;
-        let got = extfloat80::parse_f80(field,header[2])
+        let got = extfloat80::parse_f80(field,header[4])
             .map(|p| (p.consumed, p.range_error, p.value.to_f64().to_bits()));
-        let want = (n, header[3]!=0, u64::from_le_bytes(header[4..].try_into().unwrap()));
+        let want = (n, header[5]!=0, u64::from_le_bytes(header[6..].try_into().unwrap()));
         if got != Some(want) {
             if wrong<3 {
-                println!("{} got {got:?}, expected {want:?}",String::from_utf8_lossy(field));
+                println!("{} got {got:?}, expected {want:?}",String::from_utf8_lossy(&field[..field.len().min(48)]));
             }
             wrong += 1;
         }
@@ -88,7 +103,14 @@ fn main() {
             }
         }
     }
-    println!("{total} conversions, {wrong} differences, 4875 durations, {durations} differences");
+    for n in [249999,250000,250001,262144] {
+        let zeros = "0".repeat(n);
+        for token in [format!("0x1{zeros}p-{}",4*n),
+                      format!("0x0.{zeros}1p+{}",4*(n+1))] {
+            if sleep::parse_sleep_duration(token.as_bytes())!=Some((1,0)) { durations+=1; }
+        }
+    }
+    println!("{total} conversions, {wrong} differences, 4883 durations, {durations} differences");
     assert_eq!((wrong,durations),(0,0));
 }
 """

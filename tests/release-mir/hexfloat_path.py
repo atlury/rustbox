@@ -10,7 +10,7 @@ def extract(c):
         value, = re.findall(r'const (\d+)_'+kind,p[pc][i])
         return value
 
-    require(p[80][1:7],['_78 = const 0_u128;','_79 = const 0_usize;','_80 = const 0_i64;',
+    require(p[80][1:7],['_78 = const 0_u128;','_79 = const 0_usize;','_80 = const 0_i128;',
                          '_81 = const false;','_82 = const false;','_83 = const false;'])
     require(p[92][0],'_98 = copy _81;')
     require(p[93][0],p[103][0].replace('_106','_100'))
@@ -24,7 +24,20 @@ def extract(c):
     require(p[116][0],'_110 = Eq(copy _86, copy _2);')
     require(p[117][0],'_81 = const true;')
     require(p[121][0],'_112 = Neg(move _80);')
-    require('sig64_to_f64(move _9, move _167, move _82, move _171)' in p[174][-1],True)
+    require('sig64_to_f64(move _9, move _167, move _82, move _171)' in p[172][-1],True)
+    require(p[144][0],'_146 = const 0_i128;')
+    require(p[149][0].startswith('_148 = Mul(move _146, const '),True)
+    require(p[150][1:3],['_150 = Sub(move _151, const 48_u8);',
+                         '_149 = <i128 as From<u8>>::from(move _150) -> [return: bb151, unwind unreachable];'])
+    require(p[151][0],'_147 = Add(move _148, move _149);')
+    require(p[151][-1].startswith('_146 = <i128 as Ord>::min(move _147, const '),True)
+    require(p[152][0],'_3 = Add(copy _3, const 1_usize);')
+    require(p[155][-1],'switchInt(move _130) -> [0: bb157, otherwise: bb156];')
+    require(p[156][0],'_154 = Neg(move _146);')
+    require(p[157][0],'_154 = copy _146;')
+    require(p[158][0],'_111 = Add(copy _111, move _154);')
+    require(p[170][:2],['_162 = Add(move _111, move _163);','_161 = Sub(move _162, const 1_i128);'])
+    require('clamp(move _161, const -100000_i128, const 100000_i128)' in p[171][-1],True)
     def values(*nums):
         return '['+','.join(nums)+']'
     return dict(
@@ -34,12 +47,12 @@ def extract(c):
                        114:'advance'},92,{81:'[.again]'}),
         token=project(p,{81:'more',84:'digit',115:'point',116:'separator'},
                       {83:'check',117:'mark'},81,{85:'[.digit]',119:'[.again]',121:'[.finish]'}),
-        sizes=values(num(93,1,'usize'),num(103,1,'usize'),num(104,0,'i32'),num(121,1,'i64')),
-        steps=values(num(94,0,'i64'),num(110,0,'i64'),num(105,1,'usize'),
+        sizes=values(num(93,1,'usize'),num(103,1,'usize'),num(104,0,'i32'),num(121,1,'i128')),
+        steps=values(num(94,0,'i128'),num(110,0,'i128'),num(105,1,'usize'),
                      num(114,0,'usize'),num(117,1,'usize')),
-        exponent=project(p,{148:'valid'},{153:'limit',154:'advance'},
-                         148,{145:'[.again]',157:'[.finish]'}),
-        cap=num(153,-1,'i64'))
+        exponent=project(p,{148:'valid'},{151:'limit',152:'advance'},
+                         148,{145:'[.again]',155:'[.finish]'}),
+        radix=num(149,0,'i128'),cap=num(151,-1,'i128'))
 
 
 def validate(arch,files,out):
@@ -67,7 +80,11 @@ changes = (
     ('parseExtended',(93,1),'24_usize','23_usize','sizes = [24,24,4,4]'),
     ('parseExtended',(103,1),'24_usize','25_usize','sizes = [24,24,4,4]'),
     ('parseExtended',(104,0),'4_i32','3_i32','sizes = [24,24,4,4]'),
-    ('parseExtended',(121,1),'4_i64','3_i64','sizes = [24,24,4,4]'),
-    ('parseExtended',153,'1000000','100000','cap = 1000000'),
+    ('parseExtended',(121,1),'4_i128','3_i128','sizes = [24,24,4,4]'),
+    ('parseExtended',151,'147573952589676412928','1000000',
+     'boundedTop false 1000004 250001 1 = 0'),
+    ('parseExtended',151,'147573952589676412928','1000000',
+     'boundedTop true 1048576 (-262121) 93 = 0'),
+    ('parseExtended',(149,0),'10_i128','9_i128','appendDigit 100000 4 = 1000004'),
     *(('parseExtended',(pc,i),'1_'+typ,'0_'+typ,'steps = [1,1,1,1,1]')
-      for pc,i,typ in [(94,0,'i64'),(110,0,'i64'),(105,1,'usize'),(114,0,'usize'),(117,1,'usize')]))
+      for pc,i,typ in [(94,0,'i128'),(110,0,'i128'),(105,1,'usize'),(114,0,'usize'),(117,1,'usize')]))
