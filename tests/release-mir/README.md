@@ -575,8 +575,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,337 | 14,337 |
-| Blocks | 276,534 | 276,516 |
-| Blocks in bodies with local checks | 276,534 | 276,516 |
+| Blocks | 276,543 | 276,525 |
+| Blocks in bodies with local checks | 276,543 | 276,525 |
 | Acyclic bodies | 12,463 | 12,464 |
 | Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without local checks | 0 | 0 |
@@ -633,9 +633,9 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,337 | 14,337 |
-| Block and flag combinations | 292,100 | 292,082 |
-| Explicit non-consuming uses including value returns | 234,647 | 234,457 |
-| Consuming uses including whole drops | 226,243 | 226,233 |
+| Block and flag combinations | 292,109 | 292,091 |
+| Explicit non-consuming uses including value returns | 234,656 | 234,466 |
+| Consuming uses including whole drops | 226,254 | 226,244 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
 | Blocks in the 1,774-body subset | 70,030 | 70,017 |
 | Independently rejected mutations in that subset | 1,774 | 1,774 |
@@ -716,20 +716,22 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,432 ARM64 and 7,430 x86_64
+[The error reader](residual.py) checks all 7,433 ARM64 and 7,431 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,330 and 5,329 cases respectively. The remaining successful
+Continue in 5,331 and 5,330 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,813 bodies on each target there are 7,418
-conversions on ARM64 and 7,416 on x86_64. Of these, 200 use constant Err
-and 605 use None on each target. The two new None conversions in
+constant Err or None. In 1,813 bodies on each target there are 7,419
+conversions on ARM64 and 7,417 on x86_64. Of these, 200 use constant Err
+and 601 use None on each target. The `hostid` reader now forwards four
+error payloads where it previously returned None. Its caller forwards a
+fifth payload. The two None conversions in
 `parse_f80` check the decimal field slice and the index of the separator
 in its translated copy. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
@@ -2092,8 +2094,8 @@ shadow. The guest checked mode 0600 on shadow.
 
 ## Platform operations
 
-The [reader](sysplatform.py) checks 187 graphs, 7,733 ARM64 blocks and
-7,734 x86_64 blocks, with 70 x86_64 graph variants. Of 98 promoted
+The [reader](sysplatform.py) checks 187 graphs, 7,734 ARM64 blocks and
+7,735 x86_64 blocks, with 70 x86_64 graph variants. Of 98 promoted
 constants, one poll list differs on x86_64. The comparison substitutes
 that exact line once. The [claims](Platform.lean.in) include terminal
 settings, publication decisions, partition entry offsets, worker counts
@@ -2183,7 +2185,7 @@ verification behavior open.
 ## Console tools and dispatch
 
 The [reader](consoletools.py) checks 75 graphs, 141 promoted constants,
-6,769 blocks on ARM64 and 6,772 on x86_64 with two variant graphs.
+6,771 blocks on ARM64 and 6,774 on x86_64 with two variant graphs.
 It checks utmp field offsets and follows wc counters into the output
 column order. The [local claims](ConsoleTools.lean.in) include set ranges,
 checksum block counts, buffer consumption and dispatch. Lean rejected 75
@@ -7394,7 +7396,15 @@ order. Each of the eight lowercase digits is proved equal to a base-16
 digit of the input, followed by a newline. System calls, address lookup
 and the byte decoder are separate contracts.
 
-On each target the reader rejected changes to each of 125 blocks across
+The [file decision proofs](HostId.lean.in) follow the optional pin,
+size, open and read branches and the caller's fallback decision.
+A file error must propagate to the caller. The remaining byte count decreases
+toward zero on every positive reply within the requested length.
+Five theorems passed and ten altered paths were rejected on each target,
+including a failure sent to address lookup. The [guest regression](../qualification/README.md#host-identifier)
+covers both types of open failure, read errors and premature EOF.
+
+Before this change the reader rejected changes to each of 125 blocks across
 20 bodies. Lean rejected 14 altered claims. Existing rules already cover
 one body on ARM64 and three on x86_64. Each Linux installation ran 24
 `uname` and `arch` comparisons with BusyBox at two hostname lengths,

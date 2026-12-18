@@ -156,7 +156,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,814 | 3,802 |
+| Direct checks in [effects.py](effects.py) | 3,846 | 3,834 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | Extra lexical outputs replayed in four pairs each | 15 | 15 |
@@ -237,6 +237,14 @@ sweep passed its direct checks and all 37 workload markers per installation.
 Only `rustbox-primitives` changed from `4f1c1a91`, adding 160 bytes on
 ARM64 and 288 bytes on x86_64. All 54 binaries matched independent builds.
 
+At `1ebb1e7a`, all 15,360 direct checks passed. Each installation
+passed all 37 workload markers, `compression_aliases` and `linux_mktemp`.
+The original archive matched the completed `dd30826c` replay case by
+case, with 3,332 passes and 112 differences. All 3,444 adjusted cases
+passed. All 54 binaries matched independent builds. Only
+`rustbox-primitives` changed from `dd30826c`, growing by 304 bytes on
+ARM64 and 416 bytes on x86_64.
+
 Every installed name must have a separate boundary case. These cover missing
 operands or files, malformed data, rejected actions and valid limits. Each
 checks exit status, stdout, a diagnostic rule and the workspace snapshot.
@@ -316,7 +324,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 640 incomplete or misattributed reports.
+to check rejection of 651 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -362,7 +370,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 398 distinct references on this candidate give 886 incomplete reviews.
+The 414 distinct references on this candidate give 919 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -394,7 +402,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `dd30826c` executable set, 714 contracts across 102 names pass all four checks.
+On the `1ebb1e7a` executable set, 724 contracts across 103 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -409,13 +417,15 @@ on eight routes and eight additional invocations of `rust-init`. Another
 140 cover [direct help and version output](#help-and-version-replays)
 for 70 names. [Concatenation](#concatenation) adds 62 beyond those two.
 [Stream checksums](#stream-checksums) add 38 beyond the two direct requests for `sum`.
-Twenty names have complete scoped inventories. Five multicall names
+[Random identifiers](#random-identifiers) cover ten contracts.
+Twenty-one names have complete scoped inventories. Five multicall names
 account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
-21 repeated output, 48 concatenation and 30 checksum contracts.
+21 repeated output, 48 concatenation, 30 checksum and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 353 partial rows cover 32 [stream length checks](#stream-checksums),
+The 357 partial rows cover four [host identifier routes](#host-identifier),
+32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
 four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
@@ -427,11 +437,11 @@ for `cp` and `mv`, five [move operations](#move-identity),
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
 four for [terminal login fallback](#terminal-login-fallback) and 26
 for [session listings](#session-listings).
-All four dimensions remain open on each of these rows. Of the 290
-incomplete inventories in 31 families, 50 have partial rows and 170 have
-no reviewed operations. The remaining 70 names have passing rows and open
-inventories. These include 61 names with only direct help and version
-output reviewed.
+All four dimensions remain open on each of these rows. Of the 289
+incomplete inventories in 31 families, 51 have partial rows and 169 have
+no reviewed operations. The remaining 69 names have passing rows and open
+inventories. Of those, 60 use the shared help and version parser, seven
+are init aliases and the other two are `rust-init` and `rustbox-fs`.
 Historical fixture results remain separate.
 
 ### Terminal commands
@@ -640,6 +650,58 @@ All 80 writes to a full sink returned 1 with errno 28 on both revisions.
 Inputs remained unchanged. The unmodified installations exercise the
 million-line case separately. The 64 scoped contracts include the two
 direct information requests counted above.
+
+### Random identifiers
+
+The [guest checks](effects.py) run `--mcookie-operations` on each
+installation. Exercise `mcookie` directly and through `rustbox-primitives`.
+Each route has five contracts covering generation, extra operands, invalid
+options, help and version. All 128 cases passed at `1ebb1e7a`.
+
+* **Correctness.** Default invocation and `--` print 32 lowercase hex
+  digits and LF. The [implementation reader](../release-mir/cookie_path.py)
+  follows both dispatches, options and the 16-byte request through the
+  single write. The [fill proof](../release-mir/CookiePath.lean.in) checks
+  the order and size of the returned bytes. The [hex proof](../release-mir/byte_iter.lean.in)
+  covers both digits of each byte. Seven path theorems passed and 15
+  mutations were rejected per target.
+* **Races.** Two writers with separate streams can both reach a blocked
+  write. Disconnect one and resume the other in both orders. Check each
+  output independently. No uniqueness guarantee is implied.
+* **Faults.** Inject EIO, EAGAIN or an empty kernel reply. Require status
+  1, a diagnostic and no identifier. Information requests and argument
+  errors still work when the random source fails. Check full, closed and
+  nonblocking sinks and a failed write after one digit.
+* **Progress.** A positive kernel reply shortens the unfilled suffix.
+  EINTR retries the same suffix. Assume successful allocation, a finite
+  number of interruptions, fair scheduling and eventual service or failure
+  from Linux and each output stream. The random source may wait for kernel
+  initialization. The source's statistical properties are outside this review.
+
+### Host identifier
+
+The [guest test](standard_cli.py) runs `hostid` directly, through
+`rustbox-env`, through `rustbox-primitives` and through both. Each route
+checks eight cases in an isolated Linux guest. A missing or three-byte
+`/etc/hostid` uses the local address fixture. An exact or overlong file
+returns the first four bytes as a little-endian integer printed in eight
+lowercase hexadecimal digits with a newline. Check both files and the
+working directory after every invocation.
+
+At `dd30826c`, injecting EIO into the four-byte read produced 32 false
+successes. Simulating a zero-byte reply after the positive size check
+produced 16 more. This models truncation before the first read. Failing
+`openat` produced another 16, at the initial pin on ARM64 and at the
+reopen on x86_64. At `1ebb1e7a`, all 64 faults return 1 with empty
+stdout and a diagnostic identifying the failing operation or premature
+EOF. All 64 ordinary controls pass on both revisions.
+
+The [implementation checks](../release-mir/HostId.lean.in) distinguish
+a missing optional input from an I/O error and check the branch into
+address resolution. Each successful read consumes part of the remaining
+four bytes. This assumes a stable regular file and serviced Linux I/O.
+Concurrent changes to the contents, resolver failures and DNS waits
+remain open. All four decisions are partial.
 
 ### Stream checksums
 
