@@ -1,7 +1,7 @@
 """Check nproc in a two-CPU Linux guest, with and without affinity limits."""
 from contextlib import ExitStack
-import hashlib, os, shutil, subprocess, tempfile
-import boundary
+import hashlib, os, resource, shutil, signal, subprocess, tempfile
+import booleans, boundary, standard_cli
 from pathlib import Path
 
 
@@ -169,6 +169,35 @@ def check(stage,workspace,files,snapshot,record):
                         want = (0,str(expected).encode()+b'\n',b'')
                         ok = actual==want and state()==limits and snapshot()==before
                         record('nproc',f'{index}-{label}-{suffix}',ok,(actual,want))
+            # Observe an actual blocked write before changing the parent.
+            # The first child must retain its sample. A second child in the
+            # same leaf must see the new limit and finish before the first.
+            for index,route in enumerate(routes):
+                cmd = [*route,'nproc']
+                cmd[0] = stage/cmd[0]
+                for label,initial,changed,old,new in [
+                        ('relax','100000','max',b'1\n',b'2\n'),
+                        ('tighten','max','100000',b'2\n',b'1\n')]:
+                    with boundary.deadline((cmd,label)) as task:
+                        reader,writer,pad = boundary.filled(task)
+                        (parent/'cpu.max').write_text(initial+' 100000')
+                        job = task.enter_context(subprocess.Popen(cmd,env={},stdin=subprocess.DEVNULL,
+                            stdout=writer,stderr=subprocess.PIPE,preexec_fn=enter))
+                        task.callback(job.kill)
+                        writer.close()
+                        boundary.stalled(job,'nproc',1)
+                        (parent/'cpu.max').write_text(changed+' 100000')
+                        peer = subprocess.run(cmd,env={},stdin=subprocess.DEVNULL,capture_output=True,
+                                              timeout=5,preexec_fn=enter)
+                        if job.poll() is not None or state()!=[f'{changed} 100000\n'.encode(),limits[1]]:
+                            raise ValueError(('quota schedule',label))
+                        data = boundary.drain(reader,pad)
+                        _,err = job.communicate()
+                        actual = job.returncode,data,err,peer.returncode,peer.stdout,peer.stderr
+                        (parent/'cpu.max').write_text('max 100000')
+                        ok = actual==(0,old,b'',0,new,b'') and state()==limits and snapshot()==before
+                        record('nproc',f'{index}-quota-{label}',ok,actual)
+
             # Bind over the leaf only. The kernel still schedules both
             # groups without a quota. A damaged sample must never turn into
             # an unlimited result, even when an OpenMP minimum is present.
@@ -198,6 +227,18 @@ def check(stage,workspace,files,snapshot,record):
                                     (1,b'',b'nproc: cannot determine available processor count\n'))
                             record('nproc',f'{index}-quota-{label}-{suffix}',
                                    actual==want and source==snapshot(),(actual,want))
+                        if label=='bad-period':
+                            for kind,args,rc,out,err in [
+                                    ('help',['--help'],0,HELP,b''),('version',['--version'],0,VERSION,b''),
+                                    ('invalid',['--ignore=-1'],1,b'',b"nproc: invalid number: '-1'\n"),
+                                    ('extra',['x'],1,b'',standard_cli.error('nproc',"extra operand 'x'")),
+                                    ('ignore',['--ignore=999'],1,b'',
+                                     b'nproc: cannot determine available processor count\n')]:
+                                p = subprocess.run([*cmd,*args],env={},stdin=subprocess.DEVNULL,
+                                                   capture_output=True,timeout=5,preexec_fn=enter)
+                                actual = p.returncode,p.stdout,p.stderr
+                                record('nproc',f'{index}-bad-quota-{kind}',
+                                       actual==(rc,out,err) and source==snapshot(),actual)
                 finally:
                     subprocess.run(['/bin/busybox','umount',target],check=True,timeout=5)
                 sample.unlink()
@@ -210,3 +251,159 @@ def check(stage,workspace,files,snapshot,record):
                 if path.exists():
                     path.rmdir()
             subprocess.run(['/bin/busybox','umount',root],check=True,timeout=5)
+
+        idle,_ = boundary.pipe(stack)
+        for index,route in enumerate(routes):
+            cmd = [*route,'nproc']
+            cmd[0] = stage/cmd[0]
+            options(index,cmd,idle,full,record,snapshot,before)
+
+
+def options(index,cmd,idle,full,record,snapshot,before):
+    def result(label,actual,want):
+        ok = actual==want and snapshot()==before and os.sched_getaffinity(0)=={0,1}
+        record('nproc',f'{index}-cli-{label}',ok,(actual,want))
+
+    def run(label,args,out=b'2\n',err=b'',rc=0,env=None,stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,**kw):
+        p = subprocess.run([*cmd,*args],env=env or {},timeout=5,stdin=idle,
+                           stdout=stdout,stderr=stderr,**kw)
+        result(label,(p.returncode,p.stdout or b'',p.stderr or b''),(rc,out,err))
+
+    def diagnostic(reason):
+        return standard_cli.error('nproc',reason)
+
+    def invalid(number):
+        return b"nproc: invalid number: '"+number+b"'\n"
+
+    for word,out in [('all',b'2\n'),('help',HELP),('version',VERSION),('ignore',b'1\n')]:
+        for size in range(1,len(word)+1):
+            flag = '--'+word[:size]
+            label = word+str(size)
+            if word=='ignore':
+                run(label,[flag+'=1'],out)
+                run(label+'-separate',[flag,'1'],out)
+                run(label+'-missing',[flag],b'',diagnostic("option '--ignore' requires an argument"),1)
+            else:
+                run(label,[flag],out,env={'OMP_NUM_THREADS':'8'})
+                run(label+'-arg',[flag+'=1'],b'',diagnostic(f"option '--{word}' doesn't allow an argument"),1)
+    for label,args,want in [
+            ('end',['--'],b'2\n'),('leading',['--ignore= \t+0001'],b'1\n'),
+            ('repeat',['--ignore=1','--ignore','0'],b'2\n'),
+            ('mixed',['--ignore=1','--all','--all','--'],b'1\n'),
+            ('limit',['--ignore=18446744073709551615'],b'1\n'),
+            ('overflow',['--ignore=18446744073709551616'],b'1\n'),
+            ('huge',['--ignore','9'*65536],b'1\n'),
+            ('late-help',['operand','--all','--help','--bad'],HELP),
+            ('first-info',['--version','--help'],VERSION),
+            ('late-version',['--ignore=0','--version','-z'],VERSION)]:
+        run(label,args,want)
+    high = {'OMP_NUM_THREADS':'18446744073709551615'}
+    run('wide',[],b'18446744073709551615\n',env=high)
+    run('near',['--ignore=18446744073709551613'],env=high)
+    run('bounded',['--ignore=1'],b'4\n',env={**high,'OMP_THREAD_LIMIT':'5'})
+    run('all-precedence',['--ignore=1','--all'],b'1\n',env=high)
+    run('posix',['--all','--ignore=1'],b'1\n',env={'POSIXLY_CORRECT':'1'})
+    errors = [
+        ('short',['-x'],diagnostic("invalid option -- 'x'")),
+        ('unknown',['--bad'],diagnostic("unrecognized option '--bad'")),
+        ('extra',['a','b'],diagnostic("extra operand 'a'")),
+        ('dash',['-'],diagnostic("extra operand '-'")),
+        ('delimiter',['--','--all'],diagnostic("extra operand '--all'")),
+        ('required',['--ignore','--help'],invalid(b'--help')),
+        ('prior',['--ignore=x','--version'],invalid(b'x')),
+        ('bad-last',['--ignore=1','--ignore=-1'],invalid(b'-1'))]
+    for label,args,err in errors:
+        run(label,args,b'',err,1)
+        run(label+'-lost',args,b'',rc=1,stderr=full)
+    for i,number in enumerate((b'',b'-0',b'+',b' ',b'1 ',b'1.0',b'2K',b'0x2',b'1,2',b'2+0',b'++1')):
+        run(f'invalid{i}',[b'--ignore='+number],b'',invalid(number),1)
+
+    # Short regular-file writes preserve exactly the accepted prefix.
+    for name,args,env,data in [('default',[],{},b'2\n'),('all',['--all'],high,b'2\n'),
+                              ('wide',['--ignore=1'],high,b'18446744073709551614\n'),
+                              ('help',['--help'],{},HELP),('version',['--version'],{},VERSION)]:
+        run('full-'+name,args,b'',b'nproc: write error: No space left on device\n',1,env,stdout=full)
+        run('lost-'+name,args,b'',rc=1,env=env,stdout=full,stderr=full)
+        for count in sorted({0,1,len(data)//2,len(data)-1}):
+            def limit():
+                signal.signal(signal.SIGXFSZ,signal.SIG_IGN)
+                resource.setrlimit(resource.RLIMIT_FSIZE,(count,count))
+            with tempfile.TemporaryFile() as output:
+                run(f'{name}-limit{count}',args,b'',b'nproc: write error: File too large\n',1,env,
+                    stdout=output,preexec_fn=limit)
+                output.seek(0)
+                if output.read()!=data[:count]:
+                    raise ValueError(('wrong write prefix',name,count))
+        for order in ('close','drain','nonblock'):
+            with boundary.deadline((cmd,name,order)) as task:
+                reader,writer,pad = boundary.filled(task)
+                if order=='nonblock':
+                    os.set_blocking(writer.fileno(),False)
+                job = task.enter_context(subprocess.Popen([*cmd,*args],env=env,stdin=idle,
+                    stdout=writer,stderr=subprocess.PIPE,restore_signals=False))
+                task.callback(job.kill)
+                writer.close()
+                if order=='nonblock':
+                    job.wait(timeout=5)
+                else:
+                    boundary.stalled(job,'nproc',1)
+                    peer = subprocess.run(cmd+['--ignore=1'],env={'OMP_NUM_THREADS':'6'},stdin=idle,
+                                          capture_output=True,timeout=5)
+                    if (peer.returncode,peer.stdout,peer.stderr,job.poll())!=(0,b'5\n',b'',None):
+                        raise ValueError(('peer',cmd,peer))
+                if order=='close':
+                    reader.close()
+                received = b'' if reader.closed else boundary.drain(reader,pad)
+                _,err = job.communicate()
+                reason = 'Broken pipe' if order=='close' else 'Resource temporarily unavailable'
+                want = ((0,data,b'') if order=='drain' else
+                        (1,b'',f'nproc: write error: {reason}\n'.encode()))
+                result(name+'-'+order,(job.returncode,received,err),want)
+
+    # Hold an invalid-number report on fd 2 and verify an independent
+    # caller can finish. Losing stderr cannot convert failure to success.
+    for order in ('drain','close','nonblock'):
+        with boundary.deadline((cmd,'diagnostic',order)) as task:
+            reader,writer,pad = boundary.filled(task)
+            if order=='nonblock':
+                os.set_blocking(writer.fileno(),False)
+            job = task.enter_context(subprocess.Popen(cmd+['--ignore=-1'],env={},stdin=idle,
+                stdout=subprocess.PIPE,stderr=writer,restore_signals=False))
+            task.callback(job.kill)
+            writer.close()
+            if order=='nonblock':
+                job.wait(timeout=5)
+            else:
+                boundary.stalled(job,'nproc',2)
+                run('diagnostic-peer-'+order,['--all'])
+                if job.poll() is not None:
+                    raise ValueError('diagnostic did not stay blocked')
+            if order=='close':
+                reader.close()
+            received = b'' if reader.closed else boundary.drain(reader,pad)
+            out,_ = job.communicate()
+            result('diagnostic-'+order,(job.returncode,out,received),
+                   (1,b'',invalid(b'-1') if order=='drain' else b''))
+
+
+HELP = b"""Usage: nproc [OPTION]...
+Print the number of processing units available to the current process,
+which may be less than the number of online processors.
+If the 'OMP_NUM_THREADS' or 'OMP_THREAD_LIMIT' environment variables are set,
+then they will determine the minimum and maximum returned value respectively.
+
+      --all
+         print the number of installed processors,
+         disregarding any OpenMP environment variables, or CPU quotas.
+      --ignore=N
+         if possible, exclude N processing units.
+         The result is guaranteed to be at least 1.
+      --help
+         display this help and exit
+      --version
+         output version information and exit
+
+Report Rustbox nproc issues at https://github.com/atlury/rustbox/issues
+"""
+VERSION = booleans.information('nproc','--version').replace(b'Jim Meyering',b'Giuseppe Scrivano')

@@ -60,7 +60,7 @@ def tlc(name):
     if "Model checking completed. No error has been found." not in text or not match:
         raise RuntimeError(f"incomplete model check in {log}")
     print(name, "TLC passed", match[1], "states", flush=True)
-    flags = {"Printenv":"FlushEach", "ContextRead":"KeepSample", "BackupRace":"NoReplace", "DeniedPeer":"NoRollback", "DirectoryOperand":"Recheck",
+    flags = {"ProcessorSample":"KeepSample", "Printenv":"FlushEach", "ContextRead":"KeepSample", "BackupRace":"NoReplace", "DeniedPeer":"NoRollback", "DirectoryOperand":"Recheck",
              "EntryRace":"Atomic", "MoveExchange":"Atomic", "MoveBatch":"RenameLocal", "FollowAppend":"Pinned",
              "StagedReplace":"Staged", "StageFailure":"CleanupSibling", "LinkMetadata":"Pinned"}
     if name in flags:
@@ -103,7 +103,8 @@ def tlc(name):
                     out / "DirectoryOperand.Guard.log", expected=12)
         if "Invariant Preserved is violated" not in trace:
             raise RuntimeError("missing file-only removal failure")
-    waits = {"Printenv":[("Stuck","ReturnError")],
+    waits = {"ProcessorSample":[("Stuck","ReturnError")],
+             "Printenv":[("Stuck","ReturnError")],
              "ContextRead":[("Stuck","ReturnError")],
              "WriterProgress":[("Stuck","DrainBeforeJoin"), ("Held","UnlockOnExit"),
                               ("WouldBlock","ReturnOnWouldBlock")],

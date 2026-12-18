@@ -9,7 +9,7 @@ if len(sys.argv) not in (3,4):
     sys.exit('review.py SWEEP MODELS [STAGE]')
 sweep, proofs = map(Path, sys.argv[1:3])
 installed = inventory(Path(sys.argv[3]).resolve()) if len(sys.argv)==4 else None
-for model in ('Printenv','ContextRead','EncodingPipe','FlushBatch','CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+for model in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','FlushBatch','CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
     for suffix in ('.tla','.cfg'):
         src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
         if src.read_bytes() != (proofs/model/src.name).read_bytes():
@@ -438,11 +438,11 @@ for name,group in sorted(rows.items()):
         regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
     if name=='sed':
         regular.append('9 branch input checks')
-    if name=='nproc':
-        regular.append('352 processor count, affinity, quota, OpenMP and delivery checks')
-        race += ' + separate affinity masks while output blocked'
-        fault += ' + unavailable, malformed and oversized CPU lists'
-        progress += ' + bounded CPU list and independently serviced caller'
+    if name in ('nproc','rustbox-env','rustbox-primitives'):
+        regular.append('916 nproc checks across four routes including options, quotas and delivery')
+        race += ' + separate affinity and quota samples before and after blocked nproc writes'
+        fault += ' + invalid nproc options, unavailable CPU data, short writes and lost diagnostics'
+        progress += ' + bounded CPU samples, independent caller and fair ProcessorSample model'
     if name=='printenv':
         regular.append('468 environment, selection, display and delivery checks')
         race += ' + independent environments while output blocked'

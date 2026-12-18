@@ -25,14 +25,15 @@ def check(folder,reason=None,proofs=models):
 check(sweep)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
-    for name in ('Printenv','ContextRead','EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+    for name in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
         (root/name).symlink_to(models/name)
         for log in models.glob(name+'.*.log'):
-            if name in ('Printenv','ContextRead','EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+            if name in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
                 (root/log.name).write_bytes(log.read_bytes())
             else:
                 (root/log.name).symlink_to(log)
-    for name,tags in [('Printenv',('tlc','Replace','Stuck')),
+    for name,tags in [('ProcessorSample',('tlc','Replace','Stuck')),
+                      ('Printenv',('tlc','Replace','Stuck')),
                       ('ContextRead',('tlc','Replace','Stuck')),
                       ('EncodingPipe',('tlc','Stuck','Write')),
                       ('FlushBatch',('tlc','Pinned','ReleaseAll','Stuck')),
@@ -62,7 +63,12 @@ with TemporaryDirectory() as tmp:
                        'nproc 2-over-limit-all pass','nproc 3-full pass','nproc 2-minimum pass',
                        'nproc 0-bad-limit pass','nproc 1-bad-list pass','nproc 3-parent-default pass',
                        'nproc 0-child-ignore pass','nproc 1-fraction-default pass','nproc 0-conflict pass',
-                       'nproc 2-quota-bad-period-available pass','nproc 3-quota-too-large-all pass'):
+                       'nproc 2-quota-bad-period-available pass','nproc 3-quota-too-large-all pass',
+                       'nproc 2-quota-tighten pass','nproc 3-quota-relax pass',
+                       'nproc 0-bad-quota-help pass','nproc 2-bad-quota-ignore pass',
+                       'nproc 1-cli-ignore6-missing pass','nproc 2-cli-huge pass',
+                       'nproc 0-cli-version-limit303 pass','nproc 1-cli-wide-limit20 pass',
+                       'nproc 3-cli-diagnostic-close pass','nproc 0-cli-default-nonblock pass'):
             if marker not in source:
                 sys.exit('missing control marker '+marker)
             (root/log).write_text(source.replace(marker,marker+'X',1))
