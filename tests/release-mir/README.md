@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,336 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,338 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -38,11 +38,11 @@ returns on failure. The guest separately checks that a duplicate user
 leaves three real files unchanged. Neither covers every possible I/O error.
 
 All 325 PID 1 bodies in those groups also have [compiled path
-checks](#pid-1-graph-contracts). The remaining 3,011 belong to 38 other
+checks](#pid-1-graph-contracts). The remaining 3,013 belong to 38 other
 groups, including [100 archive command bodies](#archive-command-paths)
 with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
-43 groups and reports the 1,772 outside the PID 1 and Try subsets
+43 groups and reports the 1,774 outside the PID 1 and Try subsets
 separately.
 
 Other readers check properties such as expression equivalence under
@@ -564,10 +564,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,332 | 14,332 |
-| Blocks | 276,493 | 276,475 |
-| Blocks in bodies with local checks | 276,493 | 276,475 |
-| Acyclic bodies | 12,458 | 12,459 |
+| Function bodies | 14,334 | 14,334 |
+| Blocks | 276,520 | 276,502 |
+| Blocks in bodies with local checks | 276,520 | 276,502 |
+| Acyclic bodies | 12,460 | 12,461 |
 | Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -622,16 +622,16 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,332 | 14,332 |
-| Block and flag combinations | 292,059 | 292,041 |
-| Explicit non-consuming uses including value returns | 234,656 | 234,466 |
-| Consuming uses including whole drops | 226,235 | 226,225 |
+| Functions | 14,334 | 14,334 |
+| Block and flag combinations | 292,086 | 292,068 |
+| Explicit non-consuming uses including value returns | 234,678 | 234,488 |
+| Consuming uses including whole drops | 226,246 | 226,236 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
-| Blocks in the 1,772-body subset | 70,026 | 70,013 |
-| Independently rejected mutations in that subset | 1,772 | 1,772 |
+| Blocks in the 1,774-body subset | 70,052 | 70,039 |
+| Independently rejected mutations in that subset | 1,774 | 1,774 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
-bodies with Try paths and 1,772 with neither. Of the latter, 1,768 have a
+bodies with Try paths and 1,774 with neither. Of the latter, 1,770 have a
 reachable operand use. The negative run invalidates that slot immediately
 before the use and recomputes the incoming facts. The other four
 (`byteError`, `paths`, `cold` and `debugFits`) must be bare unit-like
@@ -671,7 +671,7 @@ fail on a concrete boundary case.
 | Comparison defined in a different block | 401 | 396 |
 | Distinct bodies | 1,070 | 1,069 |
 
-The 1,772-body subset contributes 2,051 sites in 433 bodies on each
+The 1,774-body subset contributes 2,051 sites in 433 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
 block and its theorem. These are properties of emitted checks, assuming
 Rust comparison, layout and control-transfer semantics and stable operands
@@ -681,13 +681,13 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,643 bodies per target, `Flow.result` checks that the return place
+For 12,645 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
 orders right-hand operands before the store. A call writes its destination
 on the normal edge. The verifier rejects a read added before the first
-assignment and a move inserted before return. Of these bodies, 12,626
+assignment and a move inserted before return. Of these bodies, 12,628
 have an explicit assignment. The remaining 17 have no normal return
 instruction. The 1,689 unit or unit-like bodies are excluded.
 
@@ -701,19 +701,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,430 ARM64 and 7,428 x86_64
+[The error reader](residual.py) checks all 7,429 ARM64 and 7,427 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,328 and 5,327 cases respectively. The remaining successful
+Continue in 5,327 and 5,326 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,812 bodies on each target there are 7,416
-conversions on ARM64 and 7,414 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,812 bodies on each target there are 7,415
+conversions on ARM64 and 7,413 on x86_64. Of these, 200 use constant Err
 and 605 use None on each target. The two new None conversions in
 `parse_f80` check the decimal field slice and the index of the separator
 in its translated copy. The two extra payload transfers are in
@@ -2077,8 +2077,8 @@ shadow. The guest checked mode 0600 on shadow.
 
 ## Platform operations
 
-The [reader](sysplatform.py) checks 185 graphs, 7,706 ARM64 blocks and
-7,707 x86_64 blocks, with 70 x86_64 graph variants. Of 97 promoted
+The [reader](sysplatform.py) checks 187 graphs, 7,726 ARM64 blocks and
+7,727 x86_64 blocks, with 70 x86_64 graph variants. Of 98 promoted
 constants, one poll list differs on x86_64. The comparison substitutes
 that exact line once. The [claims](Platform.lean.in) include terminal
 settings, publication decisions, partition entry offsets, worker counts
@@ -2267,7 +2267,7 @@ regular files.
 
 ## File utilities and streaming codecs
 
-The [reader](utilities.py) checks 109 graphs, 8,831 blocks and 160 promoted
+The [reader](utilities.py) checks 109 graphs, 8,840 blocks and 160 promoted
 constants. Ten graphs differ on x86_64. It also verifies that the four
 SHA-2 callbacks each pass the entire chunk to the expected update method
 once before returning success. The [local claims](Utilities.lean.in)
@@ -2473,7 +2473,7 @@ for byte examples, process isolation, model bounds and operating assumptions.
 
 ### Directory and terminal observations
 
-The [reader](context_path.py) checks seven release bodies in Utilities,
+The [reader](context_path.py) checks ten release bodies in Utilities,
 Platform and SystemCalls. It projects the `pwd` and `tty` command loops,
 startup paths for metadata and terminal access, the terminal name result,
 logical directory validation, dot-component scanning and the Linux
@@ -2481,11 +2481,13 @@ getcwd retry path. It checks the syscall number for each architecture,
 the terminal descriptor, the actual stat comparison slots in each layout,
 option decisions, return codes and output edges.
 
-The [14 theorems](ContextPath.lean.in) include the last-flag rule, fallback
+The [17 theorems](ContextPath.lean.in) include the last-flag rule, fallback
 and diagnostic ordering, exact dot and dot-dot boundary tests, the decreasing
 scan remainder, the NUL adjustment and the increasing buffer sizes from
 256 to 4,096. Silent terminal status is independent of name lookup success.
-Each architecture rejects 52 changed decisions, including comparing the
+The projection follows the window query on stdin, the ENOTTY branch
+and propagation of other probe errors through startup to status 4.
+Each architecture rejects 61 changed decisions, including comparing the
 wrong stat field, ignoring terminal detection, retrying the wrong error,
 failing to advance the scan and returning the nonterminal code after a
 failed write.
@@ -2504,14 +2506,14 @@ The [reader](terminal_path.py) matches the ConsoleTools graph and
 checks both five-byte names through the compiled dispatch switches.
 It verifies the promoted names, empty input list and `sane` argument.
 From the shared entry it projects the help comparison, command test,
-argument checks, confinement branches, input terminal test, mode
-change and writes. Output constants come from the MIR byte literals.
+argument checks, confinement branches, stdin window query, probe error
+return, mode change and writes. Output constants come from the MIR byte literals.
 
-The [seven theorems](TerminalPath.lean.in) check the decision table,
+The [nine theorems](TerminalPath.lean.in) check the decision table,
 exact messages and control sequences, the `clear` grammar for arbitrary
 argument lists, independent choices, early errors, a four-event bound
 and payload sizes within the assumed pipe limit. On each target the
-positive witnesses hold and all 18 individual mutations fail. They
+positive witnesses hold and all 24 individual mutations fail. They
 include accepting invalid options, skipping a mode change, continuing
 after failed setup and swapping control bytes.
 
@@ -2519,8 +2521,16 @@ Assume standard equality and slice operations and supplied service
 results. The common dispatch, normal return and output proofs handle
 the surrounding call and write outcomes. Pipe atomicity is a kernel
 assumption. The [installed tests](../qualification/README.md#terminal-commands)
-check both orderings as permitted outcomes. Terminal attribute changes
-are represented by one service event. The `reset` review remains open.
+check both orderings as permitted outcomes.
+
+The console projection treats the mode change as one service event.
+Two separate Platform projections follow the TCGETS result and the
+choice of TCSETS or TCSETSW. A failed update returns before readback.
+A failed readback or a mismatch in any flag word, the line discipline
+or the first 19 control bytes prevents success. These claims assume
+the supplied comparison results. They do not derive the requested
+settings from the mode table, guarantee atomic updates across callers
+or establish progress during a drain. Both reviews remain open.
 
 ### Session listings
 

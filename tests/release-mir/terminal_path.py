@@ -32,7 +32,25 @@ def extract(c):
                        130:('allowed',0,1),135:'empty'},
                     {92:'usage',98:'probe',112:'error',103:'sane',107:'error',
                      113:'restore',126:'invalid',128:'streams',132:'error',136:'all',137:'screen',138:'send'},81)
-    return dict(route=route,helpArg=literal(81,-1),shortArg=literal(121,-1),usage=literal(92),
+    read,write = c['rawState'],c['setTerm']
+    require('const 21505_i32' in read[2][-1] and '::Err(move _7)' in read[5][0],True)
+    require('::Ok(move _8)' in read[6][1],True)
+    require((write[2][0],write[3][0]),('_7 = const 21507_i32;','_7 = const 21506_i32;'))
+    require('ioctl(move _6, move _7, copy _3)' in write[4][-1],True)
+    for block in (read[3],write[5]):
+        require('Lt(' in block[0] and 'const 0_i32' in block[0],True)
+    require('::Err(move _8)' in write[7][0] and '::state(' in write[8][-1],True)
+    require('::from_residual(' in write[13][-1],True)
+    for pc,field in ((17,0),(19,1),(21,3),(23,2),(30,4)):
+        require(f'(_14.{field}:' in write[pc][0] and 'Ne(' in write[pc][-2],True)
+    for pc in (25,26):
+        require('.5:' in write[pc][0] and 'end: 19_usize' in write[pc][-1],True)
+    require('::ne(' in write[27][-1],True)
+    require('::Err(22_i32)' in write[32][0] and '::Ok(())' in write[33][0],True)
+    raw = project(read,{3:'failed'},{2:'read',5:'error',6:'ok'})
+    update = project(write,{1:'drain',5:'failed',10:'lost',17:'i',19:'o',21:'l',23:'c',28:'cc',30:'line'},
+                     {2:'wait',3:'now',4:'apply',7:'error',8:'read',13:'error',32:'mismatch',33:'ok'})
+    return dict(raw=raw,update=update,route=route,helpArg=literal(81,-1),shortArg=literal(121,-1),usage=literal(92),
                 restore=literal(113),allBytes=literal(136),screen=literal(137),error=str(list(message.encode())))
 
 
@@ -51,11 +69,20 @@ def validate(arch,files,out):
             index, = re.findall(r'\[(\d+) of 5\]',p[pc][-1])
             tests[pc] = name[int(index)]
         require(project(p,tests,{},0,{81:'terminal'}),'terminal')
-    verify(arch,out,'TerminalPath',code,hits,extract,'console',changes)
+    states,more = group(files,arch,'Platform',2,__name__,{'rawState','setTerm'}.__contains__)
+    code.update(states)
+    hits.update(more)
+    verify(arch,out,'TerminalPath',code,hits,extract,'rawState',changes)
     return hits
 
 
 changes = (
+    ('rawState',3,'bb4','bb6','raw true = [.read,.error]'),
+    ('setTerm',1,'bb2','bb3','update true true false false false false false false false = [.wait,.apply,.error]'),
+    ('setTerm',5,'bb6','bb8','update false true false false false false false false false = [.now,.apply,.error]'),
+    ('setTerm',10,'bb13','bb12','update true false true false false false false false false = [.wait,.apply,.read,.error]'),
+    ('setTerm',28,'bb29','bb30','update true false false false false false false true false = [.wait,.apply,.read,.mismatch]'),
+    ('setTerm',30,'bb31','bb33','update true false false false false false false false true = [.wait,.apply,.read,.mismatch]'),
     ('console',91,'bb92','bb94','route false true false false true false true = [.usage]'),
     ('console',95,'bb115','bb96','route false false true false true false true = [.streams,.all,.send]'),
     ('console',97,'bb116','bb98','route true false false true true false true = [.invalid]'),

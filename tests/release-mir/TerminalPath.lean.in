@@ -11,9 +11,22 @@ def restore : Bytes := @restore@
 def errorMsg : Bytes := @error@
 inductive Step where
   | usage | probe | error | sane | restore | invalid | streams | all | screen | send
+  | read | wait | now | apply | mismatch | ok
   deriving DecidableEq
 abbrev Trace := List Step
 def route (reset help empty short allowed tty changed : Bool) : Trace := @route@
+
+def raw (failed : Bool) : Trace := @raw@
+def update (drain failed lost i o l c cc line : Bool) : Trace := @update@
+
+theorem rawState : ∀ failed, raw failed = [.read, if failed then .error else .ok] := by decide
+
+theorem setTerm : ∀ drain failed lost i o l c cc line,
+    update drain failed lost i o l c cc line =
+      (if drain then .wait else .now) :: .apply ::
+      (if failed then [.error] else
+        [.read, if lost then .error else if i || o || l || c || cc || line then .mismatch else .ok]) := by
+  decide
 
 theorem console : ∀ reset help empty short allowed tty changed,
     route reset help empty short allowed tty changed =
