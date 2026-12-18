@@ -61,6 +61,12 @@ def files():
     os.link('dst','alias')
 
 
+if sys.argv[2:]==['--map-slots']:
+    import slot_cli
+    slot_cli.check(stage,workspace,snapshot,record,env)
+    print('SLOT_CASES',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--mcookie-operations']:
     nr = 278 if os.uname().machine=='aarch64' else 318
     def valid(value):

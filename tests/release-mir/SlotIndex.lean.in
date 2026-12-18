@@ -1,0 +1,21 @@
+import Std
+namespace Checked
+
+def empty : List Nat := [@empty@]
+def deleted : List Nat := [@dead@]
+def live (index : Nat) := !(empty ++ deleted).contains index
+
+theorem agreement :
+    empty = List.replicate 6 (2^64-1) ∧ deleted = List.replicate 6 (2^64-2) := by decide
+
+-- A Rust Vec has at most isize::MAX bytes. Each arena entry includes a
+-- u64 hash, even if both key and value have zero size.
+theorem distinct (index entries : Nat) (bound : 8*entries < 2^63) (mem : index < entries) :
+    live index = true := by
+  have a : index ≠ 2^64-1 := by omega
+  have b : index ≠ 2^64-2 := by omega
+  simp [live,agreement.1,agreement.2,a,b]
+
+theorem moved (index last : Nat) (bound : 8*(last+1) < 2^63) (swap : index < last) :
+    live last = true ∧ live index = true :=
+  ⟨distinct _ _ bound (by omega), distinct _ _ bound (by omega)⟩

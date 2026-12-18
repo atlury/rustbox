@@ -33,3 +33,26 @@ def validate(arch, files, out):
              "readRun batch batchUnique merge winner mergeUnique budget runSort sort useScratch scratchRef topo "
              "uniqKey runUniq groupUniq emitUniq").split()
     return certify(arch, out, files, "ordertools", "OrderTools", "OrderConstants", crates, 58, names, scope=scope)
+
+
+def slots(arch,files,out):
+    """Read the slot sentinels independently at every probe and deletion."""
+    import re
+    from launch_path import group, verify
+    probes = {'rehash':(15,), 'get':(7,9), 'getMut':(7,9),
+              'insert':(5,14), 'getInsert':(5,16), 'remove':(7,9,16)}
+    code,_ = group(files,None,'OrderTools',len(probes),__name__,probes.__contains__)
+    def markers(c):
+        empty,dead = [],[]
+        for name,pcs in probes.items():
+            for i,pc in enumerate(pcs):
+                pat = r'const (\d+)_usize' if i==2 else r'\[(\d+): bb'
+                value, = re.findall(pat,c[name][pc][0 if i==2 else -1])
+                (dead if i else empty).append(value)
+        return dict(empty=','.join(empty),dead=','.join(dead))
+    changes = []
+    for name,pcs in probes.items():
+        for i,pc in enumerate(pcs):
+            old = 2**32-1-int(i!=0)
+            changes.append((name,(pc,0) if i==2 else pc,str(2**64-1-int(i!=0)),str(old),f'live {old} = true'))
+    verify(arch,out,'SlotIndex',code,{},markers,'agreement',changes)

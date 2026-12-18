@@ -57,7 +57,7 @@ def contract(owner,method):
     if owned:
         start = f"_3 = move {entries}; _2 = <{vec} as IntoIterator>::into_iter(move _3) =>\n"
         it = f"alloc::vec::IntoIter<{elem}>"
-        stop = f"drop(({prefix}.0: alloc::vec::Vec<u32>)) =>\n"
+        stop = f"drop(({prefix}.0: alloc::vec::Vec<usize>)) =>\n"
     else:
         m,op,ref = ("Mut","_mut","&mut ") if mutable else ("","","&")
         start = (f"_4 = {ref}{entries}; _3 = <{vec} as Deref{m}>::deref{op}(move _4) =>\n"
