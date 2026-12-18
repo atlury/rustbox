@@ -2670,12 +2670,20 @@ fraction, one-digit scaling, field boundary and both final arithmetic
 failure branches. These checks assume the digit loop supplies the stated
 values. They do not prove clock accuracy or the final formatted line.
 
-The [38 theorems](UsersPath.lean.in) include preservation of duplicate
+For `who`, a boot record stores the timestamp in an option. The
+[reader](users_path.py) checks the initial state, captured slot and
+assignment. A recorded value suppresses inference for every timestamp,
+including the minimum signed second. Without a record the fallback
+requires a boot request or all records, no terminal filter and an
+available kernel time. The proof assumes the caller supplies those
+flag values correctly.
+
+The [40 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 89 individual changes, including accepting another
+the loop. Each target rejects 94 individual changes, including accepting another
 operand pair, ignoring the terminal when counting, bypassing the
 live type check, continuing after confinement fails, accepting
 an unexpected probe error as a live session, dropping a permission-denied
@@ -2702,9 +2710,9 @@ progress and immediate propagation of write errors.
 
 Check the native field ranges, NUL test, display order, widths,
 padding, printable byte mapping and address choice. On x86_64 the
-record reader widens the raw seconds without sign extension. The
-renderer converts the low word to a signed integer before converting
-to UTC. The proof recovers every signed 32-bit value from its residue.
+shared reader decodes signed little-endian seconds and widens them
+to 64 bits before the visit. The dump passes this value directly to the
+UTC converter. The proof recovers every signed 32-bit value from its residue.
 ARM64 passes the native signed seconds through. These checks assume
 the ABI layout, Rust slice and formatting semantics, address formatting
 and UTC calendar conversion. They do not validate the contents of a

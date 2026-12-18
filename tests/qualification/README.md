@@ -475,7 +475,7 @@ four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 envi
 six native session dump and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 402 partial rows cover 11 [map index checks](#map-indices),
+The 410 partial rows cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -486,7 +486,7 @@ for `cp` and `mv`, five [move operations](#move-identity),
 48 [parallel encodes](#compression-workers),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
-[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields) and 36
+[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields) and 44
 for [session listings](#session-listings).
 All four dimensions remain open on each of these rows. Of the 284
 incomplete inventories in 31 families, 59 have partial rows and 159 have
@@ -1018,7 +1018,7 @@ produce 05:30 and 18:00 respectively at the same instant.
 ### Uptime
 
 Run [the installed cases](uptime_cli.py) with `--uptime-operations` on
-each profile and ABI. The [reader](users_cases.py) requires 16 cases on
+each profile and ABI. The [reader](users_cases.py) requires 18 cases on
 each of four routes and the digest of the executable on each route.
 
 **Clock selection.** Bracket each invocation with independent readings of
@@ -1055,12 +1055,27 @@ The [users checks](users_cli.py) run in the disposable guest with an
 unused `/var/run/utmp`. Invoke `--users-operations` for each installation.
 Exercise `users` directly, through `rustbox-env`, through
 `rustbox-primitives` and through both. The [reader](users_cases.py)
-requires 74 results per route plus four for each of the two routes to
-`utmpdump`, with the corresponding executable digests. Require 304 checks per
+requires 78 results per route plus four for each of the two routes to
+`utmpdump`, with the corresponding executable digests. Require 320 checks per
 installation. A literal dash selects a file named `-`. An empty tail after
 `--` selects live input. A write lease stops a named reader after
 pinning. A second reader must return the replacement contents before
 the original is released.
+
+**Native timestamps.** At `3ca50500`, x86_64 widened the signed
+seconds field as unsigned. A pre-epoch session appeared decades later.
+In an explicit uptime archive a trailing boot at −1 displaced an
+earlier valid boot. Check a trailing zero separately. On ARM64 a real
+boot at the minimum signed second also triggered a second, inferred
+boot. At `53790b4b` all 40 x86_64 and eight ARM64 failures passed
+on the same files and routes. The native dump retained its UTC output.
+
+Check every line in `who`, `who -b` and `pinky -fq` against the guest
+UTC calendar on both sides of the epoch and at both signed 32-bit
+limits. Exercise times outside those limits on ARM64. For the native
+minimum, reduce the time modulo the Gregorian 400-year cycle before
+asking the guest for month, day, hour and minute. A live boot record
+must produce exactly one row even when the kernel also supplies a time.
 
 **Default input and explicit streams.** At `08b655d6` all 112 probes saw
 a FIFO reader at the implicit path. A nonblocking writer could connect
