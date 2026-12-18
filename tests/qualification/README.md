@@ -332,7 +332,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 717 incomplete or misattributed reports.
+to check rejection of 729 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -378,7 +378,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 465 distinct references on this candidate give 1,022 incomplete reviews.
+The 477 distinct references on this candidate give 1,046 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -410,7 +410,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `f53011b3` executable set, 754 contracts across 103 names pass all four checks.
+On the `f53011b3` executable set, 780 contracts across 104 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -427,14 +427,14 @@ for 70 names. [Concatenation](#concatenation) adds 62 beyond those two.
 [Stream checksums](#stream-checksums) add 38 beyond the two direct requests for `sum`.
 [Random identifiers](#random-identifiers) cover ten contracts.
 [Graph ordering](#graph-ordering) adds 30 beyond the two direct requests for `tsort`.
-Twenty-two names have complete scoped inventories. Five multicall names
+[Record reversal](#record-reversal) adds 26 on two routes.
+Twenty-three names have complete scoped inventories. Five multicall names
 account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
-21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering and five random identifier contracts.
+21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering, 13 record reversal and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 370 partial rows cover two [record reversal routes](#record-reversal),
-11 [map index checks](#map-indices),
+The 368 partial rows cover 11 [map index checks](#map-indices),
 four [host identifier routes](#host-identifier),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -448,8 +448,8 @@ for `cp` and `mv`, five [move operations](#move-identity),
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
 four for [terminal login fallback](#terminal-login-fallback) and 26
 for [session listings](#session-listings).
-All four dimensions remain open on each of these rows. Of the 288
-incomplete inventories in 31 families, 58 have partial rows and 164 have
+All four dimensions remain open on each of these rows. Of the 287
+incomplete inventories in 31 families, 57 have partial rows and 164 have
 no reviewed operations. The remaining 66 names have passing rows and open
 inventories. Of those, 57 use the shared help and version parser, seven
 are init aliases and the other two are `rust-init` and `rustbox-fs`.
@@ -664,38 +664,39 @@ direct information requests counted above.
 
 ### Record reversal
 
+The 13 contracts apply both to `rev` and to `rustbox-primitives rev`.
 Run `--rev-operations` in the [guest](rev_cli.py). The
-[reader](primitive_cases.py) requires 35 cases for `rev` and the same
-35 for `rustbox-primitives rev` per installation. All 280 passed twice
-at `f53011b3` with matching logs.
+[reader](primitive_cases.py) requires 52 cases per route and installation.
+All 416 passed twice at `f53011b3` with identical logs.
 
-* **Correctness.** Reverse bytes in the C locale and Unicode scalar
-  values in UTF-8. Compare with Python using `surrogateescape` for
-  invalid bytes. Include every Unicode scalar, every two-byte sequence, truncated sequences,
-  a combining mark and a four-byte character crossing a 64 KiB read
-  boundary at each interior byte. Check locale precedence, `-0`,
-  `--zero`, repeated flags, empty records and a final partial record.
+* **Correctness.** Use the first nonempty value of `LC_ALL`, `LC_CTYPE`
+  and `LANG`. A case-insensitive `utf-8` or `utf8` substring selects
+  Unicode scalars. Otherwise reverse bytes. Each undecodable byte
+  forms its own unit. Compare against Python with `surrogateescape`
+  for every scalar, every adjacent byte pair, truncations, a combining
+  mark and each split inside a four-byte character at a 64 KiB boundary.
+  Check LF and NUL, empty and unterminated records, option precedence,
+  abbreviations, repeated flags and `--`. Each operand starts a new record.
 * **Races.** Replace the second file while the first write is blocked.
   The original process must read the pinned file and a peer must see
-  the replacement. Check workspace contents and file identity.
+  the replacement. Check workspace contents, file identity and rejection
+  of an output alias through a hard link.
 * **Faults.** A missing first file stops output. A missing later file
-  leaves earlier output intact and stops before the next file. Reject
-  a directory or the output file as input. A read failure after a
-  complete record must leave only that record. Check full, nonblocking,
-  disconnected and one-byte sinks and both information flags.
-* **Deadlocks.** Exercise independent writers with the reader draining
-  and disconnecting in either order. A positive read reduces twice the
-  unread source length plus the buffered length. Consuming a delimiter
-  or nonempty chunk decreases the same measure.
+  preserves earlier output and stops before the next file. Reject
+  directories. A read error discards the pending record. A write error
+  can leave an accepted prefix. Check status, diagnostics, full and
+  nonblocking sinks, disconnection and one-byte writes.
+* **Deadlocks.** Require a complete record before EOF and withhold a
+  partial record until completion. Drain or disconnect independent
+  streams in either order. Each refill or chunk reduces twice the
+  unread length plus the buffered length. Each scan consumes at least
+  one byte of the record.
 
-The [compiled checks](../release-mir/rev_path.py) and
-[model](../release-mir/RevPath.lean.in) assume finite input, stable
-opened files, sufficient memory, fair scheduling and serviced streams.
-Reversing each cell in place and then reversing the record preserves
-the bytes in each cell in reverse cell order. The proof assumes a
-correct cell partition. The full link from locale selection and the
-scanner to that partition, and composition over arbitrary read
-boundaries and operand lists, remain open on both routes.
+The [implementation and model checks](../release-mir/README.md#utf-8-cell-widths-and-record-reversal)
+assume a fixed process environment, Linux descriptor semantics, stable
+opened contents, independent streams and sufficient memory for representable
+buffers. Input is finite, the first EOF ends that operand, scheduling is
+fair, interruptions are finite and I/O eventually returns or fails.
 
 ### Graph ordering
 

@@ -99,7 +99,7 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             partial.add((entry,' '.join((*args,'decimal fields'))))
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
-complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort'}
+complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev'}
 passed.update((name,op) for name in operations.help_replay.info_names for op in ('--help','--version'))
 for name in 'rust-init agetty getty crontab klogd logger syslogd udhcpc'.split():
     passed.update((name,op) for op in ('--version','--help'))
@@ -162,7 +162,10 @@ for prefix in ('','rustbox-text ','rustbox-primitives ','rustbox-primitives rust
 for route in ('ptx','rustbox-text ptx','rustbox-primitives ptx','rustbox-primitives rustbox-text ptx',
               'awk','gawk','bc','flex','m4','sed','shuf'):
     partial.add(tuple((route+' map indices').split(' ',1)))
-partial.update((('rev','reverse records'),('rustbox-primitives','rev reverse records')))
+for prefix in ('','rustbox-primitives '):
+    for op in ('--help','--version','invalid arguments','stdin and -','named file','operand lists and --',
+               'LF records','-0','--zero','repeated and abbreviated flags','byte locale','UTF-8 records','malformed UTF-8'):
+        passed.add(tuple((prefix+'rev '+op).split(' ',1)))
 partial.add(('sed','undefined branch before input'))
 partial.update((name,'preserve symlink ownership and times') for name in ('cp','mv'))
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
@@ -171,8 +174,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1412 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=754 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1435 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=780 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:

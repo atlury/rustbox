@@ -18,7 +18,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import ordertools, topology, rev_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
+import ordertools, topology, cell_path, rev_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -41,7 +41,7 @@ def implementation(arch,messages):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     ordertools.slots(arch,files,work)
-    for reader in (init_usage,ordertools,topology,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,ordertools,topology,cell_path,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -233,6 +233,33 @@ def checksums(name):
                 path = 'sumpath.byteCount '+('sumpath.chunksRead' if op.startswith(('CRC','SHA')) else
                                              'sumpath.checksum sumpath.errno')
                 yield ' '.join((*args,op)),'Stream checksums',(('open',path),('open',''),('open',path),('open',''))
+
+
+def reversal(name):
+    if name not in ('rev','rustbox-primitives'):
+        return
+    prefix = '' if name=='rev' else 'rev '
+    parse = ('revpath.options optionsteps.options optionsteps.priority optionsteps.shortOption '
+             'optionsteps.longOption optionsteps.info')
+    wait = 'optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
+    for op in ('--help','--version','invalid arguments'):
+        output = 'output.errorResult' if op=='invalid arguments' else 'output.returnedWrite'
+        yield prefix+op,'Record reversal',(
+            ('pass',parse+' '+output),('pass','output.scheduledReplies '+output),
+            ('pass',output+' file-results.write_all_sys_failure'),('pass',wait))
+    inputs = 'revpath.inputs revpath.operand catpath.source catpath.descriptor catpath.identityCheck'
+    cells = 'cellpath.selection cellpath.masks cellpath.next cellpath.agreement cellpath.partition'
+    read = 'revpath.input revpath.refill revpath.record revpath.boundary revpath.reads revpath.operands'
+    result = 'revpath.delimiters revpath.reversal revpath.send output.portStreams'
+    for op in ('stdin and -','named file','operand lists and --','LF records','-0','--zero',
+               'repeated and abbreviated flags','byte locale','UTF-8 records','malformed UTF-8'):
+        yield prefix+op,'Record reversal',(
+            ('pass',' '.join((parse,inputs,cells,read,result))),
+            ('pass',inputs+' revpath.operands output.scheduledReplies'),
+            ('pass',inputs+' '+read+' revpath.send output.portDiagnostic '
+                    'file-results.reader_read file-results.write_all_sys_failure'),
+            ('pass',wait+' cellpath.search cellpath.size cellpath.fits revpath.received revpath.consumed '
+                    'revpath.advance revpath.shorter revpath.readable revpath.allInputs'))
 
 
 def graph_ordering(name):
@@ -500,14 +527,7 @@ def contracts(name,covered):
         yield from concatenation(name)
         yield from checksums(name)
         yield from graph_ordering(name)
-        if name in ('rev','rustbox-primitives'):
-            prefix = '' if name=='rev' else 'rev '
-            read = 'revpath.operand revpath.input revpath.refill revpath.record revpath.boundary'
-            yield prefix+'reverse records','Record reversal',(
-                ('open','revpath.options revpath.delimiters '+read+' revpath.reversal revpath.send'),
-                ('open','revpath.inputs catpath.source catpath.descriptor catpath.identityCheck output.scheduledReplies'),
-                ('open',read+' revpath.send file-results.reader_read file-results.write_all_sys_failure'),
-                ('open','revpath.received revpath.consumed revpath.advance revpath.shorter output.servicedWrite'))
+        yield from reversal(name)
         for route in ('ptx','rustbox-text ptx','rustbox-primitives ptx','rustbox-primitives rustbox-text ptx',
                       'awk','gawk','bc','flex','m4','sed','shuf'):
             entry,*args = route.split()
@@ -747,7 +767,7 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        if name not in ('cat','sum','mcookie','tsort'):
+        if name not in ('cat','sum','mcookie','tsort','rev'):
             yield 'inventory open','Per-applet review',(('open',''),)*4
 
 
@@ -808,7 +828,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'initusage','ordertools','slotindex','topology','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
+                     'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

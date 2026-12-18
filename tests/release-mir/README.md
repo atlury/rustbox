@@ -3223,6 +3223,31 @@ three-way splits of a multilingual word count fixture, all octal byte
 escapes and option, signal, sleep and output boundaries. The installation
 hashes did not change.
 
+## UTF-8 cell widths and record reversal
+
+[CellPath](cell_path.py) projects the environment keys, locale tests,
+search bounds and UTF-8 decoder constants and guards from the optimized
+graphs. The [eight claims](CellPath.lean.in) compare the decoder with
+legal leading and continuation byte ranges for any four-byte window
+and remaining length. Overlong encodings, surrogates, values above
+U+10FFFF and truncations consume one byte. Every nonempty step fits and
+makes progress. Induction gives a partition of any record that flattens
+to the original bytes. The correspondence of the option chain, ASCII
+case folding and up to three unrolled continuation steps to the checked
+graphs is reviewed manually.
+
+[RevPath](rev_path.py) projects option, operand, refill, delimiter and
+write branches. Its [20 claims](RevPath.lean.in) include reversal of
+any list of cells by reversing within cells and then reversing the record.
+The read model takes a record renderer as a parameter. For any split
+into nonempty delimiter-free chunks and terminated records, successful
+output equals a byte-at-a-time specification across all operands. On
+failure the output is a prefix and no later operand runs. Connecting
+those transitions to the buffer operations and using the cell partition
+as input to reversal are manual steps. See the [installed checks and
+assumptions](../qualification/README.md#record-reversal). Each target
+rejected 20 scanner changes and 28 record handling changes.
+
 ## Init configuration
 
 [The reader](initconfig.py) checks the remaining 30 rustbox-init-core
