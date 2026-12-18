@@ -1,0 +1,36 @@
+import Std
+namespace Checked
+
+inductive Step where
+  | openTTY | read | error | sane | mark | next | update | ok
+  deriving DecidableEq
+def run (denied lost failed : Bool) : List Step := @route@
+def speed (x : BitVec 32) :=
+  if x &&& @mask@ == 0 then x ||| ((x &&& @baud@) <<< (@shift@ : Nat)) else x
+def cc : List Nat := @cc@
+def input (x : BitVec 32) : BitVec 32 := @input@
+def output (x : BitVec 32) : BitVec 32 := @output@
+def control (x : BitVec 32) : BitVec 32 := @control@
+def localFlags (x : BitVec 32) : BitVec 32 := @localFlags@
+
+theorem stty : ∀ denied lost failed, run denied lost failed =
+    if denied then [.openTTY,.error] else if lost then [.openTTY,.read,.error]
+    else [.openTTY,.read,.sane,.mark,.next,.update,if failed then .error else .ok] := by decide
+
+theorem termState (x : BitVec 32) : speed x =
+    if x &&& 0x100f0000 == 0 then x ||| ((x &&& 0x100f) <<< (16 : Nat)) else x := by rfl
+
+theorem termios (x : BitVec 32) :
+    input x = (x &&& ~~~0x7bc3) ||| 0x2102 ∧ output x = (x &&& ~~~0xffff) ||| 5 ∧
+    control x = (x &&& ~~~128) ||| 128 ∧ localFlags x = (x &&& ~~~0x19fff) ||| 0x8a3b := by
+  unfold input output control localFlags
+  simp only [BitVec.and_or_distrib_right, BitVec.and_assoc, BitVec.or_assoc]
+  repeat constructor
+
+theorem characters : cc = [3,28,127,21,4,0,1,0,17,19,26,0,18,15,23,22,0] := by decide
+
+theorem finished : ∀ denied lost failed,
+    (run denied lost failed).length ≤ 7 ∧
+    (run denied lost failed).dropWhile (fun e => decide (e ≠ .error ∧ e ≠ .ok)) =
+      [if denied || lost || failed then .error else .ok] := by
+  decide

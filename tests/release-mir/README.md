@@ -2509,8 +2509,8 @@ From the shared entry it projects the help comparison, command test,
 argument checks, confinement branches, stdin window query, probe error
 return, mode change and writes. Output constants come from the MIR byte literals.
 
-The [nine theorems](TerminalPath.lean.in) check the decision table,
-exact messages and control sequences, the `clear` grammar for arbitrary
+The [11 theorems](TerminalPath.lean.in) check the decision table,
+exact messages and control sequences, the `clear` and `reset` grammars for arbitrary
 argument lists, independent choices, early errors, a four-event bound
 and payload sizes within the assumed pipe limit. On each target the
 positive witnesses hold and all 24 individual mutations fail. They
@@ -2528,9 +2528,21 @@ Two separate Platform projections follow the TCGETS result and the
 choice of TCSETS or TCSETSW. A failed update returns before readback.
 A failed readback or a mismatch in any flag word, the line discipline
 or the first 19 control bytes prevents success. These claims assume
-the supplied comparison results. They do not derive the requested
-settings from the mode table, guarantee atomic updates across callers
-or establish progress during a drain. Both reviews remain open.
+the supplied comparison results.
+
+The [sane reader](sane_path.py) matches the release setting loop and
+projects the single validated `sane` token from device open to return.
+It reads the ordered 15 control entries, two explicit assignments, 72
+mode entries, flag selector and speed constants. The [five theorems](SanePath.lean.in)
+check the update path, speed normalization, all four 32-bit flag
+transformations for arbitrary words, the 17 character defaults and the
+final response. Lean reduces masks using bitwise distributivity and
+associativity. Both targets reject 12 changes to settings or branches.
+
+The reader assumes the matched loop operations, Rust slice iteration,
+one validated token and the stated service results. The installed
+checks cover actual option dispatch, partial changes and later writers.
+No proof makes the read-modify-write atomic or forces the device to drain.
 
 ### Session listings
 

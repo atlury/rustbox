@@ -456,7 +456,9 @@ for name,group in sorted(rows.items()):
         progress += ' + lock acquired after an observed retry and peer release'
     if name in ('stty','rustbox-env','rustbox-primitives'):
         regular.append('stty sane across all 36 terminal state bytes')
-        fault += ' + refused stty sane read and update preserve terminal settings'
+        race += ' + later changes survive a blocked stty sane diagnostic'
+        fault += ' + refused update preserves settings, locked ECHO leaves a reported partial change'
+        progress += ' + stty sane peer completed before diagnostic drain or disconnect'
     if name in ('clear','reset','rustbox-primitives'):
         regular.append('terminal command bytes, rejection grammar and raw pseudoterminal output')
         race += ' + separate replies and two blocked writers sharing one pipe'
@@ -464,7 +466,8 @@ for name,group in sorted(rows.items()):
         progress += ' + blocked, nonblocking and disconnected terminal command writers'
         if name!='clear':
             regular.append('reset applies sane and preserves unrelated terminal fields before output')
-            fault += ' + failed reset probe, read or set leaves attributes unchanged'
+            race += ' + reset never overwrites peer settings after entering output'
+            fault += ' + failed reset probe, read or set and locked ECHO readback mismatch'
     if name in ('users','rustbox-env','rustbox-primitives'):
         regular.append('sorted live and named session listings with duplicates')
         race += ' + users readers during fragmented input and replacement after the scan'

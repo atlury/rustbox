@@ -148,6 +148,8 @@ with TemporaryDirectory() as tmp:
                        'terminal 3-sane-failed-write pass','terminal 2-invalid-27 pass','terminal 1-shared pass',
                        'terminal 2-probe pass','terminal 3-read pass','terminal 2-set pass',
                        'terminal 4-sane pass','terminal 5-read pass','terminal 6-set pass','terminal 7-sane-high pass',
+                       'terminal 2-locked pass','terminal 3-restored-close pass','terminal 2-refused-drain pass',
+                       'terminal 4-pipe pass','terminal 5-locked pass','terminal 7-refused-close pass',
                        'terminal 0-invalid-signal pass','terminal 3-default-nonblock pass'):
             if marker not in source:
                 sys.exit('missing terminal command marker '+marker)

@@ -56,7 +56,7 @@ def check(stage,workspace,files,snapshot,record,env):
                 record('terminal',f'{i}-{label}',ok,(got,want))
 
             def modes(reply):
-                tests = [('read',termios.TCGETS),('set',termios.TCSETSW),('sane',None)]
+                tests = [('read',termios.TCGETS),('set',termios.TCSETSW),('locked',None),('sane',None)]
                 if name=='reset':
                     tests.insert(0,('probe',termios.TIOCGWINSZ))
                     tests.append(('sane-failed-write',None))
@@ -71,13 +71,23 @@ def check(stage,workspace,files,snapshot,record,env):
                     fcntl.ioctl(tty,termios.TCSETS,altered)
                     try:
                         prior = state(tty)
+                        if label=='locked':
+                            # Linux TIOCSLCKTRMIOS silently preserves ECHO during TCSETSW.
+                            fcntl.ioctl(tty,0x5457,attributes.pack(0,0,0,termios.ECHO,0,bytes(19)))
                         p = subprocess.run(cmd,env=env,timeout=5,stdin=tty,stderr=subprocess.PIPE,
                                            stdout=full if label=='sane-failed-write' else subprocess.PIPE,
                                            preexec_fn=fail_stdin_ioctl(request) if request else None)
                         after = state(tty)
                     finally:
+                        if label=='locked':
+                            fcntl.ioctl(tty,0x5457,bytes(attributes.size))
                         fcntl.ioctl(tty,termios.TCSETS,attributes.pack(*initial))
-                    if request:
+                    if label=='locked':
+                        partial = list(sane(prior))
+                        partial[3] &= ~termios.ECHO
+                        result(label,(p.returncode,p.stdout,p.stderr,after),
+                               (1,b'',b"stty: 'standard input': Invalid argument\n",tuple(partial)))
+                    elif request:
                         error = (b'reset: standard input: Linux errno 5\n' if label=='probe' else
                                  b"stty: 'standard input': Input/output error\n")
                         result(label,(p.returncode,p.stdout,p.stderr,after),(1,b'',error,prior))
@@ -85,8 +95,47 @@ def check(stage,workspace,files,snapshot,record,env):
                         want = (0,reply,b'') if label!='sane-failed-write' else (1,b'',b'write: Linux errno 28\n')
                         result(label,(p.returncode,p.stdout or b'',p.stderr,after),(*want,sane(prior)))
 
+                for refused in ([False,True] if name=='reset' else [True]):
+                    for close in (False,True):
+                        label = ('refused-' if refused else 'restored-')+('close' if close else 'drain')
+                        with boundary.deadline((cmd,label)) as held:
+                            initial = state(tty)
+                            held.callback(fcntl.ioctl,tty,termios.TCSETS,attributes.pack(*initial))
+                            terminal.setraw(tty)
+                            prior = state(tty)
+                            reader,writer,pad = boundary.filled(held)
+                            task = held.enter_context(subprocess.Popen(cmd,env=env,stdin=tty,restore_signals=False,
+                                stdout=subprocess.PIPE if refused else writer,
+                                stderr=writer if refused else subprocess.PIPE,
+                                preexec_fn=fail_stdin_ioctl(termios.TCSETSW) if refused else None))
+                            held.callback(task.kill)
+                            writer.close()
+                            boundary.stalled(task,name,2 if refused else 1)
+                            blocked = state(tty)
+                            # A later successful update must survive either outcome of the first write.
+                            peer = subprocess.run([stage/'stty','sane' if refused else '-echo'],env=env,
+                                                  stdin=tty,capture_output=True,timeout=4,check=True)
+                            expected = list(sane(prior))
+                            if not refused:
+                                expected[3] &= ~termios.ECHO
+                            changed = state(tty)
+                            if task.poll() is not None or peer.stdout or peer.stderr:
+                                raise ValueError((cmd,label,peer))
+                            if close:
+                                reader.close()
+                            data = b'' if close else boundary.drain(reader,pad)
+                            out,err = task.communicate()
+                            got = blocked,changed,state(tty),task.returncode,data,out or b'',err or b''
+                        message = b"stty: 'standard input': Input/output error\n" if refused else reply
+                        diag = b'write: Linux errno 32\n' if close and not refused else b''
+                        result(label,got,(prior if refused else sane(prior),tuple(expected),tuple(expected),
+                                          int(refused or close),b'' if close else message,b'',diag))
+
             if name=='stty':
                 cmd.append('sane')
+                p = subprocess.run(cmd,stdin=idle,env=env,capture_output=True,timeout=5)
+                result('pipe',(p.returncode,p.stdout,p.stderr),
+                       (1,b'',b"stty: 'standard input': Inappropriate ioctl for device\n"))
                 modes(b'')
                 continue
 

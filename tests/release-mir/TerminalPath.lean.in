@@ -68,6 +68,20 @@ theorem clearCLI (args : List Bytes) (allowed tty changed : Bool) :
     rw [h',k',ite_eq_right h,ite_eq_right ne,ite_eq_right k]
     rfl
 
+theorem resetCLI (args : List Bytes) (allowed tty changed : Bool) :
+    invoke true args allowed tty changed =
+      if args = [[45,45,104,101,108,112]] then [.usage] else
+      if args ≠ [] then [.invalid] else if !allowed then [.probe,.error] else
+      if !tty then [.probe,.restore] else [.probe,.sane,if changed then .restore else .error] := by
+  unfold invoke
+  rw [console,bytes.1]
+  cases args <;> simp
+
+theorem resetFinish : ∀ help empty short allowed tty changed,
+    let actions := route true help empty short allowed tty changed
+    let output := actions.dropWhile (fun e => decide (e = .probe ∨ e = .sane))
+    output.length = 1 ∧ .sane ∉ output := by decide
+
 theorem isolation (a b : List Bytes) (x y t u : Bool) :
     (invoke false a x t u, invoke false b y u t) = (expected a x,expected b y) := by
   rw [clearCLI,clearCLI]

@@ -305,7 +305,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 526 incomplete or misattributed reports.
+to check rejection of 538 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -350,7 +350,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes each terminal command
 advertisement and suppresses each referenced proof on each architecture.
-The 319 distinct references on this candidate give 647 incomplete reviews.
+The 326 distinct references on this candidate give 662 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -382,7 +382,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `d73ebe81` executable set, 316 contracts pass all four checks.
+On the `d73ebe81` executable set, 326 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -390,14 +390,15 @@ commands account for 17. The entry and identity table covers
 [directory and terminal observations](#directory-and-terminal-observations)
 cover 76, [environment output](#environment-output) covers 40,
 [processor counts](#processor-counts) cover 40 and
-[echo output](#echo-output) covers 52. The two routes for
-[clear](#terminal-commands) cover eight. Seventeen names have complete
+[echo output](#echo-output) covers 52. The [terminal commands](#terminal-commands)
+cover eight `clear`, six `reset` and four `stty sane` contracts.
+Eighteen names have complete
 scoped inventories. Four multicall names account for 30 processor, 39 echo,
-four clear, 30 directory, 27 terminal observation, 30 environment
+four clear, three reset, three stty, 30 directory, 27 terminal observation, 30 environment
 and 21 repeated output contracts.
 Other operations of those dispatchers remain open.
 
-The 301 partial rows cover four [staged outputs](#staged-outputs)
+The 291 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
@@ -405,14 +406,13 @@ for `cp` and `mv`, five [move operations](#move-identity),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
-four for [terminal login fallback](#terminal-login-fallback), eight
-for [session listings](#session-listings), six for [reset](#terminal-commands)
-and four for `stty sane`.
+four for [terminal login fallback](#terminal-login-fallback) and eight
+for [session listings](#session-listings).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
-present. Of the 293 incomplete inventories in 31 families, 41 have
-partial rows and 251 have no reviewed operations. The remaining name,
-`rustbox-fs`, has ten passing `pwd` rows and an open inventory.
+present. Of the 292 incomplete inventories in 31 families, 39 have
+partial rows and 251 have no reviewed operations. The remaining two,
+`rustbox-fs` and `stty`, have passing rows and an open inventory.
 Historical fixture results remain separate.
 
 ### Terminal commands
@@ -420,8 +420,8 @@ Historical fixture results remain separate.
 The [guest driver](terminal_cli.py) runs `--terminal-operations` for
 `clear` and `reset` directly and via `rustbox-primitives`. The
 [reader](terminal_cases.py) checks 107 results per `clear` route and
-88 per `reset` route, plus four for each of the four `stty sane` routes.
-At `d73ebe81` all 1,624 passed with matching installed digests.
+93 per `reset` route, plus eight for each of the four `stty sane` routes.
+At `d73ebe81` all 1,728 passed with matching installed digests.
 Require the exact shared help line
 `clear [-x] | reset` followed by LF. The review rejects any change to
 that advertisement until the contracts are revisited.
@@ -465,23 +465,43 @@ acyclic. The output proofs bound serviced writes and account for short
 prefixes. The scheduled tests drain or close the pipe only after the
 independent peer exits.
 
-**Reset and stty remain open.** With idle nonterminal stdin require
-ESC c from `reset`. On Linux pseudoterminals compare the full 36-byte
-TCGETS state to the advertised `sane` settings after success and after
-a failed reset write. Vary the input, output and local flags between
-opposite settings. Check the implicit input speed, unrelated bits, line
-discipline, 17 control characters and two unused bytes. A failed output
-does not undo a successful update. Check the same settings via `stty sane`
-directly, via `rustbox-env`, via `rustbox-primitives` and through both.
+**Reset and standalone stty sane.** Accept `reset` with no arguments
+or a single `--help`. Help and rejection use the same byte and failure
+rules as `clear`. Reject `reset -x`. On nonterminal input emit ESC c
+without reading. On a terminal, apply `stty sane` before emitting ESC c.
+Standalone `stty sane` produces no stdout and fails on nonterminal input.
+Check it directly, via `rustbox-env`, via `rustbox-primitives` and through
+both. Require the advertised expansion in the installed help. Other
+settings, device options and combinations remain open.
 
-Reject `reset -x`. Inject EIO separately on the `reset` stdin probe
-(TIOCGWINSZ) and on the read (TCGETS) and update (TCSETSW) of both commands.
-Each refused call must leave attributes unchanged, emit no control
-bytes and report failure with status 1.
-At `c4c4f964` all eight probe refusals instead produced
-ESC c and status 0. The remaining work includes partial changes,
-interference on a shared terminal, progress during a drain and the full
-range of mode inputs.
+* **Correctness.** Compare all 36 TCGETS bytes on Linux pseudoterminals
+  against an independent calculation from the advertised flags. Start
+  with opposite input, output and local flags and nondefault control
+  bytes. Check the normalized input speed, unrelated bits, line
+  discipline, 17 control characters and two unused bytes.
+* **Races.** Require stable descriptors and exclusive configuration
+  access from the input probe or first read through the update and
+  readback. Linux exposes separate calls, so a competing read-modify-write
+  inside that interval can lose a change. Once procfs shows the caller
+  blocked writing a reply or diagnostic, run a peer on the same terminal.
+  Require its exact settings before and after draining or disconnecting
+  the first caller. All 64 schedules check both exit status and bytes.
+* **Faults.** Inject EIO on TIOCGWINSZ for `reset` and on TCGETS and
+  TCSETSW for both commands. Require status 1, the diagnostic, no control
+  sequence and unchanged settings. All eight probe refusals instead
+  produced ESC c and status 0 at `c4c4f964`. Separately lock ECHO off
+  with TIOCSLCKTRMIOS in the privileged guest. Linux accepts the other
+  changes. Require the exact partial state and an invalid argument
+  diagnostic on mismatch. Neither failure nor a later failed write
+  rolls back changes already made.
+* **Deadlocks.** Assume fair scheduling, finite interruptions and
+  service or failure of each device request, including the TCSETSW
+  drain and any job-control stops. The [compiled paths](../release-mir/README.md#terminal-commands)
+  have one setting, 15 character rows and 72 mode rows. They issue at
+  most one update and one readback. The reply or diagnostic does not
+  reenter the settings loop. The stalled writer tests require the peer
+  to complete before the sink is serviced. A permanently stopped
+  terminal or unserviced sink has no completion guarantee.
 
 ### Session listings
 

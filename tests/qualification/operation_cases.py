@@ -95,14 +95,14 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             partial.add((entry,' '.join((*args,'decimal fields'))))
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
-complete_names = {name for name,_ in passed} | {'nproc','echo','clear'}
+complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset'}
 for cmd,wrapper in (('pwd','rustbox-fs'),('tty','rustbox-env'),
                     ('printenv','rustbox-env'),('yes','rustbox-text')):
     for op in [op for name,op in passed if name==cmd]:
         passed.add((wrapper,cmd+' '+op))
         passed.add(('rustbox-primitives',cmd+' '+op))
         passed.add(('rustbox-primitives',wrapper+' '+cmd+' '+op))
-partial.update({('stty','sane'),('rustbox-env','stty sane'),('rustbox-primitives','stty sane'),
+passed.update({('stty','sane'),('rustbox-env','stty sane'),('rustbox-primitives','stty sane'),
                 ('rustbox-primitives','rustbox-env stty sane')})
 for cmd in ('clear','reset'):
     for entry in (cmd,'rustbox-primitives'):
@@ -111,7 +111,7 @@ for cmd in ('clear','reset'):
         if cmd=='clear':
             ops.append('-x')
         for op in ops:
-            (passed if cmd=='clear' else partial).add((entry,prefix+op))
+            passed.add((entry,prefix+op))
 for route in ('echo','rustbox-text echo','rustbox-primitives echo','rustbox-primitives rustbox-text echo'):
     name,*args = route.split()
     for option in ('--help','--version','literal fields','-n','-e','-E','combined flags and order',
@@ -133,8 +133,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=910 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=316 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=909 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=326 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -153,6 +153,8 @@ with TemporaryDirectory() as tmp:
     for cmd in ('clear','reset'):
         reject('unexpected terminal advertisement '+cmd,operations.write_reports,names,
                dict(surfaces,**{cmd:[0,'clear [-x] | reset [-x]\n','']}),covered)
+    reject('unexpected terminal advertisement stty',operations.write_reports,names,
+           dict(surfaces,stty=[0,surfaces['stty'][1].replace('cread -ignbrk','cread ignbrk'),'']),covered)
     for key in covered:
         reject('missing compiled Boolean operation',operations.write_reports,names,surfaces,covered-{key})
     controls = [('ports','boolStatus'),('diagnosticstatus','boolRun'),
@@ -167,8 +169,9 @@ with TemporaryDirectory() as tmp:
     controls.extend(('processorspath',claim) for claim in (
         'confine lookup installed presentCount nproc sparse independent cpuInput quotaCount hierarchy '
         'positive cpuLimit minimum maximumMode threads rounding ancestors progress bounds cli strict digitStep saturated').split())
+    controls.extend(('sanepath',claim) for claim in 'stty termState termios characters finished'.split())
     controls.extend(('terminalpath',claim) for claim in (
-        'console bytes clearCLI isolation stopped bound atomicSize rawState setTerm').split())
+        'console bytes clearCLI resetCLI resetFinish isolation stopped bound atomicSize rawState setTerm').split())
     controls.extend(('userspath',claim) for claim in (
         'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())
     controls.extend(('lognamepath',claim) for claim in (

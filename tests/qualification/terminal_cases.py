@@ -4,7 +4,7 @@ import sys
 
 def cases(name):
     if name=='stty':
-        yield from ('read','set','sane','sane-high')
+        yield from ('pipe','read','set','locked','sane','sane-high','refused-drain','refused-close')
         return
     if name=='reset':
         yield 'short'
@@ -21,7 +21,8 @@ def cases(name):
             yield label+'-tty'
     yield from (f'invalid-{i}' for i in range(28))
     if name=='reset':
-        yield from ('probe','read','set','sane','sane-failed-write')
+        yield from ('probe','read','set','locked','sane','sane-failed-write',
+                    'restored-drain','restored-close','refused-drain','refused-close')
     for label,_ in actions+[('invalid',28)]:
         for order in ('drain','close','nonblock','signal'):
             yield label+'-'+order
@@ -41,7 +42,7 @@ def check(sweep,binaries):
             for i,(name,entry) in enumerate(routes):
                 expected.append(f'TERMINAL {arch} {mode} {i} {entry} {digest}')
                 expected.extend(f'EFFECT terminal {i}-{label} pass' for label in cases(name))
-            expected.extend(['TERMINAL_OPERATIONS 406 0','END '+mode])
+            expected.extend(['TERMINAL_OPERATIONS 432 0','END '+mode])
         actual = (sweep/f'{arch}-terminal.log').read_text().splitlines()
         if [line.rstrip() for line in actual if line.strip()]!=expected+['WAVE_PASS']:
             sys.exit('incomplete terminal command evidence '+arch)
