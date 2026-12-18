@@ -42,10 +42,10 @@ def combinations(cmd,tty,env,full,result):
     control = termios.CS8 | termios.CREAD | termios.B38400
     speed = control | (termios.B38400 << 16)
 
-    def run(label,args,flags=(0,0,0),changed=(),cc=None,dimensions=start,out=b'',error=b'',fault=None,sink=False,extra=0):
+    def run(label,args,flags=(0,0,0),changed=(),cc=None,dimensions=start,out=b'',error=b'',fault=None,sink=False,extra=0,baud=control):
         def pack(bits,c,keys):
             return bits[0],bits[1],c,bits[2],0,keys
-        initial = pack(flags,control,chars)
+        initial = pack(flags,baud,chars)
         fcntl.ioctl(tty,termios.TCSETS,attributes.pack(*initial))
         fcntl.ioctl(tty,termios.TIOCSWINSZ,window.pack(*start))
         try:
@@ -102,7 +102,24 @@ def combinations(cmd,tty,env,full,result):
         dimensions=(0,65535,640,480),out=b'24 80\n33 80\n33 70\n0 65535\n')
     run('queries',['size','speed','size'],out=b'24 80\n38400\n24 80\n')
     io = b"stty: 'standard input': Input/output error\n"
-    for label,args in [('size',['size']),('mixed',['speed','echo','size']),('all',['--all'])]:
+    full_display = (
+        b'speed 38400 baud; rows 24; columns 80; line = 0;\n'
+        b'intr = Z; quit = [; erase = \\; kill = ]; eof = ^; eol = e; eol2 = j; swtch = a;\n'
+        b'start = b; stop = c; susp = d; rprnt = f; werase = h; lnext = i; discard = g;\n'
+        b'min = 96; time = 95;\n'
+        b'-parenb -parodd -cmspar cs8 -hupcl -cstopb cread -clocal -crtscts\n'
+        b'-ignbrk -brkint -ignpar -parmrk -inpck -istrip -inlcr -igncr -icrnl -ixon -ixoff\n'
+        b'-iuclc -ixany -imaxbel -iutf8\n'
+        b'-opost -olcuc -ocrnl -onlcr -onocr -onlret -ofill -ofdel nl0 cr0 tab0 bs0 vt0\nff0\n'
+        b'-isig -icanon -iexten -echo -echoe -echok -echonl -noflsh -xcase -tostop\n'
+        b'-echoprt -echoctl -echoke -flusho -extproc\n')
+    no_space = b'stty: write error: No space left on device\n'
+    for token,reply in [('size',b'24 80\n'),('speed',b'38400\n'),('-a',full_display),('--all',full_display)]:
+        run(token,[token],out=reply)
+        run(token+'-read',[token],error=io,fault=termios.TCGETS)
+        run(token+'-output',[token],error=no_space,sink=True)
+    run('split-speed',['speed'],baud=control|(termios.B115200 << 16),out=b'115200 38400\n')
+    for label,args in [('size',['size']),('mixed',['speed','echo','size']),('all',['--all']),('a',['-a'])]:
         run('fail-'+label,args,error=io,fault=termios.TIOCGWINSZ)
     for token in settings:
         run(token+'-read',[token],error=io,fault=termios.TCGETS)
@@ -110,7 +127,7 @@ def combinations(cmd,tty,env,full,result):
     run('fail-window',batch,error=io,fault=termios.TIOCSWINSZ)
     run('fail-mode',batch,error=io,fault=termios.TCSETSW,dimensions=(32,80,640,480))
     run('fail-output',batch,changed=(0,0,8),dimensions=(32,80,640,480),
-        error=b'stty: write error: No space left on device\n',sink=True)
+        error=no_space,sink=True)
 
 
 def check(stage,workspace,files,snapshot,record,env):
@@ -184,8 +201,10 @@ def check(stage,workspace,files,snapshot,record,env):
                     blocked_update(cmd,reply,refused)
 
             def blocked_update(command,reply,refused,prefix=''):
+                query = name=='stty' and not refused
                 for close in (False,True):
-                    label = prefix+('refused-' if refused else 'restored-')+('close' if close else 'drain')
+                    action = '' if query else ('refused-' if refused else 'restored-')
+                    label = prefix+action+('close' if close else 'drain')
                     with boundary.deadline((command,label)) as held:
                         initial = state(tty)
                         held.callback(fcntl.ioctl,tty,termios.TCSETS,attributes.pack(*initial))
@@ -201,10 +220,10 @@ def check(stage,workspace,files,snapshot,record,env):
                         boundary.stalled(task,name,2 if refused else 1)
                         blocked = state(tty)
                         # A later successful update must survive either outcome of the first write.
-                        peer = subprocess.run([stage/'stty','sane' if refused else '-echo'],env=env,
+                        peer = subprocess.run([stage/'stty','sane' if refused or query else '-echo'],env=env,
                                               stdin=tty,capture_output=True,timeout=4,check=True)
                         expected = list(sane(prior))
-                        if not refused:
+                        if not refused and not query:
                             expected[3] &= ~termios.ECHO
                         changed = state(tty)
                         if task.poll() is not None or peer.stdout or peer.stderr:
@@ -216,13 +235,17 @@ def check(stage,workspace,files,snapshot,record,env):
                         got = blocked,changed,state(tty),task.returncode,data,out or b'',err or b''
                     message = b"stty: 'standard input': Input/output error\n" if refused else reply
                     diag = b'write: Linux errno 32\n' if close and not refused else b''
-                    result(label,got,(prior if refused else sane(prior),tuple(expected),tuple(expected),
+                    if query and close:
+                        diag = b'stty: write error: Broken pipe\n'
+                    result(label,got,(prior if refused or query else sane(prior),tuple(expected),tuple(expected),
                                       int(refused or close),b'' if close else message,b'',diag))
 
             if name=='stty':
                 combinations(cmd,tty,env,full,result)
                 for token in settings:
                     blocked_update(cmd+[token],b'',True,token+'-')
+                blocked_update(cmd+['size'],b'0 0\n',False,'size-')
+                blocked_update(cmd+['speed'],b'38400\n',False,'speed-')
                 cmd.append('sane')
                 p = subprocess.run(cmd,stdin=idle,env=env,capture_output=True,timeout=5)
                 result('pipe',(p.returncode,p.stdout,p.stderr),

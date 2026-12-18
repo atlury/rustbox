@@ -2534,19 +2534,34 @@ A failed readback or a mismatch in any flag word, the line discipline
 or the first 19 control bytes prevents success. These claims assume
 the supplied comparison results.
 
-The [sane reader](sane_path.py) matches the release setting loop and
-projects the single validated `sane` token from device open to return.
-It reads the ordered 15 control entries, two explicit assignments, 72
-mode entries, flag selector and speed constants. The [five theorems](SanePath.lean.in)
-check the update path, speed normalization, all four 32-bit flag
-transformations for arbitrary words, the 17 character defaults and the
-final response. Lean reduces masks using bitwise distributivity and
-associativity. Both targets reject 12 changes to settings or branches.
+The [stty reader](sane_path.py) checks the release setting loop, mode
+helper, speed formatter and normalized terminal read. For `sane` it
+reads 15 control entries, two explicit assignments, 72 mode entries,
+the flag selector and speed constants. Lean checks the four 32-bit
+transformations for arbitrary words using bitwise distributivity and
+associativity. For 29 other spellings the reader follows each literal
+comparison to its true arm. It accounts for every flag mask, intermediate
+word and character assignment through the return. The [ordered edit
+lists](SanePath.lean.in) distinguish a three-character `dec` update from
+resetting unrelated bytes. They also require the cooked EOF and EOL
+defaults and preservation of the input UTF-8 flag in raw mode.
 
-The reader assumes the matched loop operations, Rust slice iteration,
-one validated token and the stated service results. The installed
-checks cover actual option dispatch, partial changes and later writers.
-No proof makes the read-modify-write atomic or forces the device to drain.
+For a single validated `size` or `speed` token the path from open to
+return has no configuration write. Check the speed table, indices and
+one or two output fields. For `size` and the full display, a window
+read error reaches the diagnostic before publication. The mixed case
+checks the pending row and column sources and their fallback fields.
+A batch with a pending row, changed attributes and buffered output
+attempts resize, mode update and delivery in that order and stops at the
+first reported error. Each target checks 11 theorems and rejects 28
+mutations, including changing the raw mask, redirecting a control write,
+dropping an output error and sending a read-only query to the setter.
+
+The projections assume the matched loop operations, Rust slice iteration,
+validated arguments and the stated service results. The installed
+checks cover actual dispatch, formatting, partial changes and later
+writers. These checks leave arbitrary batches open. They cannot make
+a read-modify-write atomic or force a device to drain.
 
 ### Session listings
 

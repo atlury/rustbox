@@ -3,7 +3,7 @@ namespace Checked
 
 inductive Step where
   | openTTY | read | error | apply | mark | next | update | ok
-  | window | describe | rows | height | cols | width | append | resize | send
+  | window | describe | rows | height | cols | width | append | resize | send | rates | inRate | outRate
   deriving DecidableEq
 def query (failed : Bool) : List Step := @query@
 def display (failed : Bool) : List Step := @display@
@@ -27,7 +27,12 @@ def undoLower : List Edit := [.bitAnd 3 0xfffffffb, .bitAnd 0 0xfffffdff, .bitAn
 def restoreNL : List Edit := [.bitAnd 0 0xffffff3f, .bitOr 0 256, .bitAnd 1 0xffffffd7, .bitOr 1 4]
 
 def run (denied lost failed : Bool) : List Step := @route@
-def speed (x : BitVec 32) :=
+def observe (size denied lost windowErr writeErr : Bool) : List Step := @observe@
+def index (bits : Nat) := (bits &&& @low@) ||| ((bits >>> @rateShift@) &&& @high@)
+def rates : List Nat := [@table@]
+def inputCode (bits : Nat) := index (bits >>> @offset@)
+def fields (nonzero different : Bool) : List Step := @fields@
+def normalize (x : BitVec 32) :=
   if x &&& @mask@ == 0 then x ||| ((x &&& @baud@) <<< (@shift@ : Nat)) else x
 def cc : List Nat := @cc@
 def input (x : BitVec 32) : BitVec 32 := @input@
@@ -51,6 +56,19 @@ theorem settings : combinations = [
     ("nl", [.bitAnd 0 0xfffffeff, .bitAnd 1 0xfffffffb]), ("-nl", restoreNL),
     ("raw", raw), ("-cooked", raw), ("-raw", cooked), ("cooked", cooked)] := by decide
 
+theorem speed : rates = [0,50,75,110,134,150,200,300,600,1200,1800,2400,4800,9600,19200,38400,
+    0,57600,115200,230400,460800,500000,576000,921600,1000000,1152000,1500000,2000000,2500000,
+    3000000,3500000,4000000] ∧ ∀ nonzero different, fields nonzero different =
+      if nonzero && different then [.inRate,.outRate] else [.outRate] := by decide
+
+theorem baudIndex (x : Nat) : index x = (x &&& 15) ||| ((x >>> 8) &&& 16) ∧
+    inputCode x = index (x >>> 16) := by constructor <;> rfl
+
+theorem readOnly : ∀ size d l e w, observe size d l e w =
+    if d then [.openTTY,.error] else if l then [.openTTY,.read,.error]
+    else if size && e then [.openTTY,.read,.window,.error]
+    else [.openTTY,.read,if size then .window else .rates,.append,.next,.send,if w then .error else .ok] := by decide
+
 theorem windows : ∀ failed,
     query failed = (if failed then [.window,.error] else [.window,.rows,.height,.cols,.width,.append,.next]) ∧
     display failed = (if failed then [.window,.error] else [.window,.describe]) := by decide
@@ -59,7 +77,7 @@ theorem updates : ∀ r m w, commit r m w =
     if r then [.resize,.error] else if m then [.resize,.update,.error]
     else [.resize,.update,.send,if w then .error else .ok] := by decide
 
-theorem termState (x : BitVec 32) : speed x =
+theorem termState (x : BitVec 32) : normalize x =
     if x &&& 0x100f0000 == 0 then x ||| ((x &&& 0x100f) <<< (16 : Nat)) else x := by rfl
 
 theorem termios (x : BitVec 32) :

@@ -10,12 +10,18 @@ settings = ('dec cooked -raw raw -cooked decctlq -decctlq cbreak -cbreak tabs -t
 def cases(name):
     if name=='stty':
         yield from settings
-        yield from ('order','sizes','queries','fail-size','fail-mixed','fail-all')
+        yield from ('order','sizes','queries')
+        for token in ('size','speed','-a','--all'):
+            yield token
+            yield token+'-read'
+            yield token+'-output'
+        yield from ('split-speed','fail-size','fail-mixed','fail-all','fail-a')
         yield from (token+'-read' for token in settings)
         yield from ('fail-window','fail-mode','fail-output')
         for token in settings:
             yield token+'-refused-drain'
             yield token+'-refused-close'
+        yield from ('size-drain','size-close','speed-drain','speed-close')
         yield from ('pipe','read','set','locked','sane','sane-high','refused-drain','refused-close')
         return
     if name=='reset':
@@ -54,7 +60,7 @@ def check(sweep,binaries):
             for i,(name,entry) in enumerate(routes):
                 expected.append(f'TERMINAL {arch} {mode} {i} {entry} {digest}')
                 expected.extend(f'EFFECT terminal {i}-{label} pass' for label in cases(name))
-            expected.extend(['TERMINAL_OPERATIONS 932 0','END '+mode])
+            expected.extend(['TERMINAL_OPERATIONS 1004 0','END '+mode])
         actual = (sweep/f'{arch}-terminal.log').read_text().splitlines()
         if [line.rstrip() for line in actual if line.strip()]!=expected+['WAVE_PASS']:
             sys.exit('incomplete terminal command evidence '+arch)

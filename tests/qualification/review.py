@@ -455,10 +455,10 @@ for name,group in sorted(rows.items()):
         race += ' + contended decimal lock wait with a separate file description'
         progress += ' + lock acquired after an observed retry and peer release'
     if name in ('stty','rustbox-env','rustbox-primitives'):
-        regular.append('30 stty settings across all 36 state bytes and ordered window queries')
-        race += ' + later changes survive a blocked stty diagnostic'
+        regular.append('30 stty settings across all 36 state bytes and ordered window and speed queries')
+        race += ' + later changes survive blocked stty output or diagnostics'
         fault += ' + refused terminal updates, locked ECHO and PTY parity mismatches, window errors and failed output after updates'
-        progress += ' + stty sane peer completed before diagnostic drain or disconnect'
+        progress += ' + stty sane peer completed before drain or disconnect'
     if name in ('clear','reset','rustbox-primitives'):
         regular.append('terminal command bytes, rejection grammar and raw pseudoterminal output')
         race += ' + separate replies and two blocked writers sharing one pipe'
