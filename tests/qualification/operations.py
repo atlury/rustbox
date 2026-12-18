@@ -689,28 +689,41 @@ def contracts(name,covered):
         advance = 'userspath.readProgress userspath.fullRecord'
         progress = advance+' output.servicedWrite file-results.write_all_sys_bound'
         live = 'userspath.session userspath.filterSession '
+        database = 'hostid.pin userspath.pinFile userspath.sessionInput userspath.size '
+        pinned = 'catpath.source userspath.reopen userspath.replacement '
+        confined = database+'userspath.loginRecords '
         for route in users_cases.routes:
             entry,*args = route.split()
             scan = framing+'userspath.visit '
             for applet,label in [('who','live sessions'),('who','-q live sessions'),
+                                 ('who','-m live sessions'),('who','am i'),('who','-mq live count'),
                                  ('uptime','live session count'),('pinky','short listing')]:
                 launch,*rest = [*route.split()[:-1],applet]
                 if launch==name:
                     path = scan+('' if applet=='pinky' else live)+'userspath.'+applet
+                    if applet=='who':
+                        path += ' userspath.whoOperands userspath.whoTerminal userspath.whoArg'
+                        if label=='am i':
+                            yield ' '.join((*rest,'invalid operand pair')),'Session listings',(
+                                ('open','userspath.whoOperands'+parse),('open',''),
+                                ('open','userspath.whoOperands output.errorResult'),('open',wait))
                     yield ' '.join((*rest,label)),'Session listings',(
-                        ('open','lognamepath.session '+path),('open',''),
-                        ('open',path),('open',advance))
+                        ('open','lognamepath.session '+path),('open',pinned),
+                        ('open',database+path),('open',database+advance))
             if name==entry:
                 prefix = ' '.join(args)+' ' if args else ''
                 yield from standard_options(prefix,'Session listings','userspath.options userspath.users'+parse,wait)
                 for operation in ('live sessions','named session file'):
                     yield ' '.join((*args,operation)),'Session listings',(
-                        ('open','lognamepath.session userspath.users userspath.nonSpace userspath.endIndex '
-                                'userspath.selectSession userspath.listing userspath.duplicates userspath.delivery'),
-                        ('open','userspath.independent userspath.beforeOutput'),
-                        ('open',scan+(live if operation=='live sessions' else '')+
-                                'userspath.beforeOutput userspath.delivery file-results.write_all_sys_failure'),
-                        ('open','userspath.finiteOutput '+progress))
+                        ('pass',confined+'userspath.options'+parse+' lognamepath.session userspath.users '
+                                'userspath.nonSpace userspath.endIndex userspath.selectSession userspath.listing '
+                                'userspath.duplicates userspath.delivery output.returnedWrite'),
+                        ('pass',confined+pinned+'userspath.independent userspath.beforeOutput '
+                                'output.scheduledReplies'),
+                        ('pass',confined+pinned+scan+(live if operation=='live sessions' else '')+
+                                'file-results.reader_read userspath.beforeOutput userspath.delivery '
+                                'file-results.write_all_sys_failure output.errorResult'),
+                        ('pass',confined+'optionsteps.remaining userspath.finiteOutput '+progress))
         if name in ('utmpdump','rustbox-primitives'):
             prefix = '' if name=='utmpdump' else 'utmpdump '
             dump = framing+'userspath.dump userspath.dumpArg'
@@ -827,7 +840,7 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        if name not in ('cat','sum','mcookie','tsort','rev','logname'):
+        if name not in ('cat','sum','mcookie','tsort','rev','logname','users'):
             yield 'inventory open','Per-applet review',(('open',''),)*4
 
 

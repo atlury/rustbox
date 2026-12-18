@@ -80,10 +80,8 @@ for fmt in 'base32 base32hex base64 base64url base16 base2lsbf base2msbf z85 bas
             for op in ('encode','decode'):
                 partial.add((entry,' '.join((*rest,fmt,op))))
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
-    name,*args = (prefix+'users').split()
-    for op in ('live sessions','named session file'):
-        partial.add((name,' '.join((*args,op))))
-    for op in ('who live sessions','who -q live sessions','uptime live session count','pinky short listing'):
+    for op in ('who live sessions','who -q live sessions','who -m live sessions','who am i',
+               'who -mq live count','who invalid operand pair','uptime live session count','pinky short listing'):
         partial.add(tuple((prefix+op).split(' ',1)))
     name,*args = (prefix+'sleep').split()
     partial.add((name,' '.join((*args,'wait and cancellation'))))
@@ -97,7 +95,7 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             partial.add((entry,' '.join((*args,'decimal fields'))))
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
-complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev','logname'}
+complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev','logname','users'}
 passed.update((name,op) for name in operations.help_replay.info_names for op in ('--help','--version'))
 for name in 'rust-init agetty getty crontab klogd logger syslogd udhcpc'.split():
     passed.update((name,op) for op in ('--version','--help'))
@@ -152,7 +150,8 @@ for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustb
     for applet in ('hostid','users','logname'):
         for op in ('--help','--version','extra operand','invalid option'):
             passed.add(tuple((prefix+applet+' '+op).split(' ',1)))
-    for op in ('hostid identifier file','logname audit UID lookup','logname terminal login fallback'):
+    for op in ('hostid identifier file','logname audit UID lookup','logname terminal login fallback',
+               'users live sessions','users named session file'):
         passed.add(tuple((prefix+op).split(' ',1)))
     for op in ('hostid address fallback','who --lookup','pinky --lookup','dig default resolver',
                'host default resolver','nslookup default resolver','curl hostname lookup','wget hostname lookup'):
@@ -179,8 +178,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1512 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=834 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1527 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=842 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -229,7 +228,8 @@ with TemporaryDirectory() as tmp:
     controls.extend(('terminalpath',claim) for claim in (
         'console bytes clearCLI resetCLI resetFinish isolation stopped bound atomicSize rawState setTerm').split())
     controls.extend(('userspath',claim) for claim in (
-        'options nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())
+        'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '
+        'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())
     controls.extend(('lognamepath',claim) for claim in (
         'options session loginArg logname first retained isolated sources pins regular audit propagate account row accounts').split())
     controls.extend(('decimalpath',claim) for claim in (

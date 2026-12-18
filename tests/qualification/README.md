@@ -266,6 +266,28 @@ both disk and swap fixtures, 26 modules and seven stream checks per boot.
 The namespace and module trace checks passed. Fresh toolchain rebuilds
 remain open.
 
+At `d6f32df8`, only `rustbox-primitives` changed from `08b655d6`. It grew
+by 960 bytes on ARM64 and 1,376 on x86_64 in each profile. All 54
+executables matched independent builds. The four installations passed
+15,360 direct checks and all 37 workload markers per installation.
+The first original archive run
+had 3,331 passes, 112 known differences and a timeout in
+`compression_aliases` on compact x86_64. Repeating the x86_64 archive
+with the same 20-second script limit restored all 3,332 passes across
+the four installations. The timeout remains unexplained. All 3,444
+adjusted cases passed. All four installations passed the toolchain
+references and patch replays. Eight disk and swap boots passed with
+the previously built Linux 6.12 kernels and 26 modules, including
+namespace and module trace checks. Fresh toolchain rebuilds remain open.
+
+Intermediate builds had incomplete runs. On `93a4f639` the administration
+proof checks passed on retry with the same 120-second limit. On
+`50c87dea` the x86_64 terminal guest reached its 360-second deadline
+twice. A third run completed all 2,008 checks. That build's adjusted
+x86_64 archive reached the 550-second guest deadline after a timeout
+in `compression_aliases`. None of these retries explains the earlier
+timeouts.
+
 Every installed name must have a separate boundary case. These cover missing
 operands or files, malformed data, rejected actions and valid limits. Each
 checks exit status, stdout, a diagnostic rule and the workspace snapshot.
@@ -345,7 +367,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 811 incomplete or misattributed reports.
+to check rejection of 865 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -391,7 +413,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 501 distinct references on this candidate give 1,094 incomplete reviews.
+The 510 distinct references on this candidate give 1,112 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -423,7 +445,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `08b655d6` executable set, 834 contracts across 104 names pass all four checks.
+On the `d6f32df8` executable set, 842 contracts across 104 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -443,16 +465,16 @@ for 70 names. [Concatenation](#concatenation) adds 62 beyond those two.
 [Record reversal](#record-reversal) adds 26 on two routes.
 [Host identifiers](#host-identifier) add 18 beyond the two direct information requests.
 [Login lookup](#audit-uid-lookup) adds 22 and [session listings](#session-listings)
-add 14 beyond their direct information requests.
-Twenty-four names have complete scoped inventories. Five multicall names
+add 22 beyond their direct information requests.
+Twenty-five names have complete scoped inventories. Five multicall names
 account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
 21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering,
-13 record reversal, 15 host identifier, 18 login lookup, 12 listing option
+13 record reversal, 15 host identifier, 18 login lookup, 18 session listing
 and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 392 partial rows cover 11 [map index checks](#map-indices),
+The 400 partial rows cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -463,10 +485,10 @@ for `cp` and `mv`, five [move operations](#move-identity),
 48 [parallel encodes](#compression-workers),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
-[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields) and 26
+[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields) and 34
 for [session listings](#session-listings).
-All four dimensions remain open on each of these rows. Of the 286
-incomplete inventories in 31 families, 61 have partial rows and 159 have
+All four dimensions remain open on each of these rows. Of the 285
+incomplete inventories in 31 families, 60 have partial rows and 159 have
 no reviewed operations. The remaining 66 names have passing rows and open
 inventories. Of those, 57 use the shared help and version parser, seven
 are init aliases and the other two are `rust-init` and `rustbox-fs`.
@@ -973,12 +995,42 @@ The [users checks](users_cli.py) run in the disposable guest with an
 unused `/var/run/utmp`. Invoke `--users-operations` for each installation.
 Exercise `users` directly, through `rustbox-env`, through
 `rustbox-primitives` and through both. The [reader](users_cases.py)
-requires 49 results per route plus four for each of the two routes to
-`utmpdump`, with the corresponding executable digests. All 816 passed
-twice. A literal dash selects a file named `-`. An empty tail after
+requires 74 results per route plus four for each of the two routes to
+`utmpdump`, with the corresponding executable digests. Require 304 checks per
+installation. A literal dash selects a file named `-`. An empty tail after
 `--` selects live input. A write lease stops a named reader after
 pinning. A second reader must return the replacement contents before
 the original is released.
+
+**Default input and explicit streams.** At `08b655d6` all 112 probes saw
+a FIFO reader at the implicit path. A nonblocking writer could connect
+and release the command. At `93a4f639` the seven requests on each route
+rejected it before opening for read. Check `users`, `who`, `who -q`,
+`who -m`, `who am i`, `uptime` and `pinky` for status 1, empty stdout,
+exactly `expected regular login database` and LF on stderr, the same
+FIFO inode and no workspace change. An explicit operand can still name
+a FIFO with a cooperating writer.
+
+**Active names.** Type 7 requires a name before the first NUL with at
+least one byte outside the ASCII whitespace set 9, 10, 12, 13 and 32.
+At `93a4f639`, 112 listing and 32 terminal login checks failed. At
+`50c87dea`, a field of padding no longer triggered a PID probe,
+contributed an empty entry to a listing or count, or obscured a later
+terminal login. Test spaces across the full field and mixed whitespace.
+Keep the original bytes of valid names for `logname`. For `users`, remove
+trailing spaces only.
+
+**Terminal selection.** At `50c87dea`, 48 invalid operand pairs reached
+a truncated default file. Another 48 cases included a different terminal
+or counted its user. At `d6f32df8` the 96 failures passed and 1,120 controls
+were unchanged. Interpret the advertised two operands literally as
+`am i`. Reject other pairs before opening the database, even after `--`.
+Use a fresh pseudoterminal and put a longer line with the same suffix
+before the exact match. Require the exact line alone for `-m` and
+`am i`, and one name and a count of one for `-mq`. A missing terminal
+produces no match. A truncated final record suppresses the listing.
+These are partial checks. Terminal reassignment, lookup failures, the
+other record types, formatting and interactions with other flags remain open.
 
 **Options shared with logname.** On each route test the first information
 flag after operands and before an invalid option, the shortest long
@@ -1017,7 +1069,7 @@ live session. This assumes Linux returns those codes faithfully and that
 the PID namespace matches the database.
 
 For live sessions an absent database is empty. A missing explicit file
-is an error. Use type 7 records with nonempty names. For the default
+is an error. Use the active name rule above. For the default
 file omit sessions whose positive PID is absent. With an explicit file
 retain those sessions even when naming the default path. Test a live
 parent, an impossible positive PID and nonpositive IDs. Check sorted
@@ -1036,14 +1088,29 @@ in `write`, replace the database and require a second reader to finish
 with the replacement contents. Drain the pipe for the original result
 or disconnect the reader and check the broken pipe error.
 
-Assume the same ABI as the [terminal tests](#terminal-login-fallback),
-stable PID observations, a finite stream, fair scheduling, procfs and
-serviced I/O. The [compiled checks](../release-mir/README.md#session-listings)
-cover selection, sequencing, finite record reads and individual output
-decisions. The listing operations remain open. The implicit database can
-wait for a FIFO writer. Concurrent in-place edits, PID reuse,
-ambiguous blank names, allocation failures and progress when reads or
-callbacks stall still need review.
+**Scope of the four decisions for users.** The [compiled checks](../release-mir/README.md#session-listings)
+assume the same ABI as the [terminal tests](#terminal-login-fallback),
+faithful kernel replies and library operations, sufficient memory and
+finite input. Each listing uses its own input and output descriptors.
+
+* Correctness covers the selected multiset in unsigned byte order,
+  including duplicates. Separate names with one space. End a nonempty
+  listing with LF. An empty list emits no bytes.
+* Race freedom assumes stable contents, file types and PID assignments.
+  Under a write lease, replace a pinned live file with a FIFO. The peer
+  must reject the FIFO while the original is still waiting. Release the
+  lease and require the old contents. Pinning relies on Linux O_PATH
+  and procfs descriptor identity. PID reuse and in-place edits are outside
+  the model.
+* Fault handling covers pin, metadata, reopen, record, probe and output
+  decisions. Inject EIO on metadata and require status 1, empty stdout,
+  the exact fstat diagnostic and unchanged input. Scan failures precede
+  output. Writes can leave an accepted prefix.
+* Deadlock freedom assumes fair scheduling and eventual I/O service,
+  EOF or error, including release of leases. The implicit file needs
+  no pipe writer. Named streams require service. Record reads consume
+  bytes or terminate, callbacks return and output consumes a finite list.
+  A permanently stalled external service has no completion guarantee.
 
 ### Audit UID lookup
 
@@ -1083,11 +1150,11 @@ The [guest checks](logname_cli.py) exercise `logname` directly, through
 no usable login ID, an unused session database and devpts mounted.
 The terminal is the slave of a fresh pseudoterminal. Match its name
 without the `/dev/` prefix against the session line. A candidate record
-has type 7 and a nonempty user field. Return the first match only after
+must pass the [active name test](#session-listings). Return the first match only after
 a complete scan. This test assumes the guest's little-endian Linux
 utmp layout with 400 bytes per record on ARM64 and 384 on x86_64.
 
-The 18 cases per route include absent and empty files, no input terminal,
+The 20 cases per route include absent and empty files, no input terminal,
 wrong lines, inactive and empty records, competing matches, a full
 32-byte name and a non-UTF-8 name terminated by a NUL. Truncation before
 or after a match and a [read error](#session-listings) after a match
@@ -1106,7 +1173,7 @@ procfs, fair scheduling, finite regular files and a serviced error
 stream. They do not cover edits during the scan.
 
 A third schedule replaces the session file between pin and reopen.
-Both runs passed 976 checks, including the 400 account checks, 304
+The 1,008 checks include 400 account checks, 336
 terminal checks and 272 [option checks](#session-listings). The
 [reader](logname_cases.py) requires both profiles and architectures,
 all routes and the installed digests.
