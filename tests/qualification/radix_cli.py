@@ -27,17 +27,18 @@ def awaiting_input(job,writer):
     raise ValueError(('unexpected exit before EOF',job.returncode,job.args))
 
 
-def exchange(cmd,raw,expected,env):
+def exchange(cmd,raw,expected,env,*,whole=False):
     with boundary.deadline(cmd) as stack:
         source,writer = boundary.pipe(stack)
-        writer.write(raw)
+        writer.write(raw[:1] if whole else raw)
         job = stack.enter_context(subprocess.Popen(cmd,env=env,stdin=source,
             stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0))
         stack.callback(job.kill)
         source.close()
         os.set_blocking(job.stdout.fileno(),False)
         observed = []
-        for part in (b'',raw[:1],raw[1:]):
+        parts = (b'',raw[1:]) if whole else (b'',raw[:1],raw[1:])
+        for part in parts:
             if part:
                 writer.write(part)
             awaiting_input(job,writer)
@@ -45,6 +46,9 @@ def exchange(cmd,raw,expected,env):
         writer.close()
         os.set_blocking(job.stdout.fileno(),True)
         out,err = job.communicate()
+        if whole:
+            return (observed==[b'',b''] and out==expected and not (job.returncode or err),
+                    (observed,job.returncode,out,err))
         want = [expected,b'',expected] if len(raw)>1 else [expected,expected,b'']
         return observed==want and not (job.returncode or out or err),(observed,job.returncode,out,err)
 
@@ -67,6 +71,11 @@ def check(stage,workspace,files,snapshot,record,env):
                     for op,opts,data,want in [('encode',['-w0'],plain,encoded),('decode',['-d'],encoded,plain)]:
                         ok,detail = exchange([*cmd,*flags,*opts],data,want,env)
                         record(name,f'{index}-{fmt}-{op}',ok and before==snapshot(),detail)
+                if name=='basenc':
+                    raw,packed = b'hello world',b'StV1DL6CwTryKyV'
+                    for op,flag,data,want in [('encode','-w0',raw,packed),('decode','-d',packed,raw)]:
+                        ok,detail = exchange([*cmd,'--base58',flag],data,want,env,whole=True)
+                        record(name,f'{index}-base58-{op}',ok and before==snapshot(),detail)
 
 
 def encode(fmt,data):

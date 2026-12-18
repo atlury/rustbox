@@ -5,7 +5,7 @@ from launch_path import check_layouts, group, project, verify
 
 
 def extract(c):
-    e,d = c['encodeStream'],c['decodeStream']
+    e,d,t = c['encodeStream'],c['decodeStream'],c['transform']
     def constant(block,kind):
         value, = re.findall(r'const (\d+)_'+kind,block[0])
         return value
@@ -23,6 +23,16 @@ def extract(c):
         return project(d,{32:is32,36:tag,40:'accepted',41:'foreignByte',42:'eof'},
             {34:'base32',39:'base64',49:'groups',46:'finish',44:'reject',45:'good'},30,{52:'[.publish]'})
     return dict(widths='['+','.join(project(e,{0:i},{},stops=widths) for i in range(8))+']',
+        route=project(t,{2:'pathErr',9:'openErr',13:'whole',64:'decode'},
+            {0:'confine',5:'fail',7:'acquire',11:'fail',14:'init',65:'decode',66:'encode'},
+            stops={16:'[.read]'}),
+        collect=project(t,{18:'readErr',19:('eof',0,1),26:'bad'},
+            {20:'fail',22:'finish',24:'update',28:'fail'},18,{16:'[.read]',30:'[.result]'}),
+        result=project(t,{31:'bad',32:'decode',35:'wrap'},
+            {33:'fail',37:'write',41:'chunks'},31,{44:'[.next]'}),
+        output=project(t,{45:'more',47:'col',52:'io',59:'io'},
+            {48:'wrap',50:'write',54:'fail',56:'newline',61:'fail',63:'done'},45,{44:'[.next]'}),
+        size=constant(t[41],'usize'),
         encode=project(e,{9:'readErr',11:('eof',0,1),21:'invalid',27:'eof',28:'wrap',29:'col',43:'io',48:'io'},
             {7:'read',12:'fail',14:'tail',16:'groups',19:'encode',23:'fail',25:'wrap',30:'newline',
              41:'write',46:'write',33:'fail',44:'done',49:'carry'},7,{6:'[.again]'}),
@@ -39,8 +49,21 @@ def validate(arch,files,out):
     check_layouts(arch,out,('rustbox_primitives',),{
         'ports::base_codec::Format':'Base64: Base64Url Base32: Base32Hex Base16: Lsb Msb Z85: Base58:'})
     port, = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn unlink::run(' in p.read_text()]
-    c,hits = group([port],arch,'Utilities',2,__name__,{'encodeStream','decodeStream'}.__contains__)
+    c,hits = group([port],arch,'Utilities',3,__name__,{'encodeStream','decodeStream','transform'}.__contains__)
     verify(arch,out,'RadixPath',c,hits,extract,'encodeStream',(
+        ('transform',2,'bb5','bb4','route true false false false = [.confine,.fail]'),
+        ('transform',9,'bb11','bb10','route false true true false = [.confine,.acquire,.fail]'),
+        ('transform',13,'bb14','bb64','route false false true true = [.confine,.acquire,.init,.read]'),
+        ('transform',64,'bb65','bb66','route false false false true = [.confine,.acquire,.decode]'),
+        ('transform',18,'bb20','bb19','collect true true false = [.fail]'),
+        ('transform',19,'bb23','bb22','collect false false false = [.update,.read]'),
+        ('transform',26,'bb28','bb27','collect false false true = [.update,.fail]'),
+        ('transform',31,'bb33','bb32','result true false false = [.fail]'),
+        ('transform',32,'bb36','bb35','result false true true = [.write]'),
+        ('transform',35,'bb39','bb36','result false false true = [.chunks,.next]'),
+        ('transform',41,'8192','8191','size = 8192'),
+        ('transform',52,'bb54','bb53','output true false true = [.wrap,.write,.fail]'),
+        ('transform',59,'bb61','bb60','output false true true = [.newline,.fail]'),
         ('encodeStream',(2,0),'4_usize','1_usize','widths[7]? = some 4'),
         ('encodeStream',11,'bb15','bb6','chunk false false false false false false = [.read,.groups,.encode,.wrap,.write,.carry,.again]'),
         ('encodeStream',9,'bb12','bb11','chunk true true false false false false = [.read,.fail]'),

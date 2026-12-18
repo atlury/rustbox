@@ -63,6 +63,12 @@ for alias in 'bunzip2 bzcat bzip2 gunzip gzip lz4 lz4c lz4cat unlz4 unxz unzstd 
         partial.add((entry,prefix+'decode and test'))
         if not alias.endswith('cat'):
             partial.add((entry,prefix+'publish decoded file'))
+for fmt in 'base32 base32hex base64 base64url base16 base2lsbf base2msbf z85 base58'.split():
+    for applet in (('basenc',fmt) if fmt in ('base32','base64') else ('basenc',)):
+        for route in ('','rustbox-encode ','rustbox-primitives ','rustbox-primitives rustbox-encode '):
+            entry,*rest = (route+applet).split()
+            for op in ('encode','decode'):
+                partial.add((entry,' '.join((*rest,fmt,op))))
 partial.add(('sed','undefined branch before input'))
 partial.update((name,'preserve symlink ownership and times') for name in ('cp','mv'))
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
@@ -71,7 +77,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-{n for n,_ in passed}:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=519 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=607 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=79 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -99,6 +105,7 @@ with TemporaryDirectory() as tmp:
                 ('identity','kernel'),('identity','field'),('accounts','byId'),
                 ('linktrace','link'),('linktrace','unlink'),('removalpath','unlink'),
                 ('removalpath','directoryOnly')]
+    controls.extend(('radixpath',claim) for claim in 'encodeStream decodeStream normalize feeds carryBound transform wholeInput wholeOutput'.split())
     controls.extend(('yespath',claim) for claim in (
         'yes writing repeated joined contents copiesBound copyLength productive streamPrefix growth').split())
     controls.extend(('syncpath',claim) for claim in (

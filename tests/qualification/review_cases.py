@@ -25,14 +25,15 @@ def check(folder,reason=None,proofs=models):
 check(sweep)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
-    for name in ('FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+    for name in ('EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
         (root/name).symlink_to(models/name)
         for log in models.glob(name+'.*.log'):
-            if name in ('FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+            if name in ('EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
                 (root/log.name).write_bytes(log.read_bytes())
             else:
                 (root/log.name).symlink_to(log)
-    for name,tags in [('FlushBatch',('tlc','Pinned','ReleaseAll','Stuck')),
+    for name,tags in [('EncodingPipe',('tlc','Stuck','Write')),
+                      ('FlushBatch',('tlc','Pinned','ReleaseAll','Stuck')),
                       ('CodecBatch',('tlc','JoinAll','InOrder','Stuck')),
                       ('StageFailure',('tlc','Private','Times','Replace','Stuck')),
                       ('LinkMetadata',('tlc','Replace','Referent','Ownership','Stuck')),
@@ -47,6 +48,21 @@ with TemporaryDirectory() as tmp:
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     for arch in ('aarch64','x86_64'):
+        log = arch+'-radix.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('RADIX '+arch+' compact rustbox-encode rustbox-primitives ',
+                       'base32 1-base32-encode pass','base64 2-base64-decode pass',
+                       'basenc 3-z85-encode pass','basenc 0-base64url-decode pass',
+                       'basenc z85-tail3 pass','basenc base64url-skip47 pass',
+                       'basenc base58-source-over pass','basenc base16-decode-full pass',
+                       'basenc 2-base58-encode pass','basenc 3-base58-decode pass'):
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete radix evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-yes.log'
         for item in sweep.iterdir():
             if item.name!=log:

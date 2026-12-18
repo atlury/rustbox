@@ -4,9 +4,15 @@ namespace Checked
 inductive Op where
   | read | fail | tail | encode | groups | wrap | newline | write | done | carry | again
   | translate | scan | feed | plus | slash | invalid | skip | same | next
+  | confine | acquire | init | decode | update | result | chunks
   | base32 | base64 | good | reject | finish | publish
   deriving DecidableEq
 abbrev Trace := List Op
+def route (pathErr openErr whole decode : Bool) : Trace := @route@
+def collect (readErr eof bad : Bool) : Trace := @collect@
+def result (bad decode wrap : Bool) : Trace := @result@
+def output (more col io : Bool) : Trace := @output@
+def size : Nat := @size@
 def widths : List Nat := @widths@
 def chunk (readErr eof invalid wrap col io : Bool) : Trace := @encode@
 def receive (readErr url : Bool) : Trace := @read@
@@ -33,6 +39,22 @@ theorem decodeStream : ∀ err url valid eof,
     receive err url = (if err then [.fail] else if url then [.translate,.scan] else [.feed]) ∧
     publish err valid eof = (if err then [.write,.fail] else if !valid then [.write,.invalid]
       else if eof then [.write,.done] else [.write,.again]) := by decide
+
+theorem transform : ∀ pathErr openErr whole decode,
+    route pathErr openErr whole decode =
+      if pathErr then [.confine,.fail] else [.confine,.acquire] ++
+        (if openErr then [.fail] else if whole then [.init,.read]
+         else if decode then [.decode] else [.encode]) := by decide
+
+theorem wholeInput : ∀ err eof bad,
+    collect err eof bad = (if err then [.fail] else if eof then [.finish,.result]
+      else if bad then [.update,.fail] else [.update,.read]) ∧
+    result err eof bad = (if err then [.fail] else if eof || !bad then [.write]
+      else [.chunks,.next]) := by decide
+
+theorem wholeOutput : size = 8192 ∧ ∀ more col io,
+    output more col io = (if more then [.wrap,.write,if io then .fail else .next]
+      else if col then [.newline,if io then .fail else .done] else [.done]) := by decide
 
 theorem normalize : mapped = [43,47,33] ∧ ∀ m skip,
     dash m skip = (if m then [.plus,.next] else [.feed]) ∧

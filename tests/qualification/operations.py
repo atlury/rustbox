@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-import advertised, compression_cases
+import advertised, compression_cases, radix_cases
 from installed_names import arches, inventory
 import lexical, standard_cli
 
@@ -17,7 +17,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import output_path, port_paths, primitive_bytes, startup
-import yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
+import radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
 
@@ -31,7 +31,7 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -207,6 +207,34 @@ def contracts(name,covered):
                         ('open','compose.archivePaths compressionjob.exclusiveCommit compressionjob.links compressionjob.checkedIdentity'),
                         ('open','compressionjob.preserve compressionjob.durableBeforeUnlink'),
                         ('open','compressionjob.retire compressionjob.bounded'))
+        if name in radix_cases.entries:
+            for applet,selectors in radix_cases.formats.items():
+                for route in ((applet,),('rustbox-encode',applet),('rustbox-primitives',applet),
+                              ('rustbox-primitives','rustbox-encode',applet)):
+                    if name!=route[0]:
+                        continue
+                    for fmt in selectors:
+                        label = ' '.join((*route[1:],fmt))
+                        for op in ('encode','decode'):
+                            stream = 'radixpath.'+op+'Stream'
+                            if fmt=='base58':
+                                yield label+' '+op,'Encoding pipes',(
+                                    ('open','radixpath.transform radixpath.wholeInput radixpath.wholeOutput'),
+                                    ('open','output.scheduledReplies'),
+                                    ('open','radixpath.wholeInput radixpath.wholeOutput file-results.write_all_sys_failure'),
+                                    ('open','radixpath.wholeInput radixpath.wholeOutput output.servicedWrite'))
+                                continue
+                            value = 'radixpath.transform '+stream
+                            if op=='encode':
+                                value += ' radixpath.carryBound'
+                            else:
+                                value += ' radixpath.feeds'
+                                if fmt=='base64url':
+                                    value += ' radixpath.normalize'
+                            yield label+' '+op,'Encoding pipes',(
+                                ('open',value),('open','output.scheduledReplies'),
+                                ('open',stream+' file-results.write_all_sys_failure'),
+                                ('open',stream+' output.servicedWrite file-results.write_all_sys_bound'))
         if name=='sed':
             yield 'undefined branch before input','Branch input',(
                 ('open','sedbranch.driver sedbranch.compile sedbranch.finish'),
@@ -260,7 +288,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
+                     'radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
             claims = re.findall(r"^'Checked\.(\w+)' ",log,re.M)

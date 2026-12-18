@@ -565,8 +565,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,326 | 14,326 |
-| Blocks | 276,282 | 276,264 |
-| Blocks in bodies with local checks | 276,282 | 276,264 |
+| Blocks | 276,260 | 276,242 |
+| Blocks in bodies with local checks | 276,260 | 276,242 |
 | Acyclic bodies | 12,457 | 12,458 |
 | Cyclic bodies | 1,869 | 1,868 |
 | Acyclic without local checks | 0 | 0 |
@@ -664,12 +664,12 @@ fail on a concrete boundary case.
 
 | Release assert terminators | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Bounds | 3,840 | 3,833 |
+| Bounds | 3,838 | 3,831 |
 | Zero divisor | 152 | 152 |
 | Signed overflow | 13 | 13 |
-| Total | 4,005 | 3,998 |
+| Total | 4,003 | 3,996 |
 | Comparison defined in a different block | 401 | 396 |
-| Distinct bodies | 1,069 | 1,068 |
+| Distinct bodies | 1,068 | 1,067 |
 
 The 1,766-body subset contributes 2,049 sites in 431 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
@@ -2265,13 +2265,13 @@ regular files.
 
 ## File utilities and streaming codecs
 
-The [reader](utilities.py) checks 109 graphs, 8,847 blocks and 163 promoted
+The [reader](utilities.py) checks 109 graphs, 8,835 blocks and 161 promoted
 constants. Ten graphs differ on x86_64. It also verifies that the four
 SHA-2 callbacks each pass the entire chunk to the expected update method
 once before returning success. The [local claims](Utilities.lean.in)
 include bounds on file offsets, split positions and encoder carry, group
 selection, digest text lengths and strict verification outcomes. Lean
-rejected 109 altered claims. The graph reader distinguished 51,349
+rejected 109 altered claims in the original campaign. That graph reader distinguished 51,349
 changes on ARM64 and 51,311 on x86_64. This does not establish all I/O
 traces, scheduler behavior or the internal hash rounds.
 
@@ -2412,6 +2412,31 @@ stdin, multiple names, FIFOs and start-relative counts in follow mode.
 There is no guarantee of detecting truncation followed by regrowth
 between samples, or of delivering bytes concurrently rewritten during
 a read. A short positional read is an error.
+
+### Encoding pipes
+
+The [reader](radix_path.py) matches three compiled graphs in Utilities.
+It checks the format layout and follows path acquisition and dispatch,
+the Base58 read loop and final writes, and the streaming encoder and
+decoder. It projects all eight fixed-width input sizes and the arithmetic
+for the retained suffix. The [eight theorems](RadixPath.lean.in) cover
+the observed branches, including read errors, nonempty final columns,
+URL translation, strict rejection and ignored bytes. A non-EOF encoding
+step consumes a multiple of the quantum, leaving less than a quantum
+and space for another read. It consumes at least one group whenever
+one is available. The URL path feeds the bytes preceding a foreign
+alphabet symbol before reporting the error. The switch has four
+explicit byte values and a shared default edge for all other bytes.
+
+Each architecture rejects 30 isolated changes, including both returns
+to a new read before processing the input. The separate [guest
+checks](../qualification/README.md#encoding-pipes) exercise the emitted
+executables. The projection assumes successful allocation, valid slice
+bounds, iterator and read contracts, the supplied branch outcomes and
+the codec and write callees. It does not prove every digit, padding
+rule, option combination or scheduling outcome. Iterating over the
+URL input slice removes two indexed bounds checks in `decode_stream`.
+The other functions retain their previous assertion counts.
 
 ### Repeated output
 

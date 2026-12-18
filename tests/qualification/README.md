@@ -170,7 +170,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `e8e747e9`, all four installations passed the direct checks and
+At `f792f7dc`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
 byte. The [toolchain replay](../toolchain/README.md#production-qualification)
@@ -271,7 +271,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 162 incomplete or misattributed reports.
+to check rejection of 187 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -314,8 +314,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 152 proof results
-on each architecture. All 311 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 160 proof results
+on each architecture. All 327 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -335,20 +335,76 @@ on each architecture. All 311 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `e8e747e9` executable set, 79 contracts pass all four checks.
+On the `f792f7dc` executable set, 79 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight and
 [repeated output](#repeated-output) covers seven.
-The 141 partial rows cover four [staged outputs](#staged-outputs)
+The 229 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
-[branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding)
-and 48 [parallel encodes](#compression-workers).
+[branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
+48 [parallel encodes](#compression-workers) and 88 [encoding operations](#encoding-pipes).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 299 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
+
+### Encoding pipes
+
+At `1600d647` (production `e8e747e9`), `basenc --z85 -w0` held a complete
+four-byte group until EOF or a 30,720-byte block. The Base64URL decoder
+waited for EOF or 5,600 characters. A producer waiting for a reply before
+sending more input could wait forever. The [regression](radix_cli.py)
+observed both errors on each of four routes in all four installations.
+All 32 observations had empty output while waiting and both replies
+after EOF. At `f792f7dc` each complete group arrives before the next read.
+
+For each installation, check 88 input schedules and 142 additional
+vectors. Invoke `base32`, `base64` and all nine `basenc` formats directly,
+through `rustbox-encode`, through `rustbox-primitives` and through both.
+The [evidence reader](radix_cases.py) requires the complete sequence and
+the installed executable digest for each entry.
+
+* **Correctness.** Compare exact bytes against independent arithmetic,
+  Python codecs and known words. Include all byte values, empty input,
+  named files, wrapping, multi-buffer input and ignored bytes. For Z85
+  the bytes `86 4f d2 6f` yield `Hello`. URL text `-___` yields
+  `fb ff ff`. Base58 converts the whole number and requires EOF.
+* **Races.** A single writer owns each input pipe. Observe an empty
+  pipe with FIONREAD and the child's next read on descriptor zero in
+  procfs before sampling stdout and allowing more input. Check the
+  workspace snapshot and terminal streams. This does not cover concurrent
+  modification of named inputs or sharing output between writers.
+* **Faults.** Require status 1, exact diagnostics and preserved input
+  on malformed data and failed writes to a full device. Check the three
+  possible short Z85 tails, numeric overflow, both foreign URL symbols,
+  and the Base58 four MiB limit and first excess byte in both directions.
+* **Progress.** Send one complete fixed-width group and split the next
+  where possible. Verify the first and second replies independently,
+  with no surplus at EOF. For Base58 require silence until EOF and check
+  the final value. Assume finite input, one scheduled producer, ordinary
+  allocation, finite interruptions, and a sink that drains or fails.
+  The [pipe model](../../proofs/EncodingPipe.tla) explores 242 states
+  for quantum sizes 1, 2, 3, 4, 5 and 8, two replies, arbitrary nonempty
+  fragments and a successful or failing sink. Under weak fairness the
+  model terminates. Waiting for EOF or failing to return after a write
+  error each introduces a deadlock. Base58 is outside this model.
+
+A later malformed tail cannot retract bytes already delivered. Preserve
+the prefix from complete groups regardless of the read boundary. GNU
+9.12 may withhold that prefix. The [comparison](../basenc.rs) requires
+GNU's error status and computes the prefix on aligned input, excluding
+the final newline that successful Z85 completion would add. Each Linux
+installation passed 736 direct and dispatcher comparisons plus 256
+generated cases against recorded native GNU 9.12 results. The independent
+guest vectors check the chosen behavior without relying on that reference.
+
+The [compiled paths](../release-mir/README.md#encoding-pipes) and these
+observations support partial reviews. All four decisions remain open.
+The bit-level transforms, all padding and option interactions, read
+and close failures, and interference on shared files and streams still
+need evidence.
 
 ### Repeated output
 

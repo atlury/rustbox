@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, compression_cases, lexical, standard_cli
+import advertised, compression_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -9,13 +9,15 @@ if len(sys.argv) not in (3,4):
     sys.exit('review.py SWEEP MODELS [STAGE]')
 sweep, proofs = map(Path, sys.argv[1:3])
 installed = inventory(Path(sys.argv[3]).resolve()) if len(sys.argv)==4 else None
-for model in ('FlushBatch','CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+for model in ('EncodingPipe','FlushBatch','CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
     for suffix in ('.tla','.cfg'):
         src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
         if src.read_bytes() != (proofs/model/src.name).read_bytes():
             sys.exit('stale model '+src.name)
     logs = {'tlc':'Model checking completed. No error has been found.', 'Stuck':'Deadlock reached'}
-    if model=='FlushBatch':
+    if model=='EncodingPipe':
+        logs['Write'] = 'Deadlock reached'
+    elif model=='FlushBatch':
         logs['Pinned'] = 'Invariant Preserved is violated'
         logs['ReleaseAll'] = 'Invariant Preserved is violated'
     elif model=='CodecBatch':
@@ -239,6 +241,7 @@ for arch in ('aarch64','x86_64'):
     log = (sweep/f'{arch}-sync.log').read_text().splitlines()
     if [s.rstrip() for s in log if s.strip()]!=expected+['WAVE_PASS']:
         sys.exit('incomplete sync evidence '+arch)
+radix_cases.check(sweep,binaries)
 compression_cases.check(sweep,binaries)
 compression_cases.check_workers(sweep,binaries)
 advertised.collect(sweep,rows)
@@ -432,6 +435,15 @@ for name,group in sorted(rows.items()):
         regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
     if name=='sed':
         regular.append('9 branch input checks')
+    if name in radix_cases.entries:
+        regular.append('complete and split fixed-width groups through direct and nested dispatch')
+        progress += ' + replies before EOF and bounded EncodingPipe model'
+        if name in ('basenc','rustbox-encode','rustbox-primitives'):
+            regular.append('Base58 waits for complete input')
+        if name in radix_cases.formats:
+            fault += ' + encode and decode ENOSPC, malformed input'
+            if name=='basenc':
+                fault += ', Z85 and URL prefix preservation, Base58 size limit'
     if name=='yes':
         regular.append('255 prefix, information and fault checks')
         race += ' + isolated peer fails while writer is stalled'
