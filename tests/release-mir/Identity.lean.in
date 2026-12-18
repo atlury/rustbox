@@ -168,6 +168,25 @@ theorem hasAddress (tag : Nat) : (tag = @aTag@ ∨ tag = @aaaaTag@) ↔ tag < 2 
 theorem address (tag : Nat) (v : Bytes) (h : tag = 0 ∨ tag = 1)
     (len : v.length = if tag = 0 then 4 else 16) :
     (if tag = 1 then 16 else 4) = v.length := by grind
-theorem resolver {α : Type} (parse : Bytes → α) (r : Except Int Bytes) :
-    parse (r.toOption.getD []) =
-    (match r with | .ok xs => parse xs | .error _ => parse []) := by cases r <;> rfl
+
+-- Only a missing optional table yields an empty input to the parser.
+def contents (r : Except Int (Option Bytes)) := r.map (·.getD [])
+
+theorem table (r : Except Int (Option Bytes)) (xs : Bytes) :
+    contents r = .ok xs ↔ r = .ok (some xs) ∨ (r = .ok none ∧ xs = []) := by
+  cases r with
+  | error => simp [contents, Except.map]
+  | ok v => cases v <;> simp [contents, Except.map, eq_comm]
+
+theorem resolver {α : Type} (parse : Bytes → α) (r : Except Int (Option Bytes)) (e : Int) :
+    (contents r).map parse = .error e ↔ r = .error e := by
+  cases r <;> simp [contents, Except.map]
+
+def diagnostic (path : Bytes) (r : Except Int Bytes) : Except (Bytes × Int) Bytes :=
+  match r with
+  | .ok bytes => .ok bytes
+  | .error e => .error (path,e)
+
+theorem readError (path : Bytes) (r : Except Int Bytes) (e : Int) :
+    diagnostic path r = .error (path,e) ↔ r = .error e := by
+  cases r <;> simp [diagnostic]

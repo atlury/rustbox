@@ -42,7 +42,7 @@ checks](#pid-1-graph-contracts). The remaining 3,013 belong to 38 other
 groups, including [100 archive command bodies](#archive-command-paths)
 with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
-43 groups and reports the 1,774 outside the PID 1 and Try subsets
+43 groups and reports the 1,773 outside the PID 1 and Try subsets
 separately.
 
 Other readers check properties such as expression equivalence under
@@ -574,10 +574,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,337 | 14,337 |
-| Blocks | 276,543 | 276,525 |
-| Blocks in bodies with local checks | 276,543 | 276,525 |
-| Acyclic bodies | 12,463 | 12,464 |
+| Function bodies | 14,339 | 14,339 |
+| Blocks | 276,620 | 276,602 |
+| Blocks in bodies with local checks | 276,620 | 276,602 |
+| Acyclic bodies | 12,465 | 12,466 |
 | Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -632,16 +632,16 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,337 | 14,337 |
-| Block and flag combinations | 292,109 | 292,091 |
-| Explicit non-consuming uses including value returns | 234,651 | 234,461 |
-| Consuming uses including whole drops | 226,252 | 226,242 |
+| Functions | 14,339 | 14,339 |
+| Block and flag combinations | 292,191 | 292,173 |
+| Explicit non-consuming uses including value returns | 234,703 | 234,513 |
+| Consuming uses including whole drops | 226,311 | 226,301 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
-| Blocks in the 1,774-body subset | 70,030 | 70,017 |
-| Independently rejected mutations in that subset | 1,774 | 1,774 |
+| Blocks in the 1,773-body subset | 69,973 | 69,960 |
+| Independently rejected mutations in that subset | 1,773 | 1,773 |
 
-The original graph groups partition into 325 PID 1 bodies, 1,239 other
-bodies with Try paths and 1,774 with neither. Of the latter, 1,770 have a
+The original graph groups partition into 325 PID 1 bodies, 1,240 other
+bodies with Try paths and 1,773 with neither. Of the latter, 1,769 have a
 reachable operand use. The negative run invalidates that slot immediately
 before the use and recomputes the incoming facts. The other four
 (`byteError`, `paths`, `cold` and `debugFits`) must be bare unit-like
@@ -686,7 +686,7 @@ At `4f1c1a91` the four bounds assertions on the fixed line counter in
 [counter proof](CatPath.lean.in) checks that the scan, reset and increment
 use the last digit of a nonempty prefix, and each carry shortens it.
 
-The 1,774-body subset contributes 2,047 sites in 432 bodies on each
+The 1,773-body subset contributes 2,047 sites in 432 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
 block and its theorem. These are properties of emitted checks, assuming
 Rust comparison, layout and control-transfer semantics and stable operands
@@ -696,13 +696,13 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,648 bodies per target, `Flow.result` checks that the return place
+For 12,650 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
 orders right-hand operands before the store. A call writes its destination
 on the normal edge. The verifier rejects a read added before the first
-assignment and a move inserted before return. Of these bodies, 12,631
+assignment and a move inserted before return. Of these bodies, 12,633
 have an explicit assignment. The remaining 17 have no normal return
 instruction. The 1,689 unit or unit-like bodies are excluded.
 
@@ -716,19 +716,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,433 ARM64 and 7,431 x86_64
+[The error reader](residual.py) checks all 7,443 ARM64 and 7,441 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,331 and 5,330 cases respectively. The remaining successful
+Continue in 5,341 and 5,340 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,813 bodies on each target there are 7,419
-conversions on ARM64 and 7,417 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,816 bodies on each target there are 7,429
+conversions on ARM64 and 7,427 on x86_64. Of these, 200 use constant Err
 and 601 use None on each target. The `hostid` reader now forwards four
 error payloads where it previously returned None. Its caller forwards a
 fifth payload. The two None conversions in
@@ -2151,10 +2151,10 @@ selection or kernel behavior.
 
 ## Interfaces and paths
 
-The [reader](interfaces.py) checks 65 graphs, 4,951 blocks and 77 promoted
+The [reader](interfaces.py) checks 65 graphs, 4,963 blocks and 77 promoted
 constants with one x86_64 variant. It checks four-byte netlink alignment
 at the length check and cursor advance. Lean rejected 65 altered
-[claims](Interfaces.lean.in). The reader distinguished 27,474 graph edits
+[claims](Interfaces.lean.in). Earlier comparisons distinguished 27,474 graph edits
 per target. The claims concern local lengths, offsets, byte representations,
 selections and bounds. They do not establish protocol correctness.
 
@@ -2185,7 +2185,7 @@ verification behavior open.
 ## Console tools and dispatch
 
 The [reader](consoletools.py) checks 75 graphs, 141 promoted constants,
-6,771 blocks on ARM64 and 6,774 on x86_64 with two variant graphs.
+6,790 blocks on ARM64 and 6,793 on x86_64 with two variant graphs.
 It checks utmp field offsets and follows wc counters into the output
 column order. The [local claims](ConsoleTools.lean.in) include set ranges,
 checksum block counts, buffer consumption and dispatch. Lean rejected 75
@@ -7459,12 +7459,27 @@ A file error must propagate to the caller. The remaining byte count decreases
 toward zero on every positive reply within the requested length.
 The option checks cover early returns and rejection of operands.
 The successful file branch must format the ID and return the result of
-writing to descriptor 1. Seven theorems passed and 17 altered paths
-were rejected on each target, including a failure sent to address lookup.
+writing to descriptor 1. Eleven theorems passed and 36 altered paths
+were rejected per target, including a failure sent to address lookup.
 The [guest checks](../qualification/README.md#host-identifier) cover
 open and read errors, pathname replacement and premature EOF.
 
-Before this change the reader rejected changes to each of 125 blocks across
+For [resolver inputs](../qualification/README.md#resolver-inputs), the
+reader projects the regular file check before reopen and seven switches
+whose error edges must lead to residual conversions. The table model
+distinguishes missing input from failed input and preserves a read error
+through parsing and diagnostic construction. For the two download commands
+the projected capture path reads the pipe and attempts to reap a spawned
+child even on read failure. Only a successful capture with status zero
+can supply addresses. An empty address list fails. Changing the reopen,
+error, wait or acceptance branches breaks the corresponding checks.
+
+The mapping from MIR calls and branch labels to these steps is manual.
+These checks assume the contracts of pinning, reads, process creation
+and waiting. They do not prove DNS accuracy, successful reaping, bounded
+network waits or consistency across independent file opens.
+
+In an earlier run the reader rejected changes to each of 125 blocks across
 20 bodies. Lean rejected 14 altered claims. Existing rules already cover
 one body on ARM64 and three on x86_64. Each Linux installation ran 24
 `uname` and `arch` comparisons with BusyBox at two hostname lengths,

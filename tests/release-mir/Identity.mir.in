@@ -137,12 +137,62 @@ _4 = copy ((_2 as A).0: [u8; 4]); _0 = core::option::Option::<[u8; 4]>::Some(cop
 drop(_2) -> [return: bb4, unwind unreachable];
 return;
 
-resolver fn hostid::configuration() -> ResolvConf {
-_5 = const b"/etc/resolv.conf" as &[u8] (PointerCoercion(Unsize, Implicit)); _4 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _5) =>
-_3 = core::result::Result::<alloc::vec::Vec<u8>, i32>::unwrap_or_default(move _4) =>
-_2 = &_3; _1 = <alloc::vec::Vec<u8> as Deref>::deref(move _2) =>
-_0 = parse_resolv_conf(move _1) =>
-drop(_3) -> [return: bb5, unwind unreachable];
+resolver fn hostid::configuration() -> core::result::Result<ResolvConf, alloc::string::String> {
+_6 = resolver_file(const "/etc/resolv.conf") -> [return: bb1, unwind unreachable];
+_5 = <core::result::Result<alloc::vec::Vec<u8>, alloc::string::String> as Try>::branch(move _6) -> [return: bb2, unwind unreachable];
+_7 = discriminant(_5); switchInt(move _7) -> [0: bb4, 1: bb5, otherwise: bb3];
+unreachable;
+_9 = move ((_5 as Continue).0: alloc::vec::Vec<u8>); _4 = move _9; _3 = &_4; _2 = <alloc::vec::Vec<u8> as Deref>::deref(move _3) -> [return: bb7, unwind unreachable];
+_8 = move ((_5 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<ResolvConf, alloc::string::String> as FromResidual<core::result::Result<Infallible, alloc::string::String>>>::from_residual(move _8) -> [return: bb6, unwind unreachable];
+goto -> bb10;
+_1 = parse_resolv_conf(move _2) -> [return: bb8, unwind unreachable];
+_0 = core::result::Result::<ResolvConf, alloc::string::String>::Ok(move _1); drop(_4) -> [return: bb9, unwind unreachable];
+goto -> bb10;
+return;
+
+table fn resolver_file(_1: &str) -> core::result::Result<alloc::vec::Vec<u8>, alloc::string::String> {
+_6 = core::str::<impl str>::as_bytes(copy _1) -> [return: bb2, unwind unreachable];
+_0 = core::result::Result::<alloc::vec::Vec<u8>, alloc::string::String>::Ok(move _2); goto -> bb34;
+_5 = database_input(move _6, const true, copy _1) -> [return: bb3, unwind unreachable];
+_4 = <core::result::Result<core::option::Option<rustbox_sys::stream::Operand>, alloc::string::String> as Try>::branch(move _5) -> [return: bb4, unwind unreachable];
+_7 = discriminant(_4); switchInt(move _7) -> [0: bb6, 1: bb7, otherwise: bb5];
+unreachable;
+_9 = move ((_4 as Continue).0: core::option::Option<rustbox_sys::stream::Operand>); _10 = discriminant(_9); switchInt(move _10) -> [1: bb10, 0: bb9, otherwise: bb5];
+_8 = move ((_4 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<alloc::vec::Vec<u8>, alloc::string::String> as FromResidual<core::result::Result<Infallible, alloc::string::String>>>::from_residual(move _8) -> [return: bb8, unwind unreachable];
+goto -> bb34;
+_2 = alloc::vec::Vec::<u8>::new() -> [return: bb1, unwind unreachable];
+_3 = copy ((_9 as Some).0: rustbox_sys::stream::Operand); _16 = &_3; _15 = rustbox_sys::stream::Operand::regular_size(move _16) -> [return: bb11, unwind unreachable];
+_14 = <core::result::Result<core::option::Option<u64>, alloc::string::String> as Try>::branch(move _15) -> [return: bb12, unwind unreachable];
+_17 = discriminant(_14); switchInt(move _17) -> [0: bb13, 1: bb14, otherwise: bb5];
+_19 = copy ((_14 as Continue).0: core::option::Option<u64>); _13 = copy _19; _12 = &_13; _11 = core::option::Option::<u64>::is_none(move _12) -> [return: bb16, unwind unreachable];
+_18 = move ((_14 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<alloc::vec::Vec<u8>, alloc::string::String> as FromResidual<core::result::Result<Infallible, alloc::string::String>>>::from_residual(move _18) -> [return: bb15, unwind unreachable];
+goto -> bb31;
+switchInt(move _11) -> [0: bb22, otherwise: bb17];
+_23 = &_1; _25 = core::fmt::rt::Argument::<'_>::new_display::<&str>(move _23) -> [return: bb18, unwind unreachable];
+_24 = [move _25]; _26 = &_24; _22 = Arguments::<'_>::new::<26, 1>(const b"\x17expected regular file: \xc0\x00", move _26) -> [return: bb19, unwind unreachable];
+_21 = alloc::fmt::format(move _22) -> [return: bb20, unwind unreachable];
+_20 = must_use::<alloc::string::String>(move _21) -> [return: bb21, unwind unreachable];
+_0 = core::result::Result::<alloc::vec::Vec<u8>, alloc::string::String>::Err(move _20); goto -> bb31;
+_30 = &_3; _29 = rustbox_sys::stream::Operand::open(move _30) -> [return: bb23, unwind unreachable];
+_28 = <core::result::Result<Reader, alloc::string::String> as Try>::branch(move _29) -> [return: bb24, unwind unreachable];
+_31 = discriminant(_28); switchInt(move _31) -> [0: bb25, 1: bb26, otherwise: bb5];
+_33 = move ((_28 as Continue).0: rustbox_sys::stream::Reader); _27 = read_contents(move _33) -> [return: bb28, unwind unreachable];
+_32 = move ((_28 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<alloc::vec::Vec<u8>, alloc::string::String> as FromResidual<core::result::Result<Infallible, alloc::string::String>>>::from_residual(move _32) -> [return: bb27, unwind unreachable];
+goto -> bb32;
+_35 = &_1; _34 = TABLE { path: copy _35 }; _0 = core::result::Result::<alloc::vec::Vec<u8>, i32>::map_err::<alloc::string::String, TABLE>(move _27, move _34) -> [return: bb29, unwind unreachable];
+drop(_3) -> [return: bb30, unwind unreachable];
+goto -> bb34;
+goto -> bb32;
+drop(_3) -> [return: bb33, unwind unreachable];
+goto -> bb34;
+return;
+
+readError fn resolver_file::{closure#0}(_1: TABLE, _2: i32) -> alloc::string::String {
+_10 = no_retag copy (_1.0: &&str); _5 = &_2; _7 = core::fmt::rt::Argument::<'_>::new_display::<&str>(move _10) -> [return: bb1, unwind unreachable];
+_8 = core::fmt::rt::Argument::<'_>::new_display::<i32>(move _5) -> [return: bb2, unwind unreachable];
+_6 = [move _7, move _8]; _9 = &_6; _4 = Arguments::<'_>::new::<24, 2>(const b"\x05read \xc0\x0e: Linux errno \xc0\x00", move _9) -> [return: bb3, unwind unreachable];
+_3 = alloc::fmt::format(move _4) -> [return: bb4, unwind unreachable];
+_0 = must_use::<alloc::string::String>(move _3) -> [return: bb5, unwind unreachable];
 return;
 
 address fn peers::{closure#0}(_1: &mut PEER, _2: &rustbox_primitive_core::dns::IpAddr) -> core::net::IpAddr {

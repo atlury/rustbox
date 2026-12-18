@@ -3,7 +3,7 @@ namespace Checked
 
 inductive Step where
   | pin | check | size | openFile | read | next | fail | absent | ready | file | lookup
-  | parse | info | done | confine | format | write
+  | parse | info | done | confine | format | write | pipe | spawn | reap
   deriving DecidableEq
 
 def args (bad failed printed empty denied : Bool) : List Step := @options@
@@ -14,10 +14,35 @@ def prepare (failed present statError short openError : Bool) : List Step := @pr
 def chunk (failed eof : Bool) : List Step := @chunk@
 def choose (failed found : Bool) : List Step := @choose@
 
+def consumers (failed : Bool) : List Bool := [@consumers@]
+def table (bad present failed invalid denied : Bool) : List Step := @table@
+
+def capture (pipeErr spawnErr waitErr missing readErr : Bool) : List Step := @capture@
+def useReply (failed zero : Bool) : Bool := @useReply@
+def publish (empty : Bool) : Bool := @publish@
+
 theorem pin : ∀ failed missing optional invalid,
     database failed missing optional invalid =
       if failed then [.pin,if missing && optional then .absent else .fail]
       else [.pin,.check,if invalid then .fail else .ready] := by decide
+
+theorem resolverFiles : ∀ bad present failed invalid denied,
+    table bad present failed invalid denied =
+      if bad then [.pin,.fail] else if !present then [.pin,.absent] else
+      if failed || invalid then [.pin,.size,.fail] else
+      [.pin,.size,.openFile,if denied then .fail else .read] := by decide
+
+theorem propagate : ∀ failed, consumers failed = List.replicate 7 (!failed) := by decide
+
+-- The download commands run dig separately for IPv4 and IPv6.
+-- A capture error is tested after reaping the child, even if reading failed.
+theorem child : ∀ pipeErr spawnErr waitErr missing readErr,
+    capture pipeErr spawnErr waitErr missing readErr =
+      if pipeErr then [.pipe,.fail] else if spawnErr then [.pipe,.spawn,.fail] else
+      [.pipe,.spawn,.read,.reap,if waitErr || missing || readErr then .fail else .done] := by decide
+
+theorem reply : ∀ failed zero empty,
+    useReply failed zero = (!failed && zero) ∧ publish empty = !empty := by decide
 
 theorem options : ∀ bad failed printed empty denied,
     args bad failed printed empty denied =
