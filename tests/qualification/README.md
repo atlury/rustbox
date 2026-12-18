@@ -287,7 +287,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 300 incomplete or misattributed reports.
+to check rejection of 321 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -330,8 +330,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 209 proof results
-on each architecture. All 425 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 217 proof results
+on each architecture. All 441 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -672,8 +672,36 @@ observed both errors on each of four routes in all four installations.
 All 32 observations had empty output while waiting and both replies
 after EOF. At `f792f7dc` each complete group arrives before the next read.
 
-For each installation, check 88 input schedules and 142 additional
-vectors. Invoke `base32`, `base64` and all nine `basenc` formats directly,
+At `338a341e`, strict Base32hex decoding treated `W` through `Z` as
+standard Base32 digits. Z85 with `--ignore-garbage` rejected NUL even
+though it is outside the alphabet. GNU 9.12 reproduced both behaviors.
+At `44c7be76`, Base32hex accepts only `0-9A-V` as digits and recognizes
+`=` separately as padding. Reject foreign digits in strict mode while
+preserving complete bytes before the error. Z85 skips NUL with the
+ignore flag. Strict mode still rejects it. Filtering cannot excuse
+overflow or an incomplete final group.
+
+The 104 alphabet cases per installation reproduced 40 Base32hex and
+32 Z85 failures on each previous installation. All passed on the fix.
+The cases cover four dispatch routes, padded and full blocks, the
+alphabet boundary, every NUL insertion point in `Hello`, high bytes,
+read boundaries, status, diagnostics, output prefixes and workspace
+contents. The GNU comparison checks the corrected error prefix using
+an unambiguous invalid byte and checks the filtered Z85 stream after
+removing NUL. Guest tests use the original input and independent answers.
+
+Run `python3 tests/qualification/radix_decoders.py` to check the Rust
+decoder bodies independently of the CLI. For each alphabet, substitute
+and insert every byte at each position in a sample word. Check every
+two-part split, including empty reads at either end, in strict and
+ignore modes. Include short tails and Base32 padding. Compare the
+status and output prefix with unbounded arithmetic and canonical
+Base32 re-encoding. Of 346,782 splits, the former code failed 1,120
+Base32hex and 115 Z85 cases with overflow checks enabled. The fix
+passed all splits with overflow checks both enabled and disabled.
+
+For each installation, check 88 input schedules, 104 alphabet cases
+and 142 additional vectors. Invoke `base32`, `base64` and all nine `basenc` formats directly,
 through `rustbox-encode`, through `rustbox-primitives` and through both.
 The [evidence reader](radix_cases.py) requires the complete sequence and
 the installed executable digest for each entry.
@@ -703,12 +731,25 @@ the installed executable digest for each entry.
   model terminates. Waiting for EOF or failing to return after a write
   error each introduces a deadlock. Base58 is outside this model.
 
+The [decoder model](../../proofs/RadixDecode.tla) explores 5,203 states.
+Take two complete groups of valid digits and insert one foreign byte
+before any digit in the second group, W for Base32hex or NUL for Z85.
+Allow strict and filtered modes, every read partition, arbitrary positive
+short writes and a read or sink failure at any service step. At each
+step the published and queued lengths must account for exactly the
+decodable prefix. A serviced, finite stream terminates under weak fairness.
+Accepting W, rejecting filtered NUL or dropping the prefix violates an
+invariant. Withholding completion after an I/O error causes a deadlock.
+The model counts bytes. The independent tests check their values. It
+assumes one owner per stream and excludes competing writers, malformed
+padding, overflow and unbounded input.
+
 A later malformed tail cannot retract bytes already delivered. Preserve
 the prefix from complete groups regardless of the read boundary. GNU
 9.12 may withhold that prefix. The [comparison](../basenc.rs) requires
 GNU's error status and computes the prefix on aligned input, excluding
 the final newline that successful Z85 completion would add. Each Linux
-installation passed 736 direct and dispatcher comparisons plus 256
+installation passed 744 direct and dispatcher comparisons plus 256
 generated cases against recorded native GNU 9.12 results. The independent
 guest vectors check the chosen behavior without relying on that reference.
 

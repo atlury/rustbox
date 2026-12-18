@@ -1,5 +1,5 @@
 rustbox_primitive_core base_encoding::<impl at engines/primitive-core/src/base_encoding.rs:170:1: 170:19>::feed::promoted[0] _1 = const 61_u8; _0 = &_1; return;
-rustbox_primitive_core base_encoding::<impl at engines/primitive-core/src/base_encoding.rs:316:1: 316:19>::finalize::promoted[0] _1 = const 61_u8; _0 = &_1; return;
+rustbox_primitive_core base_encoding::<impl at engines/primitive-core/src/base_encoding.rs:317:1: 317:19>::finalize::promoted[0] _1 = const 61_u8; _0 = &_1; return;
 rustbox_primitive_core autoscaled_size::promoted[0] _1 = RoundedUnit::Promote; _0 = &_1; return;
 rustbox_primitive_core parse_truncate_size::promoted[0] _4 = const 45_u8; _3 = &_4; _2 = &(*_3); _1 = Option::<&u8>::Some(move _2); _0 = &_1; return;
 rustbox_primitive_core parse_truncate_size::promoted[1] _1 = TruncateRelMode::Abs; _0 = &_1; return;

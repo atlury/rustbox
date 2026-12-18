@@ -6,6 +6,9 @@ inductive Op where
   | translate | scan | feed | plus | slash | invalid | skip | same | next
   | confine | acquire | init | decode | update | result | chunks
   | base32 | base64 | good | reject | finish | publish
+  | numeric | upper | padding | save | emit | pad | compare
+  | alphabet | position | multiply | add | bigEndian | reset | checkTail
+  | ignore | parse | diagnose | select | extra | missing | input | invoke
   deriving DecidableEq
 abbrev Trace := List Op
 def route (pathErr openErr whole decode : Bool) : Trace := @route@
@@ -27,6 +30,21 @@ def urlFeed (accepted foreignByte eof : Bool) : Trace := @url@
 def base32Feed : Trace := @base32@
 def groupFeed : Trace := @groups@
 def publish (io valid eof : Bool) : Trace := @publish@
+
+def option (tag : Nat) (valid : Bool) : Trace := @option@
+def limits : List Nat := @limits@
+def dispatch (extra chosen err : Bool) : Trace := @dispatch@
+def next32 (used : Nat) : Nat := @next32@
+def next85 (used : Nat) : Nat := @next85@
+def mapHex (n : Nat) : Trace := @mapHex@
+def filter32 (lf ignore pad symbol : Bool) : Trace := @filter32@
+def translation : List Nat := @translation@
+def block32 (complete ok : Bool) : Trace := @block32@
+def last32 (eof empty pad : Bool) : Trace := @last32@
+def check32 (allDigits empty : Bool) : Trace := @check32@
+def z85 (lf digit ignore fits complete : Bool) : Trace := @z85@
+def zlimits : List Nat := @zlimits@
+def tail85 (eof : Bool) : Trace := @tail85@
 
 theorem encodeStream : widths = [3,3,5,5,1,1,1,4] ∧
     ∀ err eof bad wrap col io, chunk err eof bad wrap col io =
@@ -86,3 +104,48 @@ theorem carryBound (q n : Nat) (hq : q ∈ widths) :
   have p := Nat.mul_le_mul_right q (Nat.div_pos enough bounds.1)
   rw [Nat.one_mul] at p
   omega
+
+theorem foreign32 (n : Nat) : mapHex n =
+    [if 48 ≤ n ∧ n ≤ 57 then .numeric else if 65 ≤ n ∧ n ≤ 86 then .upper
+      else if n = 61 then .padding else .invalid, .save] := by
+  grind [mapHex]
+
+theorem feed32 : translation = [48,65,10,61,33] ∧
+    (∀ lf ignore pad symbol,
+    filter32 lf ignore pad symbol =
+      (if lf || (ignore && !pad && !symbol) then [.skip,.next] else [.translate])) ∧
+    (∀ complete ok, block32 complete ok =
+      if complete then [.emit,if ok then .next else .reject] else [.next]) ∧
+    ∀ eof empty pad, last32 eof empty pad =
+      (if !eof || empty then [.done] else if pad then [.reject]
+      else [.pad,.emit]) := by decide
+
+theorem emit32 : ∀ allDigits empty,
+    check32 allDigits empty = (if allDigits then [.publish,.good]
+      else if empty then [.publish,.reject] else [.publish,.encode,.compare]) := by decide
+
+theorem update : zlimits = [85,5] ∧ (∀ lf digit ignore fits complete,
+    z85 lf digit ignore fits complete =
+      (if lf then [.skip,.next] else [.alphabet,.position] ++
+        (if !digit then (if ignore then [.skip,.next] else [.reject])
+         else [.multiply,.add] ++ (if !fits then [.reject] else [.save] ++
+           (if complete then [.bigEndian,.publish,.reset,.next] else [.next]))))) ∧
+    ∀ eof, tail85 eof = (if eof then [.checkTail] else [.good]) := by decide
+
+theorem bound32 (used : Nat) (h : used < 8) :
+    next32 used = (if used = 7 then 0 else used + 1) ∧ next32 used < 8 := by
+  grind [next32]
+
+theorem bound85 (used : Nat) (h : used < 5) :
+    used + 1 < 256 ∧ next85 used = (if used = 4 then 0 else used + 1) ∧ next85 used < 5 := by
+  grind [next85]
+
+theorem codec : limits = [76,256,9] ∧ ∀ extra chosen err, dispatch extra chosen err =
+    (if extra then [.extra,.fail] else if !chosen then [.missing,.fail] else
+      [.input,.invoke] ++ (if err then [.diagnose,.fail] else [.good])) := by decide
+
+theorem selectors (tag : Nat) (valid : Bool) : option tag valid =
+    (if tag = 100 then [.decode,.next] else if tag = 105 then [.ignore,.next]
+     else if tag = 119 then (if valid then [.parse,.wrap,.next] else [.parse,.diagnose,.fail])
+     else if 256 ≤ tag ∧ tag ≤ 264 then [.select,.next] else [.next]) := by
+  grind [option]

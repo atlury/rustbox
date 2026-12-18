@@ -126,7 +126,7 @@ with TemporaryDirectory() as tmp:
     controls.extend(('contextpath',claim) for claim in (
         'pwd pwdOptions lastFlag logical lookupOrder dot scanBound cwd retryBound confine terminal '
         'ttyOptions tty quietNameIndependent').split())
-    controls.extend(('radixpath',claim) for claim in 'encodeStream decodeStream normalize feeds carryBound transform wholeInput wholeOutput'.split())
+    controls.extend(('radixpath',claim) for claim in 'encodeStream decodeStream normalize feeds codec selectors feed32 emit32 foreign32 update bound32 bound85 carryBound transform wholeInput wholeOutput'.split())
     controls.extend(('yespath',claim) for claim in (
         'yes writing repeated joined contents copiesBound copyLength productive streamPrefix growth').split())
     controls.extend(('syncpath',claim) for claim in (

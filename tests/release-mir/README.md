@@ -565,8 +565,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,332 | 14,332 |
-| Blocks | 276,510 | 276,492 |
-| Blocks in bodies with local checks | 276,510 | 276,492 |
+| Blocks | 276,508 | 276,490 |
+| Blocks in bodies with local checks | 276,508 | 276,490 |
 | Acyclic bodies | 12,458 | 12,459 |
 | Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without local checks | 0 | 0 |
@@ -623,11 +623,11 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,332 | 14,332 |
-| Block and flag combinations | 292,050 | 292,032 |
-| Explicit non-consuming uses including value returns | 234,685 | 234,495 |
-| Consuming uses including whole drops | 226,248 | 226,238 |
+| Block and flag combinations | 292,048 | 292,030 |
+| Explicit non-consuming uses including value returns | 234,684 | 234,494 |
+| Consuming uses including whole drops | 226,246 | 226,236 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,772-body subset | 70,026 | 70,013 |
+| Blocks in the 1,772-body subset | 70,024 | 70,011 |
 | Independently rejected mutations in that subset | 1,772 | 1,772 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
@@ -2265,7 +2265,7 @@ regular files.
 
 ## File utilities and streaming codecs
 
-The [reader](utilities.py) checks 109 graphs, 8,835 blocks and 161 promoted
+The [reader](utilities.py) checks 109 graphs, 8,831 blocks and 160 promoted
 constants. Ten graphs differ on x86_64. It also verifies that the four
 SHA-2 callbacks each pass the entire chunk to the expected update method
 once before returning success. The [local claims](Utilities.lean.in)
@@ -2498,11 +2498,12 @@ stable as specified there.
 
 ### Encoding pipes
 
-The [reader](radix_path.py) matches three compiled graphs in Utilities.
+The [reader](radix_path.py) matches five compiled graphs in Utilities
+and two in NumberTools.
 It checks the format layout and follows path acquisition and dispatch,
 the Base58 read loop and final writes, and the streaming encoder and
 decoder. It projects all eight fixed-width input sizes and the arithmetic
-for the retained suffix. The [eight theorems](RadixPath.lean.in) cover
+for the retained suffix. The [sixteen theorems](RadixPath.lean.in) cover
 the observed branches, including read errors, nonempty final columns,
 URL translation, strict rejection and ignored bytes. A non-EOF encoding
 step consumes a multiple of the quantum, leaving less than a quantum
@@ -2511,7 +2512,24 @@ one is available. The URL path feeds the bytes preceding a foreign
 alphabet symbol before reporting the error. The switch has four
 explicit byte values and a shared default edge for all other bytes.
 
-Each architecture rejects 30 isolated changes, including both returns
+The compiled option tables bind twelve names to their constructors and
+tags and the nine format selectors to their ordered variants. Each
+target rejects 35 altered tables. For parsed option events, check the
+decode and ignore flags, wrap handling and selector interval. Before
+invoking a transform, reject extra operands or a missing format. After
+invocation, check success and the diagnostic path on error.
+
+For Base32hex, the compiled selector distinguishes decimal digits,
+uppercase letters through V, padding and invalid bytes. Check the
+translation constants, filtering, complete blocks and the decision to
+pad or reject at EOF. The output prefix precedes the canonical padding
+comparison. For Z85, a missing digit takes the same ignore branch for
+every byte, including NUL. The projection follows checked accumulation,
+overflow rejection, big-endian output, reset and the EOF tail check.
+For an in-range counter on an accepted digit, the increment fits and
+the next count is again below the group size, including at wraparound.
+
+Each architecture rejects 58 isolated changes, including both returns
 to a new read before processing the input. The separate [guest
 checks](../qualification/README.md#encoding-pipes) exercise the emitted
 executables. The projection assumes successful allocation, valid slice

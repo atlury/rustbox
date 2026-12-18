@@ -309,25 +309,33 @@ def contracts(name,covered):
                     for fmt in selectors:
                         label = ' '.join((*route[1:],fmt))
                         for op in ('encode','decode'):
-                            stream = 'radixpath.'+op+'Stream'
+                            cli = 'radixpath.codec radixpath.selectors '
+                            stream = cli+'radixpath.'+op+'Stream'
                             if fmt=='base58':
                                 yield label+' '+op,'Encoding pipes',(
-                                    ('open','radixpath.transform radixpath.wholeInput radixpath.wholeOutput'),
+                                    ('open',cli+'radixpath.transform radixpath.wholeInput radixpath.wholeOutput'),
                                     ('open','output.scheduledReplies'),
-                                    ('open','radixpath.wholeInput radixpath.wholeOutput file-results.write_all_sys_failure'),
-                                    ('open','radixpath.wholeInput radixpath.wholeOutput output.servicedWrite'))
+                                    ('open',cli+'radixpath.wholeInput radixpath.wholeOutput file-results.write_all_sys_failure'),
+                                    ('open',cli+'radixpath.wholeInput radixpath.wholeOutput output.servicedWrite'))
                                 continue
                             value = 'radixpath.transform '+stream
+                            checks = ''
                             if op=='encode':
                                 value += ' radixpath.carryBound'
                             else:
                                 value += ' radixpath.feeds'
                                 if fmt=='base64url':
                                     value += ' radixpath.normalize'
+                                elif fmt in ('base32','base32hex'):
+                                    checks = ' radixpath.feed32 radixpath.emit32 radixpath.bound32'
+                                    if fmt=='base32hex':
+                                        checks += ' radixpath.foreign32'
+                                elif fmt=='z85':
+                                    checks = ' radixpath.update radixpath.bound85'
                             yield label+' '+op,'Encoding pipes',(
-                                ('open',value),('open','output.scheduledReplies'),
-                                ('open',stream+' file-results.write_all_sys_failure'),
-                                ('open',stream+' output.servicedWrite file-results.write_all_sys_bound'))
+                                ('open',value+checks),('open','output.scheduledReplies'),
+                                ('open',stream+checks+' file-results.write_all_sys_failure'),
+                                ('open',stream+checks+' output.servicedWrite file-results.write_all_sys_bound'))
         if name in ('rustbox-env','rustbox-primitives'):
             yield from processor_counts('nproc ')
         if name=='rustbox-primitives':

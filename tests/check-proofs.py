@@ -71,15 +71,17 @@ def tlc(name):
                     out / (name+".Replace.log"), expected=12)
         if "Invariant Preserved is violated" not in trace:
             raise RuntimeError("missing invariant failure in "+name)
-    if name in ("CodecBatch","FlushBatch"):
+    invariants = {"CodecBatch":("JoinAll","InOrder"),
+                  "FlushBatch":("Pinned","ReleaseAll"),
+                  "RadixDecode":("RejectHex","SkipNul","FlushPrefix")}
+    if name in invariants:
         config = (work/(name+".cfg")).read_text()
-        checks = ("JoinAll","InOrder") if name=="CodecBatch" else ("Pinned","ReleaseAll")
-        for flag in checks:
+        for flag in invariants[name]:
             (work/"Broken.cfg").write_text(config.replace(flag+" = TRUE",flag+" = FALSE"))
             trace = run(work, [*command,"-config","Broken.cfg",name],
                         out / f"{name}.{flag}.log", expected=12)
             if "Invariant Preserved is violated" not in trace:
-                raise RuntimeError("missing batch failure "+flag)
+                raise RuntimeError("missing invariant violation for  "+flag)
     if name in ("MoveExchange","MoveBatch"):
         extra = ("Undo","NoRollback") if name=="MoveExchange" else ("Lost","KeepFailed")
         for tag,flag in [extra,("Redirect","Pinned")]:
@@ -103,7 +105,8 @@ def tlc(name):
                     out / "DirectoryOperand.Guard.log", expected=12)
         if "Invariant Preserved is violated" not in trace:
             raise RuntimeError("missing file-only removal failure")
-    waits = {"ProcessorSample":[("Stuck","ReturnError")],
+    waits = {"RadixDecode":[("Stuck","ReturnError")],
+             "ProcessorSample":[("Stuck","ReturnError")],
              "Printenv":[("Stuck","ReturnError")],
              "ContextRead":[("Stuck","ReturnError")],
              "WriterProgress":[("Stuck","DrainBeforeJoin"), ("Held","UnlockOnExit"),

@@ -25,10 +25,10 @@ def check(folder,reason=None,proofs=models):
 check(sweep)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
-    for name in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+    for name in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','RadixDecode','FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
         (root/name).symlink_to(models/name)
         for log in models.glob(name+'.*.log'):
-            if name in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+            if name in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','RadixDecode','FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
                 (root/log.name).write_bytes(log.read_bytes())
             else:
                 (root/log.name).symlink_to(log)
@@ -36,6 +36,7 @@ with TemporaryDirectory() as tmp:
                       ('Printenv',('tlc','Replace','Stuck')),
                       ('ContextRead',('tlc','Replace','Stuck')),
                       ('EncodingPipe',('tlc','Stuck','Write')),
+                      ('RadixDecode',('tlc','RejectHex','SkipNul','FlushPrefix','Stuck')),
                       ('FlushBatch',('tlc','Pinned','ReleaseAll','Stuck')),
                       ('CodecBatch',('tlc','JoinAll','InOrder','Stuck')),
                       ('StageFailure',('tlc','Private','Times','Replace','Stuck')),

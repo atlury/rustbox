@@ -9,7 +9,7 @@ if len(sys.argv) not in (3,4):
     sys.exit('review.py SWEEP MODELS [STAGE]')
 sweep, proofs = map(Path, sys.argv[1:3])
 installed = inventory(Path(sys.argv[3]).resolve()) if len(sys.argv)==4 else None
-for model in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','FlushBatch','CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+for model in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','RadixDecode','FlushBatch','CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
     for suffix in ('.tla','.cfg'):
         src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
         if src.read_bytes() != (proofs/model/src.name).read_bytes():
@@ -17,6 +17,9 @@ for model in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','FlushBa
     logs = {'tlc':'Model checking completed. No error has been found.', 'Stuck':'Deadlock reached'}
     if model=='EncodingPipe':
         logs['Write'] = 'Deadlock reached'
+    elif model=='RadixDecode':
+        for tag in ('RejectHex','SkipNul','FlushPrefix'):
+            logs[tag] = 'Invariant Preserved is violated'
     elif model=='FlushBatch':
         logs['Pinned'] = 'Invariant Preserved is violated'
         logs['ReleaseAll'] = 'Invariant Preserved is violated'
@@ -463,6 +466,9 @@ for name,group in sorted(rows.items()):
         progress += ' + replies before EOF and bounded EncodingPipe model'
         if name in ('basenc','rustbox-encode','rustbox-primitives'):
             regular.append('Base58 waits for complete input')
+            regular.append('strict and filtered Base32hex and Z85 alphabets')
+            progress += ' + fragmented reads and short writes in RadixDecode'
+            fault += ' + foreign Base32hex digits, Z85 NUL and incomplete groups'
         if name in radix_cases.formats:
             fault += ' + encode and decode ENOSPC, malformed input'
             if name=='basenc':
