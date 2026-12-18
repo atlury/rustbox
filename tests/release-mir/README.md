@@ -2642,12 +2642,22 @@ quick listing the proof covers the active test and the separator before
 each subsequent name. Display formatting and terminal stability are
 outside this proof.
 
-The [32 theorems](UsersPath.lean.in) include preservation of duplicate
+For `uptime`, the operand switch selects the source, initial clock and
+visitor mode. Induction over the record list shows that no live record
+can change the initial clock result, even if that result is absent.
+The archive branch checks for a positive boot record and uses checked
+subtraction. The load projection follows file and parse failures before
+the scan. The [decimal graph](CoreTools.mir.in) checks the empty
+fraction, one-digit scaling, field boundary and both final arithmetic
+failure branches. These checks assume the digit loop supplies the stated
+values. They do not prove clock accuracy or the final formatted line.
+
+The [38 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 73 individual changes, including accepting another
+the loop. Each target rejects 89 individual changes, including accepting another
 operand pair, ignoring the terminal when counting, bypassing the
 live type check, continuing after confinement fails, accepting
 an unexpected probe error as a live session, dropping a permission-denied

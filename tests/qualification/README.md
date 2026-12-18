@@ -475,7 +475,7 @@ four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 envi
 six native session dump and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 398 partial rows cover 11 [map index checks](#map-indices),
+The 402 partial rows cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -486,7 +486,7 @@ for `cp` and `mv`, five [move operations](#move-identity),
 48 [parallel encodes](#compression-workers),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
-[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields) and 32
+[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields) and 36
 for [session listings](#session-listings).
 All four dimensions remain open on each of these rows. Of the 284
 incomplete inventories in 31 families, 59 have partial rows and 159 have
@@ -989,6 +989,40 @@ expected diagnostic and unchanged workspace. The unmodified guests
 also compare ordinary results against a bitwise CRC, zlib and hashlib.
 Only the length paths have been reviewed for these other callers.
 All four decisions remain open for `cksum` and the SHA-2 names.
+
+### Uptime
+
+Run [the installed cases](uptime_cli.py) with `--uptime-operations` on
+each profile and ABI. The [reader](users_cases.py) requires 16 cases on
+each of four routes and the digest of the executable on each route.
+
+**Clock selection.** Bracket each invocation with independent readings of
+wall time and Linux `CLOCK_BOOTTIME`. Allow the observed whole seconds
+within that interval. Reject backwards motion or excessive drift. With
+`TZ=UTC0`, check the entire time and session prefix and the load fields.
+At `d6f32df8`, live input incorrectly replaced kernel uptime with a stale
+boot time or reported a future one as an error. At `d1ce4fc8` the 32
+failures passed and the 48 controls stayed correct. An explicit filename
+selects archive semantics, even when it names the live file. A future
+archive timestamp produces an unknown duration, status 1 and a diagnostic.
+
+**Load input.** A successful report must contain all three averages.
+In a private guest mount, inject read and metadata errors, use a FIFO,
+and supply short, empty, joined, overflowing and malformed fields.
+Require status 1, empty stdout, the exact diagnostic and an unchanged
+input and workspace. At `d1ce4fc8` a writer observed 16 FIFO readers
+and 128 other cases returned false success. At `32d951c4` all 144 passed
+and 112 controls stayed correct. A write lease holds the first reader
+after pinning while another reads the new file. Check both triples.
+Assume stable procfs links, finite reads and release of the lease.
+
+Accept nonnegative decimal fields separated by ASCII whitespace. A
+decimal point requires a digit after it. Truncate after hundredths and
+reject values exceeding the unsigned 32-bit range in hundredths. The
+[release library checks](../release-mir/core_tools.rs) cover the maximum,
+both overflow stages and every possible byte after a third decimal.
+Clock service failures, timezone handling and the full output path remain
+open.
 
 ### Session listings
 
