@@ -61,6 +61,14 @@ def files():
     os.link('dst','alias')
 
 
+if sys.argv[2:]==['--radix-operations']:
+    import radix_cli
+    radix_cli.check(stage,workspace,files,snapshot,record,env)
+    radix_cli.vectors(stage,workspace,files,snapshot,record,env)
+    print('RADIX_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--yes-operations']:
     import yes_cli
     yes_cli.check(stage,workspace,files,snapshot,record,env)

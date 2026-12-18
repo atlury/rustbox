@@ -158,6 +158,4 @@ rustbox_primitives base_codec::<impl at applets/primitives/src/../ports/base64.r
 rustbox_primitives base_codec::<impl at applets/primitives/src/../ports/base64.rs:197:1: 197:12>::encode::promoted[1] _1 = base_codec::Format::Base64Url; _0 = &_1; return;
 rustbox_primitives base_codec::<impl at applets/primitives/src/../ports/base64.rs:264:1: 264:18>::update::promoted[0] _1 = base_codec::Format::Z85; _0 = &_1; return;
 rustbox_primitives transform::promoted[0] _1 = base_codec::Format::Base58; _0 = &_1; return;
-rustbox_primitives encode_stream::promoted[0] _1 = base_codec::Format::Z85; _0 = &_1; return;
 rustbox_primitives decode_stream::promoted[0] _1 = base_codec::Format::Base64Url; _0 = &_1; return;
-rustbox_primitives decode_stream::promoted[1] _1 = base_codec::Format::Base64Url; _0 = &_1; return;

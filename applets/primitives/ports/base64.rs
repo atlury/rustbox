@@ -373,11 +373,8 @@ fn encode_stream(
     loop {
         let n = reader.read(&mut buf[pending..])?;
         let end = pending + n;
-        // GNU validates the complete final Z85 input block before writing it.
-        if format == Format::Z85 && n != 0 && end < buf.len() {
-            pending = end;
-            continue;
-        }
+        // A producer can wait for one encoded group before sending more.
+        // Carry only the incomplete suffix, including for Z85.
         let count = if n == 0 { end } else { end - end % quantum };
         out.clear();
         wrap_encoded(&format.encode(&buf[..count])?, width, &mut col, &mut out);
@@ -404,44 +401,33 @@ fn decode_stream(
     let mut decoder32 = Base32Decoder::new();
     let mut groups = GroupDecoder::default();
     loop {
-        let mut n = 0;
-        let mut eof = false;
-        // GNU validates the URL alphabet before decoding each 5600-character block.
-        let block = if format == Format::Base64Url {
-            5600
-        } else {
-            buf.len()
-        };
-        while n < block {
-            let read = reader.read(&mut buf[n..block])?;
-            if read == 0 {
-                eof = true;
-                break;
+        let mut n = reader.read(&mut buf)?;
+        let eof = n == 0;
+        let mut invalid_url = false;
+        if format == Format::Base64Url {
+            // Translate each read in place. Keep invalid standard-alphabet
+            // symbols out of the decoder even when ignoring garbage.
+            for (i, byte) in buf[..n].iter_mut().enumerate() {
+                *byte = match *byte {
+                    b'-' => b'+',
+                    b'_' => b'/',
+                    b'+' | b'/' if ignore => b'!',
+                    b'+' | b'/' => {
+                        n = i;
+                        invalid_url = true;
+                        break;
+                    }
+                    c => c,
+                };
             }
-            if format != Format::Base64Url {
-                n = read;
-                break;
-            }
-            let mut keep = n;
-            for i in n..n + read {
-                let b = buf[i];
-                if !ignore || b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'=') {
-                    buf[keep] = match b {
-                        b'+' | b'/' => return Err("invalid input".into()),
-                        b'-' => b'+',
-                        b'_' => b'/',
-                        c => c,
-                    };
-                    keep += 1;
-                }
-            }
-            n = keep;
         }
         out.clear();
         let ok = if let Some(hex_alpha) = format.base32_hex() {
             decoder32.feed(hex_alpha, &buf[..n], ignore, eof, &mut out)
         } else if matches!(format, Format::Base64 | Format::Base64Url) {
-            decoder64.feed(&buf[..n], ignore, &mut out) && (!eof || decoder64.finalize(&mut out))
+            decoder64.feed(&buf[..n], ignore, &mut out)
+                && !invalid_url
+                && (!eof || decoder64.finalize(&mut out))
         } else {
             groups.update(format, &buf[..n], ignore, eof, &mut out)
         };

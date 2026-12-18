@@ -49,7 +49,7 @@ def validate(arch, files, out):
             sig[3:].split("(",1)[0] in scope]
     variants = "wipeFile fallback move logical readDir recursive remove touch resize truncate".split()
     hits = certify(arch, out, files, "utilities", "Utilities", "UtilitiesConstants",
-                   crates, 163, names, variants, scope, stat)
+                   crates, 161, names, variants, scope, stat)
     # Each SHA-2 callback must pass its entire second argument, once,
     # to the matching captured state and then return success.
     feeds = [graph(b).splitlines() for _, s, b in bodies(text)

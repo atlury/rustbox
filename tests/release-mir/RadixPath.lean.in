@@ -1,0 +1,66 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | read | fail | tail | encode | groups | wrap | newline | write | done | carry | again
+  | translate | scan | feed | plus | slash | invalid | skip | same | next
+  | base32 | base64 | good | reject | finish | publish
+  deriving DecidableEq
+abbrev Trace := List Op
+def widths : List Nat := @widths@
+def chunk (readErr eof invalid wrap col io : Bool) : Trace := @encode@
+def receive (readErr url : Bool) : Trace := @read@
+def mapped : List Nat := @mapped@
+def dash (more _skipBad : Bool) : Trace := @dash@
+def low (more _skipBad : Bool) : Trace := @low@
+def plus (more skipBad : Bool) : Trace := @plus@
+def slash (more skipBad : Bool) : Trace := @slash@
+def other (more _skipBad : Bool) : Trace := @other@
+def plainFeed (accepted foreignByte eof : Bool) : Trace := @plain@
+def urlFeed (accepted foreignByte eof : Bool) : Trace := @url@
+def base32Feed : Trace := @base32@
+def groupFeed : Trace := @groups@
+def publish (io valid eof : Bool) : Trace := @publish@
+
+theorem encodeStream : widths = [3,3,5,5,1,1,1,4] ∧
+    ∀ err eof bad wrap col io, chunk err eof bad wrap col io =
+      if err then [.read,.fail] else
+      [.read, if eof then .tail else .groups, .encode] ++
+      (if bad then [.fail] else [.wrap] ++ (if eof && wrap && col then [.newline] else []) ++
+        [.write] ++ (if io then [.fail] else if eof then [.done] else [.carry,.again])) := by decide
+
+theorem decodeStream : ∀ err url valid eof,
+    receive err url = (if err then [.fail] else if url then [.translate,.scan] else [.feed]) ∧
+    publish err valid eof = (if err then [.write,.fail] else if !valid then [.write,.invalid]
+      else if eof then [.write,.done] else [.write,.again]) := by decide
+
+theorem normalize : mapped = [43,47,33] ∧ ∀ m skip,
+    dash m skip = (if m then [.plus,.next] else [.feed]) ∧
+    low m skip = (if m then [.slash,.next] else [.feed]) ∧
+    other m skip = (if m then [.same,.next] else [.feed]) ∧
+    plus m skip = slash m skip ∧
+    slash m skip = (if !m then [.feed] else if skip then [.skip,.next] else [.invalid,.feed]) := by decide
+
+theorem feeds : base32Feed = [.base32,.publish] ∧ groupFeed = [.groups,.publish] ∧
+    ∀ ok bad eof, plainFeed ok bad eof = urlFeed ok bad eof ∧
+      urlFeed ok bad eof = [.base64, if !ok || bad then .reject else
+        if eof then .finish else .good, .publish] := by decide
+
+-- Successful non-EOF reads retain only an incomplete quantum. The next read
+-- has space even if the previous read filled the whole buffer.
+def aligned (n q : Nat) := n - n % q
+
+theorem carryBound (q n : Nat) (hq : q ∈ widths) :
+    aligned n q = n / q * q ∧ aligned n q ≤ n ∧
+    n - aligned n q < q ∧ n - aligned n q < 30720 ∧
+    (q ≤ n → q ≤ aligned n q) := by
+  have bounds : 0 < q ∧ q ≤ 5 := by simp [widths] at hq; omega
+  have h := Nat.mod_lt n bounds.1
+  have e := Nat.mod_add_div n q
+  rw [Nat.mul_comm] at e
+  unfold aligned
+  refine ⟨by omega,by omega,by omega,by omega,?_⟩
+  intro enough
+  have p := Nat.mul_le_mul_right q (Nat.div_pos enough bounds.1)
+  rw [Nat.one_mul] at p
+  omega

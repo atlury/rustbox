@@ -105,6 +105,7 @@ def tlc(name):
             raise RuntimeError("missing file-only removal failure")
     waits = {"WriterProgress":[("Stuck","DrainBeforeJoin"), ("Held","UnlockOnExit"),
                               ("WouldBlock","ReturnOnWouldBlock")],
+             "EncodingPipe":[("Stuck","RespondEarly"),("Write","ReturnError")],
              "FlushBatch":[("Stuck","FinishClosed")],
              "CodecBatch":[("Stuck","ReturnError")],
              "DirectoryOperand":[("Stuck","FinishError")],

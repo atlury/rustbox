@@ -42,6 +42,31 @@ const ENCODINGS: [&str; 9] = [
     "--z85",
     "--base58",
 ];
+// Keep GNU's error status. Complete streaming groups have already been
+// delivered when a later partial Z85 group or a foreign URL byte is rejected.
+// Compute those bytes independently with GNU on the complete prefix.
+fn expected(gnu: &Path, opts: &[&str], input: &[u8]) -> (i32, Vec<u8>) {
+    let result = run(gnu, false, opts, input);
+    if opts == ["--z85", "-w7"] && input.len() % 4 != 0 {
+        assert_eq!(result.0, 1);
+        let (rc, mut bytes) = run(gnu, false, opts, &input[..input.len() / 4 * 4]);
+        assert_eq!(rc, 0);
+        if !bytes.is_empty() {
+            assert_eq!(bytes.pop(), Some(b'\n')); // no successful EOF newline
+        }
+        return (1, bytes);
+    }
+    if opts == ["--base64url", "-d"]
+        && let Some(i) = input.iter().position(|&b| matches!(b, b'+' | b'/'))
+    {
+        assert_eq!(result.0, 1);
+        let mut prefix = input[..i].to_vec();
+        prefix.retain(|&b| b != b'\n');
+        prefix.truncate(prefix.len() / 4 * 4);
+        return (1, run(gnu, false, opts, &prefix).1);
+    }
+    result
+}
 fn seed_case(bin: &Path, gnu: &Path, seed: &[u8]) {
     let Some((&selector, input)) = seed.split_first() else {
         return;
@@ -55,14 +80,14 @@ fn seed_case(bin: &Path, gnu: &Path, seed: &[u8]) {
     };
     assert_eq!(
         run(bin, false, &opts, input),
-        run(gnu, false, &opts, input),
+        expected(gnu, &opts, input),
         "{opts:?} {input:?}"
     );
 }
 // An interactive writer can submit one quantum and wait for its result.
-fn pipe_response(bin: &Path, name: &str, input: &[u8], expected: &[u8]) {
+fn pipe_response(bin: &Path, name: &str, opts: &[&str], input: &[u8], expected: &[u8]) {
     let mut child = Command::new(bin.join(name))
-        .arg("-w0")
+        .args(opts)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -102,7 +127,7 @@ fn main() {
     assert!(version.1.starts_with(b"basenc (GNU coreutils) 9.12"));
     let mut count = 0;
     let mut check = |opts: &[&str], input: &[u8]| {
-        let expected = run(gnu, false, opts, input);
+        let expected = expected(gnu, opts, input);
         for group in [false, true] {
             let actual = run(bin, group, opts, input);
             assert!(
@@ -166,6 +191,8 @@ fn main() {
     ] {
         check(&opts, b"1234");
     }
+    check(&["--base64url", "-d"], b"-___+");
+    check(&["--base64url", "-d"], b"-___/");
     let scratch = env::temp_dir().join(format!("rb-basenc-{}", std::process::id()));
     fs::create_dir(&scratch).unwrap();
     let input = scratch.join("input");
@@ -178,8 +205,22 @@ fn main() {
     check(&["--base16", "-", "-"], b"");
     fs::remove_file(input).unwrap();
     fs::remove_dir(scratch).unwrap();
-    pipe_response(bin, "base32", b"abcde", b"MFRGGZDF");
-    pipe_response(bin, "base64", b"abc", b"YWJj");
+    pipe_response(bin, "base32", &["-w0"], b"abcde", b"MFRGGZDF");
+    pipe_response(bin, "base64", &["-w0"], b"abc", b"YWJj");
+    pipe_response(
+        bin,
+        "basenc",
+        &["--z85", "-w0"],
+        &[0x86, 0x4f, 0xd2, 0x6f],
+        b"Hello",
+    );
+    pipe_response(
+        bin,
+        "basenc",
+        &["--base64url", "-d"],
+        b"-___",
+        &[0xfb, 0xff, 0xff],
+    );
     let mut rng = 143u32;
     let alphabet = b"0123456789ABCFWXYZafyz=-_/+!\x00\n";
     for tag in 0..=255 {

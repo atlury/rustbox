@@ -328,5 +328,5 @@ theorem encodeStream (n quantum : Nat) (h : 0 < quantum) :
   have := Nat.mod_le n quantum
   omega
 
-theorem decodeStream (n got : Nat) (h : n < 5600 ∧ got > 0 ∧ got ≤ 5600-n) :
-    5600-(n+got) < 5600-n ∧ n+got ≤ 8192 := by omega
+theorem decodeStream (i n : Nat) (h : i < n ∧ n ≤ 8192) :
+    n - (i+1) < n-i ∧ i+1 ≤ 8192 := by omega
