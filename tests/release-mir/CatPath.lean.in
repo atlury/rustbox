@@ -1,0 +1,164 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | info | stdin | reopen | other | pin | openFile | next | compare | read | transform | write | record | diagnose | advance
+  | error | finish | failure | done | cr | inc | cap | number | zero | endLine | caret | clear
+  | dollar | lf | inside | encode | tab | delay | literal | back | grow | overflow | one | widen | emit
+  deriving DecidableEq
+abbrev Trace := List Event
+
+def entry (invalid failed printed : Bool) : Trace := @entry@
+def plain (number ends visible tabs squeeze : Bool) : Bool := @plain@
+def pinned (failed file : Bool) : Trace := @pinned@
+def identity (failed regular unknown : Bool) : Trace := @identity@
+def dispatch (more lf : Bool) : Trace := @dispatch@
+def inputs (empty failed : Bool) : Trace := @inputs@
+def acquire (more failed : Bool) : Trace := @acquire@
+def check (failed unknown same : Bool) : Trace := @check@
+def transfer (failed eof plain broken : Bool) : Trace := @transfer@
+def diagnostic (more broken : Bool) : Trace := @diagnostic@
+def finish (pending broken failed : Bool) : Trace := @finish@
+def newline (start blank squeeze number nonblank : Bool) : Trace := @newline@
+def ending (ends pending : Bool) : Trace := @end@
+def prefixByte (pending start number : Bool) : Trace := @prefix@
+def body (visible tab tabs cr ends last lf : Bool) : Trace := @body@
+def digitStep (digit : Nat) (first space wider : Bool) : Trace := @digit@
+
+theorem cat : ∀ empty failed, inputs empty failed =
+    (if empty then [.stdin] else []) ++ [.pin,if failed then .error else .next] := by decide
+
+theorem options : ∀ invalid failed printed, entry invalid failed printed =
+    if invalid then [.error] else [.info,if failed then .error else if printed then .done else .next] := by
+  decide
+
+theorem plainMode : ∀ number ends visible tabs squeeze, plain number ends visible tabs squeeze =
+    !(number || ends || visible || tabs || squeeze) := by decide
+
+theorem source : ∀ failed file, pinned failed file =
+    if failed then [.error] else if file then [.reopen] else [.stdin] := by decide
+
+theorem descriptor : ∀ failed regular unknown, identity failed regular unknown =
+    if failed then [.error] else if !regular then [.other] else
+      if unknown then [.error] else [.compare] := by decide
+
+theorem iteration : ∀ more lf, dispatch more lf =
+    if !more then [.done] else if lf then [.lf] else [.literal] := by decide
+
+theorem operand : ∀ more failed, acquire more failed =
+    if more then [.openFile,if failed then .record else .read] else [.finish] := by decide
+
+theorem identityCheck : ∀ failed unknown same, check failed unknown same =
+    if failed then [.error] else [.compare,if unknown || same then .error else .read] := by decide
+
+theorem readStep : ∀ failed eof plain broken, transfer failed eof plain broken =
+    if failed then [.record] else if eof then [.next] else
+    (if plain then [] else [.transform]) ++ [.write,if broken then .error else .read] := by decide
+
+theorem errors : ∀ more broken, diagnostic more broken =
+    if more then [.diagnose,if broken then .error else .next] else [.advance] := by decide
+
+theorem status : ∀ pending broken failed, finish pending broken failed =
+    (if pending then [.cr] else []) ++
+    [if pending && broken then .error else if failed then .failure else .done] := by decide
+
+theorem catChunk : ∀ start blank squeeze number nonblank,
+    newline start blank squeeze number nonblank =
+    if !start then [.zero,.endLine] else
+    [.inc] ++ (if blank then [.cap] else []) ++
+    (if blank && squeeze then [] else
+      (if number && !nonblank then [.number] else []) ++ [.endLine]) := by decide
+
+theorem nonempty : ∀ pending start number, prefixByte pending start number =
+    (if pending then [.cr,.clear] else []) ++
+    (if start then (if number then [.number,.inside] else [.inside]) else []) := by decide
+
+theorem display : ∀ visible tab tabs cr ends last lf, body visible tab tabs cr ends last lf =
+    [if visible then .encode else if tab && tabs then .tab else
+     if cr && ends then (if last then .delay else if lf then .caret else .cr) else .literal] := by
+  decide
+
+theorem lineEnd : ∀ ends pending, ending ends pending =
+    (if ends && pending then [.caret,.clear] else []) ++ (if ends then [.dollar] else []) ++ [.lf] := by
+  decide
+
+-- Compare a CR at the end of a buffer with the same CR followed by
+-- another byte in the same buffer. Ignore only the pending-bit updates.
+def visibleBytes (t : Trace) := t.filter fun e => e != .delay && e != .clear
+
+theorem splitCR : ∀ lf tabs number,
+    let following := fun pending => if lf then ending true pending else prefixByte pending false number
+    visibleBytes (body false false tabs true true true false ++ following true) =
+    visibleBytes (body false false tabs true true false lf ++ following false) := by decide
+
+theorem lookahead (i n : Nat) (valid : i < n) (bound : n ≤ 65536) :
+    i+1 < 2^64 ∧ (¬ i+1 ≥ n → i+1 < n) := by omega
+
+theorem nextPush (d : Nat) (first space wider : Bool) :
+    digitStep d first space wider =
+      if d < 57 then [.inc,.emit] else if !first then [.zero,.back] else
+      [.zero] ++ (if space then [.grow,.one] else [.overflow]) ++
+      (if wider then [.widen] else []) ++ [.emit] := by
+  unfold digitStep
+  cases first <;> cases space <;> cases wider <;> split <;> rfl
+
+-- Least significant digit first. The empty suffix represents a new
+-- leading digit when a carry passes the previous first digit.
+def value : List Nat → Nat
+  | [] => 0
+  | d::ds => d + 10 * value ds
+
+def increment : List Nat → List Nat
+  | [] => [1]
+  | d::ds => if digitStep (48+d) ds.isEmpty true false = [.inc,.emit]
+             then (d+1)::ds else 0::increment ds
+
+theorem carry (digits : List Nat) (valid : ∀ d ∈ digits, d < 10) :
+    value (increment digits) = value digits + 1 := by
+  induction digits with
+  | nil => rfl
+  | cons d ds ih =>
+    have h := valid d (by simp)
+    have tail := ih (fun n mem => valid n (by simp [mem]))
+    by_cases small : 48 + d < 57
+    · simp [increment,nextPush,small,value]
+      omega
+    · have carryOut : digitStep (48+d) ds.isEmpty true false ≠ [.inc,.emit] := by
+        cases ds <;> simp [nextPush,small]
+      simp [increment,carryOut,value,tail]
+      omega
+
+-- Each successful read contributes its output buffer. None records
+-- an input failure with a serviced diagnostic. EOF just retires a file.
+abbrev Chunk := List UInt8
+def run (raw failed : Bool) : List (Option Chunk) → Chunk × Trace
+  | [] => ([], finish false false failed)
+  | none::xs =>
+      if transfer true false raw false = [.record] ∧ diagnostic false false = [.advance]
+      then run raw true xs else ([],[.error])
+  | some b::xs =>
+      if (transfer false false raw false).getLast? = some .read then
+        let rest := run raw failed xs
+        (b ++ rest.1,rest.2)
+      else ([],[.error])
+
+theorem contents (raw failed : Bool) (xs : List (Option Chunk)) :
+    run raw failed xs = (xs.filterMap id |>.flatten,
+      if failed || xs.any Option.isNone then [.failure] else [.done]) := by
+  induction xs generalizing failed with
+  | nil => cases failed <;> rfl
+  | cons x xs ih =>
+    cases x <;> cases raw <;> simp [run,readStep,errors,ih]
+
+theorem stopOnWrite : ∀ raw,
+    (transfer false false raw true).getLast? = some .error ∧
+    diagnostic true true = [.diagnose,.error] ∧
+    finish true true false = [.cr,.error] := by decide
+
+-- One budget unit per remaining byte, plus one for each open or
+-- remaining operand. Diagnostic output has exactly five finite parts.
+theorem progress (left files n : Nat) (positive : n > 0) (available : n ≤ left) (raw : Bool) :
+    ((transfer false false raw false).getLast? = some .read ∧ left-n + files < left + files) ∧
+    (transfer false true raw false = [.next] ∧ left + files < left + (files+1)) ∧
+    (transfer true false raw false = [.record] ∧ diagnostic false false = [.advance]) := by
+  cases raw <;> simp [readStep,errors] <;> omega

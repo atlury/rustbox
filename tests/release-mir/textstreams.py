@@ -60,7 +60,12 @@ def validate(arch, files, out):
     hits = certify(arch, out, files, "textstreams", "TextStreams", "TextStreamsConstants",
                    crates, 69, names, ["walk"], scope)
     path, = files
-    blocks, = [graph(b).splitlines() for _, s, b in bodies(path.read_text()) if s.startswith("fn cat_show_byte(")]
+    check_cat_bytes(path.read_text())
+    return hits
+
+
+def check_cat_bytes(text):
+    blocks, = [graph(b).splitlines() for _, s, b in bodies(text) if s.startswith("fn cat_show_byte(")]
     # The caller handles line ends. Compare the encoder itself on its entire domain.
     for tabs in (False, True):
         for b in range(256):
@@ -69,4 +74,3 @@ def validate(arch, files, out):
             want = (b"M-" if b >= 128 else b"") + body
             if cat_byte(blocks, tabs, b) != want:
                 raise ValueError(("cat display", tabs, b))
-    return hits

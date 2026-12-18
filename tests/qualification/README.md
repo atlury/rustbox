@@ -350,7 +350,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 359 distinct references on this candidate give 808 incomplete reviews.
+The 381 distinct references on this candidate give 852 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -382,7 +382,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `adec5462` executable set, 544 contracts across 101 names pass all four checks.
+On the `adec5462` executable set, 595 contracts across 101 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -395,12 +395,13 @@ cover eight `clear`, six `reset` and 128 `stty` contracts.
 The [init contracts](#help-and-version-replays) cover help and version
 on eight routes and eight additional invocations of `rust-init`. Another
 70 contracts cover [direct help](#help-and-version-replays).
+[Concatenation](#concatenation) adds 51 beyond direct help.
 Eighteen names have complete scoped inventories. Four multicall names account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment
 and 21 repeated output contracts.
 Other operations of those dispatchers remain open.
 
-The 321 partial rows cover 12 [terminal operations](#terminal-commands),
+The 333 partial rows cover 12 [terminal operations](#terminal-commands),
 four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
@@ -410,12 +411,12 @@ for `cp` and `mv`, five [move operations](#move-identity),
 [hexadecimal fractions](#hexadecimal-fractions), four for
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
 four for [terminal login fallback](#terminal-login-fallback) and 26
-for [session listings](#session-listings).
-Each row names the evidence for individual decisions. The four guarantees
-remain open for each row, including when the corresponding claims are
-present. Of the 292 incomplete inventories in 31 families, 44 have
-partial rows and 176 have no reviewed operations. The remaining 72
-names have passing rows and open inventories. These include 63 names
+for [session listings](#session-listings), plus 12 for [line numbering](#concatenation).
+Each row names the evidence for individual decisions. The 12 numbering
+rows pass the race and deadlock checks. All dimensions remain open on
+the other partial rows. Of the 292 incomplete inventories in 31 families,
+45 have partial rows and 176 have no reviewed operations. The remaining
+71 names have passing rows and open inventories. These include 62 names
 whose only reviewed operation is direct help.
 Historical fixture results remain separate.
 
@@ -591,6 +592,25 @@ and require an independent process to read the replacement. On drain,
 the original reader must finish with the earlier file. On disconnect,
 require the broken pipe diagnostic and failure. Neither case permits
 the reader to change the replacement.
+
+The [compiled reader](../release-mir/cat_path.py) checks the parser
+tables, all 512 encoder inputs, file selection, device and inode
+comparisons, line decisions and failure exits. The
+[22 theorems](../release-mir/CatPath.lean.in) cover finite chunks,
+continuation after input errors, stopping on output errors and pending
+CR across buffers. Each architecture rejects 32 changed decisions.
+Assume finite operands and data, successful allocation, faithful pinned
+opens, stable data on each opened inode, independent streams, returning
+reads and writes with only finitely many interruptions, fair scheduling
+and the standard slice and iterator contracts. A pin fixes one lookup.
+There is no atomic snapshot across paths. Inputs and sinks sharing a
+pipe or waiting forever for external service remain outside this model.
+
+Correctness and fault handling remain open for `-b`, `-n` and combined
+flags on all four routes. At `305df7fc`, seeding the counter with 18
+nines produced `>00000000000000000` in place of the next decimal number.
+This is a counter-level observation with overflow checks both enabled
+and disabled. The installed million-line test does not reach it.
 
 ### Session listings
 

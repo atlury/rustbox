@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-import advertised, versions, help_replay, terminal_cases, users_cases, logname_cases, compression_cases, radix_cases
+import advertised, cat_cases, versions, help_replay, terminal_cases, users_cases, logname_cases, compression_cases, radix_cases
 from installed_names import arches, inventory
 import lexical, standard_cli
 
@@ -18,7 +18,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
+import cat_path, terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -34,7 +34,7 @@ def implementation(arch,messages):
     for reader in (components,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (init_usage,terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,cat_path,terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -193,6 +193,42 @@ def processor_counts():
             ('pass',('standardpath.diagnose output.portDiagnostic file-results.write_all_sys_failure '+parsed+' '+paths+' '+writes).strip()),
             ('pass',('standardpath.scanProgress output.servicedWrite file-results.write_all_sys_bound '
                       'processorspath.cli '+paths).strip()))
+
+
+def concatenation(name):
+    parse = ('optionsteps.options optionsteps.priority optionsteps.longOption optionsteps.shortOption '
+             'optionsteps.info catpath.options')
+    errors = 'file-results.write_all_sys_failure output.errorResult'
+    progress = 'output.servicedWrite file-results.write_all_sys_bound'
+    inputs = 'catpath.cat catpath.operand catpath.source catpath.descriptor catpath.identityCheck'
+    read = 'catpath.plainMode catpath.readStep catpath.contents catpath.status'
+    display = ('catpath.iteration catpath.catChunk catpath.nonempty catpath.lineEnd '
+               'catpath.display catpath.lookahead catpath.splitCR')
+    for route in cat_cases.routes:
+        entry,*args = route.split()
+        if entry!=name:
+            continue
+        prefix = ' '.join([*args,''])
+        # Direct help is already checked with the other shared parser entries.
+        for op in ('--help','--version','invalid arguments'):
+            if not args and op=='--help':
+                continue
+            output = 'output.errorResult' if op=='invalid arguments' else 'output.returnedWrite'
+            yield prefix+op,'Concatenation',(
+                ('pass',parse+' '+output),('pass','output.scheduledReplies '+output),
+                ('pass',errors+' '+output+' output.booleanStreams'),('pass',progress+' catpath.options'))
+        for op in ('stdin and -','named and mixed inputs',*['-'+c for c in 'AbeEnstTuv'],'combined flags and order'):
+            numbered = op in ('-n','-b','combined flags and order')
+            logic = ' '.join((parse,inputs,read))
+            if op.startswith('-') and op!='-u' or numbered:
+                logic += ' '+display
+            if numbered:
+                logic += ' catpath.nextPush catpath.carry'
+            status = 'open' if numbered else 'pass'
+            yield prefix+op,'Concatenation',(
+                (status,logic),('pass',inputs+' output.scheduledReplies'),
+                (status,inputs+' '+read+' catpath.errors catpath.stopOnWrite '+errors),
+                ('pass',progress+' catpath.progress catpath.iteration catpath.nextPush'))
 
 
 def contracts(name,covered):
@@ -386,6 +422,7 @@ def contracts(name,covered):
                        'field subsets','repeated and mixed flags'):
                 yield decision(op,logic,output=True,ordinary=True)
     else:
+        yield from concatenation(name)
         if name in help_replay.info_names:
             path = 'optionsteps.directHelp optionsteps.info output.returnedWrite'
             yield '--help','Help and version replays',(
@@ -649,7 +686,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'initusage','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
+                     'initusage','catpath','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
