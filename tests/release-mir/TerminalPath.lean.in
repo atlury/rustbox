@@ -10,7 +10,7 @@ def allBytes : Bytes := @allBytes@
 def restore : Bytes := @restore@
 def errorMsg : Bytes := @error@
 inductive Step where
-  | usage | env | testTty | error | sane | restore | invalid | streams | all | screen | send
+  | usage | probe | error | sane | restore | invalid | streams | all | screen | send
   deriving DecidableEq
 abbrev Trace := List Step
 def route (reset help empty short allowed tty changed : Bool) : Trace := @route@
@@ -18,9 +18,9 @@ def route (reset help empty short allowed tty changed : Bool) : Trace := @route@
 theorem console : ∀ reset help empty short allowed tty changed,
     route reset help empty short allowed tty changed =
     if help then [.usage] else if reset then
-      if !empty then [.invalid] else if !allowed then [.env,.error] else
-      if !tty then [.env,.testTty,.restore] else
-      [.env,.testTty,.sane,if changed then .restore else .error]
+      if !empty then [.invalid] else if !allowed then [.probe,.error] else
+      if !tty then [.probe,.restore] else
+      [.probe,.sane,if changed then .restore else .error]
     else if !(empty || short) then [.invalid] else if !allowed then [.streams,.error]
     else [.streams,if empty then .all else .screen,.send] := by decide
 

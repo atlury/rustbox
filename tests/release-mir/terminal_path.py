@@ -12,28 +12,28 @@ def extract(c):
         return str(list(ast.literal_eval(value)))
     require('::eq(move _5, move _6)' in p[90][-1],True)
     require('::eq(move _11, const console_more::run::promoted[3])' in p[94][-1],True)
-    require('::ne(move _29, const console_more::run::promoted[2])' in p[118][-1],True)
-    require('::ne(move _32, move _33)' in p[124][-1],True)
-    for pc in (96,121,136):
+    require('::ne(move _31, const console_more::run::promoted[2])' in p[116][-1],True)
+    require('::ne(move _34, move _35)' in p[122][-1],True)
+    for pc in (96,119,134):
         require('::is_empty(copy _2)' in p[pc][-1],True)
-    for pc,arg in [(92,9),(115,27),(140,44)]:
+    for pc,arg in [(92,9),(113,29),(138,46)]:
         require(f'_0 = rustbox_sys::write_fd(const 1_i32, move _{arg})' in p[pc][-1],True)
-    require('::confine(const Env)' in p[98][-1],True)
-    require('::is_tty(move _14, const 0_i32)' in p[102][-1],True)
-    require('const b"stty"' in p[107][0],True)
-    require('promoted[0]' in p[107][1] and 'environment(move _23, move _24)' in p[107][-1],True)
-    require('promoted[1]' in p[130][0] and 'confine(move _40)' in p[130][-1],True)
-    require('::Err(move _36)' in p[128][0],True)
-    for pc in (103,111,134):
+    require('Terminal::probe_stdin()' in p[98][-1],True)
+    require('const b"stty"' in p[103][0],True)
+    require('promoted[0]' in p[103][1] and 'environment(move _17, move _18)' in p[103][-1],True)
+    require('promoted[1]' in p[128][0] and 'confine(move _42)' in p[128][-1],True)
+    require('::Err(move _38)' in p[126][0],True)
+    require('::Err(move _22)' in p[112][0] and 'reset: standard input: Linux errno ' in p[109][-1],True)
+    for pc in (107,132):
         require('_0 = ' in p[pc][-1] and '::from_residual(' in p[pc][-1],True)
-    message, = re.findall(r'const "([^"]*)"',p[127][-1])
-    route = project(p,{91:'help',95:'reset',97:'empty',100:('allowed',0,1),105:'tty',
-                       109:('changed',0,1),119:'reset',122:'empty',125:('short',0,1),
-                       132:('allowed',0,1),137:'empty'},
-                    {92:'usage',98:'env',102:'testTty',103:'error',107:'sane',111:'error',
-                     115:'restore',128:'invalid',130:'streams',134:'error',138:'all',139:'screen',140:'send'},81)
-    return dict(route=route,helpArg=literal(81,-1),shortArg=literal(123,-1),usage=literal(92),
-                restore=literal(115),allBytes=literal(138),screen=literal(139),error=str(list(message.encode())))
+    message, = re.findall(r'const "([^"]*)"',p[125][-1])
+    route = project(p,{91:'help',95:'reset',97:'empty',99:('allowed',0,1),101:'tty',
+                       105:('changed',0,1),117:'reset',120:'empty',123:('short',0,1),
+                       130:('allowed',0,1),135:'empty'},
+                    {92:'usage',98:'probe',112:'error',103:'sane',107:'error',
+                     113:'restore',126:'invalid',128:'streams',132:'error',136:'all',137:'screen',138:'send'},81)
+    return dict(route=route,helpArg=literal(81,-1),shortArg=literal(121,-1),usage=literal(92),
+                restore=literal(113),allBytes=literal(136),screen=literal(137),error=str(list(message.encode())))
 
 
 def validate(arch,files,out):
@@ -57,20 +57,20 @@ def validate(arch,files,out):
 
 changes = (
     ('console',91,'bb92','bb94','route false true false false true false true = [.usage]'),
-    ('console',95,'bb117','bb96','route false false true false true false true = [.streams,.all,.send]'),
-    ('console',97,'bb118','bb98','route true false false true true false true = [.invalid]'),
-    ('console',100,'bb103','bb102','route true false true false false true true = [.env,.error]'),
-    ('console',105,'bb106','bb113','route true false true false true true true = [.env,.testTty,.sane,.restore]'),
-    ('console',109,'bb111','bb110','route true false true false true true false = [.env,.testTty,.sane,.error]'),
-    ('console',119,'bb120','bb121','route true false false true true false true = [.invalid]'),
-    ('console',122,'bb130','bb123','route false false true false true false true = [.streams,.all,.send]'),
-    ('console',125,'bb126','bb129','route false false false false true false true = [.invalid]'),
-    ('console',125,'bb129','bb126','route false false false true true false true = [.streams,.screen,.send]'),
-    ('console',132,'bb134','bb133','route false false false true false false true = [.streams,.error]'),
-    ('console',137,'bb138','bb139','route false false true false true false true = [.streams,.all,.send]'),
-    ('console',137,'bb139','bb138','route false false false true true false true = [.streams,.screen,.send]'),
+    ('console',95,'bb115','bb96','route false false true false true false true = [.streams,.all,.send]'),
+    ('console',97,'bb116','bb98','route true false false true true false true = [.invalid]'),
+    ('console',99,'bb102','bb113','route true false true false false true true = [.probe,.error]'),
+    ('console',101,'bb103','bb113','route true false true false true true true = [.probe,.sane,.restore]'),
+    ('console',105,'bb107','bb106','route true false true false true true false = [.probe,.sane,.error]'),
+    ('console',117,'bb118','bb119','route true false false true true false true = [.invalid]'),
+    ('console',120,'bb128','bb121','route false false true false true false true = [.streams,.all,.send]'),
+    ('console',123,'bb124','bb127','route false false false false true false true = [.invalid]'),
+    ('console',123,'bb127','bb124','route false false false true true false true = [.streams,.screen,.send]'),
+    ('console',130,'bb132','bb131','route false false false true false false true = [.streams,.error]'),
+    ('console',135,'bb136','bb137','route false false true false true false true = [.streams,.all,.send]'),
+    ('console',135,'bb137','bb136','route false false false true true false true = [.streams,.screen,.send]'),
     ('console',(81,-1),'--help','--heLp','helpArg = [45,45,104,101,108,112]'),
-    ('console',(123,-1),'-x','-X','shortArg = [45,120]'),
-    ('console',(138,0),'3J','2J','allBytes = [27,91,72,27,91,50,74,27,91,51,74]'),
-    ('console',(139,0),'2J','3J','screen = [27,91,72,27,91,50,74]'),
-    ('console',(115,0),'1bc','1bd','restore = [27,99]'))
+    ('console',(121,-1),'-x','-X','shortArg = [45,120]'),
+    ('console',(136,0),'3J','2J','allBytes = [27,91,72,27,91,50,74,27,91,51,74]'),
+    ('console',(137,0),'2J','3J','screen = [27,91,72,27,91,50,74]'),
+    ('console',(113,0),'1bc','1bd','restore = [27,99]'))

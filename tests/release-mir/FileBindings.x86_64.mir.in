@@ -1863,7 +1863,7 @@ _14 = Lt(copy _12, const 0_i32); switchInt(move _14) -> [0: bb13, otherwise: bb1
 _15 = BitAnd(copy _12, const 1024_i32); switchInt(copy _15) -> [0: bb16, otherwise: bb14];
 goto -> bb15;
 _0 = Result::<Wipe, i32>::Err(const 22_i32); goto -> bb73;
-_17 = <alloc::ffi::CString as From<&CStr>>::from(const Slice { alloc_id: alloc569, meta: 2 }: &CStr) -> [return: bb17, unwind unreachable];
+_17 = <alloc::ffi::CString as From<&CStr>>::from(const Slice { alloc_id: alloc573, meta: 2 }: &CStr) -> [return: bb17, unwind unreachable];
 _18 = (copy _74, copy _75); _16 = Wipe { _pin: const Option::<Fd>::None, file: const Option::<Fd>::None, parent: const Option::<Fd>::None, leaf: move _17, id: move _18 }; _0 = Result::<Wipe, i32>::Ok(move _16); goto -> bb73;
 _22 = part(copy _1) -> [return: bb19, unwind unreachable];
 _21 = <Result<(Fd, alloc::ffi::CString), i32> as Try>::branch(move _22) -> [return: bb20, unwind unreachable];

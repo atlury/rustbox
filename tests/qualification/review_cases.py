@@ -146,6 +146,7 @@ with TemporaryDirectory() as tmp:
         for marker in ('TERMINAL '+arch+' compact 1 rustbox-primitives ','TERMINAL '+arch+' full 2 reset ',
                        'terminal 0-short-pty pass','terminal 1-default-10 pass','terminal 2-sane pass',
                        'terminal 3-sane-failed-write pass','terminal 2-invalid-27 pass','terminal 1-shared pass',
+                       'terminal 2-probe pass','terminal 3-read pass','terminal 2-set pass',
                        'terminal 0-invalid-signal pass','terminal 3-default-nonblock pass'):
             if marker not in source:
                 sys.exit('missing terminal command marker '+marker)
@@ -223,6 +224,7 @@ with TemporaryDirectory() as tmp:
                        'CONTEXT '+arch+' full tty rustbox-primitives ',
                        'pwd 3-last-l pass','pwd 1-dot-end pass','pwd 2-before pass',
                        'pwd deleted-L pass','pwd length4096 pass','pwd 0-limit1 pass',
+                       'tty 0-probe pass','tty 1-probe--quiet pass','tty 2-probe-diag pass',
                        'tty 1-peer pass','tty 2-missing-silent pass','tty 3-missing-diag pass','tty 0-close pass'):
             if marker not in source:
                 sys.exit('missing control marker '+marker)

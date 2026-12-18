@@ -427,3 +427,11 @@ theorem hierarchy (root parent child : Nat) (path : root ≤ parent) (step : par
 
 theorem quotaCount (affinity parent leaf : Nat) :
     min (min affinity leaf) parent = min affinity (min parent leaf) := by omega
+
+theorem probeStdin (e : Int) (other : e ≠ 25) :
+    (if e = 25 then Except.ok false else Except.error e) = (Except.error e : Except Int Bool) := by
+  simp [other]
+
+theorem probeError (present : Bool) (e : Int) :
+    (if !present && e != 25 then some e else none) = some e ↔ present = false ∧ e ≠ 25 := by
+  cases present <;> by_cases h : e = 25 <;> simp [h]

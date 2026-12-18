@@ -18,8 +18,8 @@ def extract(c):
         call, = re.findall(r'= (quota_count|available|installed)\(\)',s[pc][-1])
         return 'available' if call=='quota_count' else 'raw' if call=='available' else call
     def sampleSlot(key):
-        return {'_93':sample(84),'_94':sample(85)}[key]
-    require('promoted[3]' in s[82][-1],True)
+        return {'_94':sample(87),'_95':sample(88)}[key]
+    require('promoted[3]' in s[85][-1],True)
     require('const b"/sys/devices/system/cpu/present"' in i[0][0],True)
     require('move _59)' in n[45][-1],True)
     require(n[45][1],'_59 = copy _11;')
@@ -68,9 +68,9 @@ def extract(c):
                            {29:'[.advance,.next]'}),
         increments='['+','.join(number(d,pc,'usize') for pc in (5,11,29))+']',
         radix=number(d,26,'u64'),zero=number(d,28,'u8'),
-        samples='['+','.join('.'+sampleSlot(k) for k in re.findall(r'move (_\d+)',s[86][0]))+']',
-        slots='['+slot(s[86][0])+','+slot(c['lookup'][2][0])+']',
-        setup=project(s,{83:'requested'},{84:'available',85:'installed',86:'save'},83,{88:'[.ready]'}),
+        samples='['+','.join('.'+sampleSlot(k) for k in re.findall(r'move (_\d+)',s[89][0]))+']',
+        slots='['+slot(s[89][0])+','+slot(c['lookup'][2][0])+']',
+        setup=project(s,{86:'requested'},{87:'available',88:'installed',89:'save'},86,{91:'[.ready]'}),
         acquire=project(i,{2:'openError',6:'readError',3:0,18:1},
             {0:'pin',1:'openFile',4:'unknown',5:'read',8:'unknown',9:'count',11:'drop',13:'drop'}),
         limit=number(i,5,'usize'),maximum=number(p,18,'usize'),increment=number(p,36,'usize'),
@@ -170,12 +170,12 @@ changes = (
     ('strict',26,'10_u64','11_u64','radix = 10'),
     ('strict',(28,0),'48_u8','49_u8','zero = 48'),
     ('strict',(29,0),'1_usize','0_usize','increments = [1,1,1]'),
-    ('confine',83,'bb84','bb87','setup true = [.available,.installed,.save,.ready]'),
+    ('confine',86,'bb87','bb90','setup true = [.available,.installed,.save,.ready]'),
     # The previous implementation returned the affinity count in both slots.
-    ('confine',84,'quota_count()','available()','pick false = some .available'),
-    ('confine',85,'installed()','available()','pick true = some .installed'),
-    ('confine',(86,0),'_94','_93','pick true = some .installed'),
-    ('confine',(86,0),'_93','_94','pick false = some .available'),
+    ('confine',87,'quota_count()','available()','pick false = some .available'),
+    ('confine',88,'installed()','available()','pick true = some .installed'),
+    ('confine',(89,0),'_95','_94','pick true = some .installed'),
+    ('confine',(89,0),'_94','_95','pick false = some .available'),
     ('lookup',(2,0),'.18:','.17:','slots = [18,18]'),
     ('installed',2,'bb18','bb3','acquire true false = [.pin,.openFile,.unknown,.drop]'),
     ('installed',5,'65536','65535','limit = 65536'),

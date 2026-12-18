@@ -3,6 +3,7 @@ from contextlib import ExitStack
 import hashlib, os, resource, select, signal, subprocess, tempfile, termios
 import tty as terminal
 import boundary
+from standard_cli import fail_stdin_ioctl
 
 
 def check(stage,workspace,files,snapshot,record,env):
@@ -86,19 +87,27 @@ def check(stage,workspace,files,snapshot,record,env):
 
             limited('invalid',['bad'],invalid,True)
             if name=='reset':
-                for label in ('sane','sane-failed-write'):
+                for label,request in [('probe',termios.TIOCGWINSZ),('read',termios.TCGETS),
+                                      ('set',termios.TCSETSW),('sane',None),('sane-failed-write',None)]:
                     altered = termios.tcgetattr(tty)
                     altered[3] &= ~(termios.ECHO|termios.ICANON|termios.ISIG)
                     termios.tcsetattr(tty,termios.TCSANOW,altered)
                     try:
+                        prior = termios.tcgetattr(tty)
                         p = subprocess.run(cmd,env=env,timeout=5,stdin=tty,stderr=subprocess.PIPE,
-                                           stdout=full if label!='sane' else subprocess.PIPE)
-                        flags = termios.tcgetattr(tty)[3]
+                                           stdout=full if label=='sane-failed-write' else subprocess.PIPE,
+                                           preexec_fn=fail_stdin_ioctl(request) if request else None)
+                        state = termios.tcgetattr(tty)
                     finally:
                         termios.tcsetattr(tty,termios.TCSANOW,original)
-                    mask = termios.ECHO|termios.ICANON|termios.ISIG
-                    want = (0,default,b'') if label=='sane' else (1,b'',b'write: Linux errno 28\n')
-                    result(label,(p.returncode,p.stdout or b'',p.stderr,flags & mask),(*want,mask))
+                    if request:
+                        error = (b'reset: standard input: Linux errno 5\n' if label=='probe' else
+                                 b"stty: 'standard input': Input/output error\n")
+                        result(label,(p.returncode,p.stdout,p.stderr,state==prior),(1,b'',error,True))
+                    else:
+                        mask = termios.ECHO|termios.ICANON|termios.ISIG
+                        want = (0,default,b'') if label=='sane' else (1,b'',b'write: Linux errno 28\n')
+                        result(label,(p.returncode,p.stdout or b'',p.stderr,state[3] & mask),(*want,mask))
 
             for label,args,expected in actions+[('invalid',['bad'],invalid)]:
                 fd = 2 if label=='invalid' else 1

@@ -450,3 +450,14 @@ fn wait_shell(pid: i32, options: i32) -> Result<Option<i32>, String> {
         }
     }
 }
+
+impl Terminal {
+    /// Preserve errors that isatty can collapse into a negative answer.
+    pub fn probe_stdin() -> Result<bool, i32> {
+        match Self(None).window() {
+            Ok(_) => Ok(true),
+            Err(libc::ENOTTY) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+}

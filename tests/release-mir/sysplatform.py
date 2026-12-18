@@ -26,7 +26,7 @@ def validate(arch, files, out):
         "ArchiveSession": "named dir proc_fds parent build_root output existed",
         "StackCStr": "named buf len",
     })
-    names = ("termOpen termState rawState setTerm window resize pager editor watch hidden key keyArg "
+    names = ("probeStdin probeError termOpen termState rawState setTerm window resize pager editor watch hidden key keyArg "
              "script scriptArg pump waitShell insert getMut confine confineArg confinePath installed presentCount cpuInput positive cpuLimit hierarchy quotaCount "
              "checksum reportArg dateInputs dateArg envVar envArg pivot mount unmount diskUsage "
              "nameLength stat kind session terminal nanosleep clock config mapInsert identity dropPatch "
@@ -63,4 +63,4 @@ def validate(arch, files, out):
     tail = "]; _0 = &_1; return;"
     variants = [(poll+tail, poll+", const libc::SYS_poll"+tail)]
     return certify(arch, out, files, "sysplatform", "Platform", "PlatformConstants",
-                   crates, 97, names, x86, scope, x86_constants=variants)
+                   crates, 98, names, x86, scope, x86_constants=variants)

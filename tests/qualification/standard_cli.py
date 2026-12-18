@@ -963,13 +963,24 @@ def fail_metadata(operation="timestamps"):
     fail_call(nr)
 
 
-def fail_call(nr):
+def fail_stdin_ioctl(request):
+    nr = {'aarch64':29,'x86_64':16}[os.uname().machine]
+    return lambda: fail_call(nr,request)
+
+
+def fail_call(nr,stdin_ioctl=None):
     import ctypes as c
     import errno
     import struct
-    # Inspect only the syscall number, reject this call and otherwise
-    # leave the process's normal syscall policy in effect.
-    filters = [(0x20,0,0,0),(0x15,0,1,nr),(6,0,0,0x50000|errno.EIO),(6,0,0,0x7fff0000)]
+    # Compare the syscall number and optionally the fd and request.
+    # The low words are first on both little-endian guest ABIs.
+    fields = [(0,nr)]
+    if stdin_ioctl is not None:
+        fields.extend([(16,0),(24,stdin_ioctl)])
+    filters = []
+    for i,(offset,value) in enumerate(fields):
+        filters.extend([(0x20,0,0,offset),(0x15,0,2*(len(fields)-i)-1,value)])
+    filters.extend([(6,0,0,0x50000|errno.EIO),(6,0,0,0x7fff0000)])
     buf = c.create_string_buffer(b''.join(struct.pack('@HBBI',*f) for f in filters))
     prog = c.create_string_buffer(struct.pack('@HP',len(filters),c.addressof(buf)))
     libc = c.CDLL(None,use_errno=True)

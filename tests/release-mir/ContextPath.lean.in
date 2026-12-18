@@ -31,7 +31,10 @@ def mul : Nat := @mul@
 def cut : Nat := @cut@
 def overflowCode : Nat := @overflow@
 def current (ok range overflow : Bool) : Trace := @current@
-def prepare (terminal isatty bad : Bool) : Trace := @prepare@
+def readWindow (failed : Bool) : Trace := @window@
+def classify (failed notty : Bool) : Trace := @probe@
+def pending (missing present notty : Bool) : Trace := @pending@
+def prepare (terminal isatty failed bad : Bool) : Trace := @prepare@
 def nameCall (ok : Bool) : Trace := @terminal@
 def fd : List Nat := @fd@
 def capacity : Nat := @capacity@
@@ -41,7 +44,7 @@ def tVersion (more : Bool) : Trace := @tVersion@
 def silent (more : Bool) : Trace := @silent@
 def silentFlag : Bool := @silentFlag@
 def initial : Bool := @initial@
-def report (extra silent isatty missing io : Bool) : Trace := @tty@
+def report (extra silent isatty missing io failed : Bool) : Trace := @tty@
 def tStatus : List Nat := @tStatus@
 def negative : List Nat := @negative@
 
@@ -101,8 +104,17 @@ theorem retryBound (n : Nat) (positive : 0 < n) :
   simp only [mul,cut]
   omega
 
-theorem confine : ∀ t isatty bad, prepare t isatty bad =
-    if t then [.probe] ++ (if isatty then [.name,.save] else []) ++
+theorem window : ∀ failed, readWindow failed =
+    if failed then [.probe,.errno,.fail] else [.probe,.done] := by decide
+
+theorem probeStdin : ∀ failed notty, classify failed notty =
+    if !failed then [.done] else if notty then [.no] else [.fail] := by decide
+
+theorem probeError : ∀ missing present notty, pending missing present notty =
+    if missing && !present && !notty then [.errno] else [] := by decide
+
+theorem confine : ∀ t isatty failed bad, prepare t isatty failed bad =
+    if t then [.probe] ++ (if failed then [.errno] else if isatty then [.name,.save] else []) ++
         [.restrict,if bad then .fail else .done]
     else if bad then [.metadata,.fail] else [.metadata,.save,.done] := by decide
 
@@ -115,12 +127,13 @@ theorem ttyOptions : initial = false ∧ silentFlag = true ∧ ∀ b,
     tVersion b = (if b then [.version,.send] else [.run]) ∧
     silent b = (if b then [.silent,.again] else [.run]) := by decide
 
-theorem tty : tStatus = [2,3,3,2,0,1,3,4,3,1] ∧ negative = [110,111,116,32,97,32,116,116,121,10] ∧
-    ∀ extra quiet isatty missing io, report extra quiet isatty missing io =
-      if extra then [.diag,.usage] else if quiet then [.probe,if isatty then .done else .no]
+theorem tty : tStatus = [2,3,3,2,4,0,1,3,4,3,1] ∧ negative = [110,111,116,32,97,32,116,116,121,10] ∧
+    ∀ extra quiet isatty missing io failed, report extra quiet isatty missing io failed =
+      if extra then [.diag,.usage] else if failed then (if quiet then [.fail] else [.diag,.fail])
+      else if quiet then [.probe,if isatty then .done else .no]
       else if !missing then [.lookup,.line,.send] else if isatty then [.lookup,.probe,.diag,.fail]
       else [.lookup,.probe,.text,.send,if io then .fail else .no] := by decide
 
-theorem quietNameIndependent : ∀ ttyState missing io,
-    report false true ttyState missing io = report false true ttyState false false ∧
-    (report false true ttyState missing io).contains .send = false := by decide
+theorem quietNameIndependent : ∀ ttyState missing io failed,
+    report false true ttyState missing io failed = report false true ttyState false false failed ∧
+    (report false true ttyState missing io failed).contains .send = false := by decide

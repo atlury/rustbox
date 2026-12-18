@@ -4,6 +4,7 @@ rustbox_sys terminal::<impl at crates/rustbox-sys/src/primitives/terminal.rs:213
 rustbox_sys terminal::<impl at crates/rustbox-sys/src/primitives/terminal.rs:213:1: 213:14>::script::{closure#4}::promoted[0] _1 = []; _0 = &_1; return;
 rustbox_sys terminal::<impl at crates/rustbox-sys/src/primitives/terminal.rs:213:1: 213:14>::script::{closure#4}::promoted[1] _1 = []; _0 = &_1; return;
 rustbox_sys terminal::<impl at crates/rustbox-sys/src/primitives/terminal.rs:213:1: 213:14>::script::{closure#4}::promoted[2] _2 = (const libc::SIGPIPE, const 2_u8); _1 = [move _2]; _0 = &_1; return;
+rustbox_sys terminal::<impl at crates/rustbox-sys/src/primitives/terminal.rs:454:1: 454:14>::probe_stdin::promoted[0] _2 = Option::<Fd>::None; _1 = Terminal(move _2); _0 = &_1; return;
 rustbox_sys primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153:9>::confine::promoted[0] _4 = const b"/etc/passwd"; _3 = &(*_4); _2 = move _3 as &[u8] (PointerCoercion(Unsize, Implicit)); _7 = const b"/etc/group"; _6 = &(*_7); _5 = move _6 as &[u8] (PointerCoercion(Unsize, Implicit)); _1 = [move _2, move _5]; _0 = &_1; return;
 rustbox_sys primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153:9>::confine::promoted[1] _1 = []; _0 = &_1; return;
 rustbox_sys primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153:9>::confine::promoted[2] _1 = []; _0 = &_1; return;

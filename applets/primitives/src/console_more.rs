@@ -4,7 +4,7 @@ use super::{
 };
 use alloc::{format, string::String, vec, vec::Vec};
 use rustbox_core::{locale::LocaleKind, mcel::scan_mcel};
-use rustbox_sys::primitives::{Access, Sys};
+use rustbox_sys::primitives::{Access, Sys, Terminal};
 
 mod dump;
 mod extras;
@@ -42,8 +42,10 @@ pub fn run(name: &[u8], args: &[&[u8]]) -> Result {
                 return write_fd(1, b"clear [-x] | reset\n");
             }
             if name == b"reset" && args.is_empty() {
-                if Sys::confine(Access::Env)?.is_tty(0) {
-                    super::ports::environment(b"stty", &[b"sane"])?;
+                match Terminal::probe_stdin() {
+                    Ok(true) => super::ports::environment(b"stty", &[b"sane"])?,
+                    Ok(false) => {}
+                    Err(e) => return Err(format!("reset: standard input: Linux errno {e}")),
                 }
                 return write_fd(1, b"\x1bc");
             }

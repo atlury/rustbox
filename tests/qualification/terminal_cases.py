@@ -18,7 +18,7 @@ def cases(name):
             yield label+'-tty'
     yield from (f'invalid-{i}' for i in range(28))
     if name=='reset':
-        yield from ('sane','sane-failed-write')
+        yield from ('probe','read','set','sane','sane-failed-write')
     for label,_ in actions+[('invalid',28)]:
         for order in ('drain','close','nonblock','signal'):
             yield label+'-'+order
@@ -34,7 +34,7 @@ def check(sweep,binaries):
             for i,entry in enumerate(('clear','rustbox-primitives','reset','rustbox-primitives')):
                 expected.append(f'TERMINAL {arch} {mode} {i} {entry} {digest}')
                 expected.extend(f'EFFECT terminal {i}-{label} pass' for label in cases('clear' if i<2 else 'reset'))
-            expected.extend(['TERMINAL_OPERATIONS 384 0','END '+mode])
+            expected.extend(['TERMINAL_OPERATIONS 390 0','END '+mode])
         actual = (sweep/f'{arch}-terminal.log').read_text().splitlines()
         if [line.rstrip() for line in actual if line.strip()]!=expected+['WAVE_PASS']:
             sys.exit('incomplete terminal command evidence '+arch)

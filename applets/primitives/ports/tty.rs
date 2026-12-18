@@ -75,6 +75,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         return TTY_USAGE;
     }
 
+    if let Some(errno) = sys.stdin_probe_error() {
+        if !silent {
+            emit_stderr(
+                sys,
+                &format_error(program_name, Some(errno), b"standard input"),
+            );
+        }
+        return TTY_TTYNAME_FAILURE;
+    }
+
     if silent {
         return if sys.is_tty(0) { 0 } else { TTY_STDIN_NOTTY };
     }

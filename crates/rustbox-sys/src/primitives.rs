@@ -199,9 +199,13 @@ impl Sys {
             s.tty = core::array::from_fn(|i| unsafe { libc::isatty(i as i32) == 1 });
             // The date parser pins its optional -f and -r operands after parsing.
         } else if access == Access::TerminalName {
-            s.tty[0] = unsafe { libc::isatty(0) == 1 };
-            if s.tty[0] {
-                s.stdin_tty_name = Self::input_terminal();
+            match Terminal::probe_stdin() {
+                Ok(true) => {
+                    s.tty[0] = true;
+                    s.stdin_tty_name = Self::input_terminal();
+                }
+                Ok(false) => {}
+                Err(e) => s.stdin_tty_name = Err(e),
             }
             stream::confine(&[])?;
         } else if access == Access::Metadata {
@@ -588,3 +592,13 @@ pub fn configuration(args: &[&[u8]]) -> Result<String, String> {
 }
 
 mod processors;
+
+impl Sys {
+    /// Name lookup on a known terminal may fail independently of the probe.
+    pub fn stdin_probe_error(&self) -> Option<i32> {
+        match self.stdin_tty_name {
+            Err(error) if !self.tty[0] && error != libc::ENOTTY => Some(error),
+            _ => None,
+        }
+    }
+}

@@ -123,6 +123,13 @@ def check(stage,workspace,files,snapshot,record,env):
                     run('stop',['operand','-P'],out=logical+b'\n',err=warning,
                         environ=dict(context,POSIXLY_CORRECT='1'))
                 else:
+                    fault = dict(source=slave,preexec_fn=standard_cli.fail_stdin_ioctl(termios.TIOCGWINSZ))
+                    run('probe',rc=4,err=b'tty: standard input: Input/output error\n',**fault)
+                    run('probe-diag',rc=4,stderr=full,**fault)
+                    for option in ('-s','--silent','--quiet'):
+                        run('probe'+option,[option],4,**fault)
+                    run('probe-help',['--help'],out=HELP[name],**fault)
+                    run('probe-extra',['src'],2,err=standard_cli.error(name,"extra operand 'src'"),**fault)
                     run('pipe',rc=1,out=b'not a tty\n')
                     with open('src','rb',buffering=0) as regular:
                         run('regular',rc=1,out=b'not a tty\n',source=regular)
