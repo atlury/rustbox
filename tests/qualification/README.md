@@ -170,14 +170,19 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `a0f71aa8`, all four installations passed the direct checks and
+At `7a071980`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
-byte. Against `44c7be76`, only `rustbox-primitives` and `m4` changed
-in each installation. Both consume the shared floating-point parser.
+byte. Only `rustbox-primitives` changed against `a0f71aa8` in each
+installation.
 The [toolchain replay](../toolchain/README.md#production-qualification)
-passed 561 cases per installation. The original archive comparison
-has 28 historical differences per installation. The first adjusted ARM64
+passed 561 cases per installation. The first full ARM64 archive run
+reached the 20-second deadline in `linux_mktemp`. Repeating both ARM64
+profiles with the same binaries and deadline restored 3,332 passes and
+112 historical differences. All 3,444 adjusted checks passed. Keep the
+original timeout open.
+
+At `a0f71aa8`, the first adjusted ARM64
 run recorded status 124 for `compression_aliases` in the full profile
 at the original 20-second deadline. The ARM64 repeat with unchanged
 binaries and deadline passed that script in both profiles. All 3,444
@@ -290,7 +295,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 386 incomplete or misattributed reports.
+to check rejection of 406 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -333,8 +338,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 254 proof results
-on each architecture. All 515 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 255 proof results
+on each architecture. All 517 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -354,7 +359,7 @@ on each architecture. All 515 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `a0f71aa8` executable set, 199 contracts pass all four checks.
+On the `7a071980` executable set, 199 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -367,13 +372,14 @@ scoped inventories. The 30 processor and 39 echo contracts reached
 through three multicall names leave the other operations of those
 dispatchers open.
 
-The 250 partial rows cover four [staged outputs](#staged-outputs)
+The 254 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
 48 [parallel encodes](#compression-workers),
-88 [encoding operations](#encoding-pipes) and 21 routes for
-[hexadecimal fractions](#hexadecimal-fractions).
+88 [encoding operations](#encoding-pipes), 21 routes for
+[hexadecimal fractions](#hexadecimal-fractions) and four for
+[sleep waits](#sleep-waits).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 294 names in 31 families with incomplete inventories.
@@ -417,9 +423,47 @@ The [implementation review](../release-mir/README.md#hexadecimal-fractions)
 covers the scale transition and selected consumers. All four decisions
 stay open. General rounding, decimal conversion, invalid syntax, extreme
 lengths, interrupted waits, timer and child races, failed output and
-progress under resource pressure need further evidence. At `a0f71aa8`,
-forcing a wait to return EIO also revealed that `sleep` misidentifies it
-as a failed clock read.
+progress under resource pressure need further evidence.
+
+### Sleep waits
+
+At `a0f71aa8`, [sleep](../../applets/primitives/ports/sleep.rs) blamed
+a failed realtime clock read when `nanosleep` returned EIO. At
+`7a071980` it emits `sleep: cannot sleep: Input/output error` followed
+by a newline and exits with status 1. The
+[guest test](sleep_cli.py) forces only the wait to fail in the child.
+It exercises whole and fractional seconds, a nanosecond carry, each
+larger unit, a hexadecimal interval and a saturating sum. These eight
+failures on each route reproduced the incorrect diagnostic 128 times.
+The same injection checks that zero totals and invalid input never
+wait. Check both invalid arguments in order even after seeing a valid
+interval. Require empty stdout and an unchanged working tree.
+
+The [reader](sleep_cases.py) requires all 56 observations per
+installation across direct, group, primitive and combined dispatch.
+The ordinary finite wait uses the unmodified kernel. For cancellation
+the parent observes its child in `nanosleep` through procfs, sends
+SIGTERM and requires signal termination without output. The watchdog
+bounds the test. This schedule assumes a runnable parent, procfs
+visibility, default signal disposition and eventual kernel service.
+
+Run `python3 tests/qualification/sleep_service.py` to check the
+[accumulator and retry loop](sleep_service.py) with scripted kernel
+replies. Both overflow modes pass 160,380 sums and 1,512 traces
+through 1,024 interruptions. Check the exact remainder on each retry
+and immediate return after success or any of six terminal errors.
+The model supplies initialized normalized remainders on EINTR. See the
+[compiled checks](../release-mir/README.md#hexadecimal-fractions) for
+the dispatch to the wait and the failure branch.
+
+Keep all four decisions open. The separate `--saturation` check
+reproduces an ordering failure beyond the signed seconds limit at
+`7a071980`. Increasing the interval from `(i64::MAX, 999999999)` to
+`(i64::MAX + 1, 0)` lowers the requested nanoseconds to zero without
+increasing the seconds. This is an observation at the syscall boundary.
+Actual elapsed time at those lengths is untested. Long decimal
+arguments can also lose significant digits. Real interruptions,
+competing signals and failed diagnostic writes still require review.
 
 ### Echo output
 

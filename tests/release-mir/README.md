@@ -2513,15 +2513,17 @@ per architecture. The leading-zero witness also failed on the actual
 `44c7be76` digit graph on both targets.
 
 The [caller projection](duration_path.py) checks 12 bodies across text,
-macro, duration and system code. The [14 theorems](DurationPath.lean.in)
+macro, duration and system code. The [15 theorems](DurationPath.lean.in)
 trace parser calls, selected retries and errors, enabling a nonzero timer,
 watch bounds, accumulation, the zero wait and the nanosleep retry loop.
 The sum lemma assumes normalized nanosecond fields. The retry trace assumes
 the kernel supplies a valid remainder on interruption and eventually
-returns success or a different error. Each target rejected 28 changed
-paths. Events describe the observed control flow. They leave error text,
-floating-point rounding, the timing of system calls, child scheduling
-and the complete command paths open.
+returns success or a different error. The failed wait path passes
+its errno and the reason `cannot sleep` to the formatter, sends the
+result to stderr and returns 1. Each target rejected 31 changed paths,
+including restoration of the old clock message. These checks leave
+diagnostic delivery, floating-point rounding, system call timing,
+child scheduling and the complete command paths open.
 
 ### Echo output
 
