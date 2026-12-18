@@ -129,7 +129,7 @@ with TemporaryDirectory() as tmp:
     controls = [('ports','boolStatus'),('diagnosticstatus','boolRun'),
                 ('output','booleanIsolation'),('output','booleanStreams'),
                 ('file-results','write_all_sys_bound'),('components','ordered'),
-                ('optionsteps','commandLine'),('optionsteps','separateSuffix'),
+                ('optionsteps','commandLine'),('optionsteps','separateSuffix'),('optionsteps','options'),
                 ('output','scheduledReplies'),('output','errorResult'),
                 ('output','portDiagnostic'),('output','portStreams'),('output','hardLink'),
                 ('identity','kernel'),('identity','field'),('accounts','byId'),
@@ -181,10 +181,19 @@ with TemporaryDirectory() as tmp:
         'standardScan equalsByte startsWith nameField lookupUid getopt longSelection longFlag shortFlag '
         'scanProgress diagnose parse send emit linkInfo unlinkInfo archInfo whoamiInfo unameInfo '
         'archResult accountResult kernelResult fieldKeys fieldResult lineEnd').split())
+    # Every claim must identify the reader that checked it. Keep explicit
+    # controls above even if a future report accidentally loses a reference.
+    cited = {token for case in cases for field in case if field.endswith(' claims')
+             for token in case[field].split()}
+    if any(token.count('.')!=1 for token in cited):
+        sys.exit('unqualified proof reference')
+    controls = sorted(set(controls) | {tuple(token.split('.')) for token in cited})
     for arch in operations.arches:
         for part,claim in controls:
             path = root/arch/(arch+'-'+part+'.log')
             data = path.read_text()
+            if data.count("'Checked."+claim+"'")!=1:
+                sys.exit('missing or duplicated control '+arch+' '+part+'.'+claim)
             path.write_text(data.replace("'Checked."+claim+"'", "'Checked.other'"))
             reject('missing implementation claims',operations.write_reports,names,surfaces,covered)
             path.write_text(data)

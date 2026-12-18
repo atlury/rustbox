@@ -130,8 +130,9 @@ def processor_counts(prefix):
     # The dispatch reader checks the named handler, confinement request,
     # forwarded arguments and status for all four routes. Keep a separate
     # contract for each spelling, even when the callee claims coincide.
-    parsed = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
-              'standardpath.parse processorspath.cli processorspath.strict portExit')
+    parsed = ('standardpath.getopt standardpath.equalsByte standardpath.startsWith '
+               'standardpath.longSelection standardpath.longFlag standardpath.shortFlag '
+              'standardpath.parse processorspath.cli processorspath.strict ports.portExit')
     samples = 'processorspath.confine processorspath.lookup processorspath.nproc'
     installed = ('processorspath.installed processorspath.presentCount processorspath.sparse '
                  'processorspath.independent')
@@ -151,12 +152,13 @@ def processor_counts(prefix):
             ('repeated options and order',installed+' '+available+' '+omp+' '+ignore),
             ('unavailable count',installed+' '+available)):
         paths = ' '.join(filter(None,(samples if logic else '',logic)))
-        writes = 'send emit portStreams' if op not in ('invalid arguments','unavailable count') else ''
+        writes = 'standardpath.send standardpath.emit output.portStreams' if op not in ('invalid arguments','unavailable count') else ''
         yield prefix+op,'Processor counts',(
             ('pass',' '.join((parsed,paths,writes)).strip()),
-            ('pass',('scheduledReplies booleanIsolation processorspath.confine '+logic).strip()),
-            ('pass',('diagnose portDiagnostic write_all_sys_failure '+parsed+' '+paths+' '+writes).strip()),
-            ('pass',('scanProgress servicedWrite write_all_sys_bound processorspath.cli '+paths).strip()))
+            ('pass',('output.scheduledReplies output.booleanIsolation processorspath.confine '+logic).strip()),
+            ('pass',('standardpath.diagnose output.portDiagnostic file-results.write_all_sys_failure '+parsed+' '+paths+' '+writes).strip()),
+            ('pass',('standardpath.scanProgress output.servicedWrite file-results.write_all_sys_bound '
+                      'processorspath.cli '+paths).strip()))
 
 
 def contracts(name,covered):
@@ -168,44 +170,48 @@ def contracts(name,covered):
                 sys.exit('missing compiled Boolean operation '+name+' '+op)
             if op=='silent':
                 yield op,'Boolean status commands',(
-                    ('pass','boolRun boolStatus'),('pass','boolRun'),
-                    ('pass','boolRun boolExit'),('pass','boolRun boolStatus'))
+                    ('pass','diagnosticstatus.boolRun ports.boolStatus'),('pass','diagnosticstatus.boolRun'),
+                    ('pass','diagnosticstatus.boolRun ports.boolExit'),('pass','diagnosticstatus.boolRun ports.boolStatus'))
             else:
                 yield op,'Boolean status commands',(
-                    ('pass','boolRun boolStatus booleanStreams'),('pass','booleanIsolation'),
-                    ('pass','write_all_sys_failure booleanStreams'),('pass','write_all_sys_bound servicedWrite'))
+                    ('pass','diagnosticstatus.boolRun ports.boolStatus output.booleanStreams'),('pass','output.booleanIsolation'),
+                    ('pass','file-results.write_all_sys_failure output.booleanStreams'),('pass','file-results.write_all_sys_bound output.servicedWrite'))
     elif name in lexical.usage:
-        parsing = 'options priority longOption shortOption rawArgument commandLine literalTail separateSuffix pathEntry'
+        parsing = ('optionsteps.options optionsteps.priority optionsteps.longOption optionsteps.shortOption '
+                   'optionsteps.rawArgument optionsteps.commandLine optionsteps.literalTail '
+                   'optionsteps.separateSuffix optionsteps.pathEntry')
         for op,_,_ in lexical.cases(name):
-            value = parsing+' returnedWrite'
+            value = parsing+' output.returnedWrite'
             if op in ('help','version'):
-                value += ' info'
+                value += ' optionsteps.info'
             else:
-                value += ' pathPart ordered maximal '
-                value += 'baseName removeEnding withSuffix' if name=='basename' else 'dirName'
+                value += ' components.pathPart components.ordered components.maximal '
+                value += 'components.baseName components.removeEnding components.withSuffix' if name=='basename' else 'components.dirName'
             yield op,'Lexical paths',(
-                ('pass',value),('pass','booleanIsolation returnedWrite'),
-                ('pass','returnedWrite booleanStreams write_all_sys_failure attachedValue'),
-                ('pass','remaining servicedWrite write_all_sys_bound'))
+                ('pass',value),('pass','output.booleanIsolation output.returnedWrite'),
+                ('pass','output.returnedWrite output.booleanStreams file-results.write_all_sys_failure '
+                         'optionsteps.attachedValue'),
+                ('pass','optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'))
         yield 'invalid arguments','Lexical paths',(
-            ('pass',parsing+' pathPart errorResult'),('pass','scheduledReplies errorResult'),
-            ('pass','errorResult write_all_sys_failure attachedValue'),
-            ('pass','remaining servicedWrite write_all_sys_bound'))
+            ('pass',parsing+' components.pathPart output.errorResult'),('pass','output.scheduledReplies output.errorResult'),
+            ('pass','output.errorResult file-results.write_all_sys_failure optionsteps.attachedValue'),
+            ('pass','optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'))
     elif name=='echo':
         yield from echo_operations('')
     elif name=='nproc':
         yield from processor_counts('')
     elif name=='printenv':
         scope = 'Environment output'
-        parsed = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
+        parsed = ('standardpath.getopt standardpath.equalsByte standardpath.startsWith '
+                   'standardpath.longSelection standardpath.longFlag standardpath.shortFlag '
                   'standardpath.parse printenvpath.getopt printenvpath.printenv')
-        progress = 'scanProgress servicedWrite write_all_sys_bound'
-        faults = 'diagnose portDiagnostic portExit write_all_sys_failure'
+        progress = 'standardpath.scanProgress output.servicedWrite file-results.write_all_sys_bound'
+        faults = 'standardpath.diagnose output.portDiagnostic ports.portExit file-results.write_all_sys_failure'
         for op in ('--help','--version','invalid arguments'):
-            stream = 'portExit' if op=='invalid arguments' else 'send emit portStreams'
+            stream = 'ports.portExit' if op=='invalid arguments' else 'standardpath.send standardpath.emit output.portStreams'
             yield op,scope,(
                 ('pass',parsed+' '+stream),
-                ('pass','scheduledReplies booleanIsolation '+parsed),
+                ('pass','output.scheduledReplies output.booleanIsolation '+parsed),
                 ('pass',faults+' '+parsed+' '+stream),
                 ('pass',progress+' '+parsed))
         for op in ('all variables','selected variables','--null all','--null selected',
@@ -215,25 +221,26 @@ def contracts(name,covered):
             evidence = ('printenvpath.dispatch printenvpath.quoteStyle printenvpath.visit '
                         'printenvpath.publication '+mode)
             yield op,scope,(
-                ('pass',parsed+' '+evidence+' send portStreams'),
-                ('pass','scheduledReplies booleanIsolation '+evidence),
+                ('pass',parsed+' '+evidence+' standardpath.send output.portStreams'),
+                ('pass','output.scheduledReplies output.booleanIsolation '+evidence),
                 ('pass',faults+' printenvpath.failedPrefix printenvpath.bounded '+evidence),
                 ('pass',progress+' printenvpath.eachEnv '+evidence))
     elif name in ('pwd','tty'):
         scope = 'Directory and terminal observations'
-        parsed = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
+        parsed = ('standardpath.getopt standardpath.equalsByte standardpath.startsWith '
+                   'standardpath.longSelection standardpath.longFlag standardpath.shortFlag '
                   'contextpath.confine contextpath.'+name+'Options')
         if name=='tty':
             parsed += ' standardpath.parse contextpath.terminal'
         command = 'contextpath.'+name
-        output = 'send emit portStreams'
-        faults = 'diagnose portDiagnostic portExit write_all_sys_failure'
-        progress = 'scanProgress servicedWrite write_all_sys_bound contextpath.confine'
+        output = 'standardpath.send standardpath.emit output.portStreams'
+        faults = 'standardpath.diagnose output.portDiagnostic ports.portExit file-results.write_all_sys_failure'
+        progress = 'standardpath.scanProgress output.servicedWrite file-results.write_all_sys_bound contextpath.confine'
         for op in ('--help','--version','invalid arguments'):
-            stream = 'portExit' if op=='invalid arguments' else output
+            stream = 'ports.portExit' if op=='invalid arguments' else output
             yield op,scope,(
                 ('pass',parsed+' '+command+' '+stream),
-                ('pass','scheduledReplies booleanIsolation '+parsed),
+                ('pass','output.scheduledReplies output.booleanIsolation '+parsed),
                 ('pass',faults+' '+parsed+' '+command+' '+stream),
                 ('pass',progress+' '+parsed))
         if name=='pwd':
@@ -250,63 +257,68 @@ def contracts(name,covered):
             evidence = command+' '+query
             yield op,scope,(
                 ('pass',parsed+' '+evidence+' '+output),
-                ('pass','scheduledReplies booleanIsolation contextpath.confine '+evidence),
+                ('pass','output.scheduledReplies output.booleanIsolation contextpath.confine '+evidence),
                 ('pass',faults+' '+output+' '+evidence),
                 ('pass',progress+' '+advance+' '+evidence))
     elif name=='yes':
-        parse = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
-                 'standardScan yespath.yes')
-        progress = 'scanProgress servicedWrite write_all_sys_bound'
-        failed = 'diagnose portDiagnostic portExit write_all_sys_failure'
+        parse = ('standardpath.getopt standardpath.equalsByte standardpath.startsWith '
+                  'standardpath.longSelection standardpath.longFlag standardpath.shortFlag '
+                 'standardpath.standardScan yespath.yes')
+        progress = 'standardpath.scanProgress output.servicedWrite file-results.write_all_sys_bound'
+        failed = 'standardpath.diagnose output.portDiagnostic ports.portExit file-results.write_all_sys_failure'
         for op in ('--help','--version'):
             yield op,'Repeated output',(
-                ('pass',parse+' portStreams'),('pass','scheduledReplies booleanIsolation yespath.yes'),
-                ('pass',failed+' send emit portStreams booleanStreams'),('pass',progress+' yespath.yes'))
+                ('pass',parse+' output.portStreams'),('pass','output.scheduledReplies output.booleanIsolation '
+                                                              'yespath.yes'),
+                ('pass',failed+' standardpath.send standardpath.emit output.portStreams output.booleanStreams'),('pass',progress+' yespath.yes'))
         yield 'invalid arguments','Repeated output',(
-            ('pass',parse+' portExit'),('pass','scheduledReplies yespath.yes'),
+            ('pass',parse+' ports.portExit'),('pass','output.scheduledReplies yespath.yes'),
             ('pass',failed+' yespath.yes'),('pass',progress+' yespath.yes'))
         for op in ('default line','operand lines','literal operands','POSIX option order'):
             yield op,'Repeated output',(
                 ('pass',parse+' yespath.repeated yespath.joined yespath.contents yespath.streamPrefix'),
-                ('pass','scheduledReplies yespath.writing yespath.streamPrefix'),
+                ('pass','output.scheduledReplies yespath.writing yespath.streamPrefix'),
                 ('pass',failed+' yespath.writing yespath.streamPrefix'),
                 ('pass',progress+' yespath.copiesBound yespath.copyLength yespath.productive yespath.growth'))
     elif name=='sync':
-        parse = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
+        parse = ('standardpath.getopt standardpath.equalsByte standardpath.startsWith '
+                  'standardpath.longSelection standardpath.longFlag standardpath.shortFlag '
                  'standardpath.parse syncpath.options syncpath.phases')
-        progress = 'scanProgress servicedWrite write_all_sys_bound syncpath.phases'
-        failed = 'diagnose portDiagnostic portExit write_all_sys_failure'
+        progress = 'standardpath.scanProgress output.servicedWrite file-results.write_all_sys_bound syncpath.phases'
+        failed = 'standardpath.diagnose output.portDiagnostic ports.portExit file-results.write_all_sys_failure'
         for op in ('--help','--version'):
             yield op,'File synchronization',(
-                ('pass',parse+' portStreams'),('pass','scheduledReplies booleanIsolation syncpath.options'),
-                ('pass',failed+' send emit portStreams booleanStreams'),('pass',progress))
+                ('pass',parse+' output.portStreams'),('pass','output.scheduledReplies output.booleanIsolation '
+                                                              'syncpath.options'),
+                ('pass',failed+' standardpath.send standardpath.emit output.portStreams output.booleanStreams'),('pass',progress))
         yield 'invalid arguments','File synchronization',(
-            ('pass',parse+' syncpath.sync portExit'),('pass','scheduledReplies syncpath.sync'),
+            ('pass',parse+' syncpath.sync ports.portExit'),('pass','output.scheduledReplies syncpath.sync'),
             ('pass',failed+' syncpath.selection'),('pass',progress))
         for op in ('all filesystems','--file-system without operands','file','--data','--file-system'):
             named = op in ('file','--data','--file-system')
             policy = 'syncpath.sync syncpath.selection syncpath.flush syncpath.resultStep'
             access = ' syncpath.acquisition syncpath.openFlush syncpath.doFlush' if named else ''
             yield op,'File synchronization',(
-                ('pass',parse+' '+policy+access+' portExit'),
-                ('pass','scheduledReplies syncpath.phases syncpath.flush'+access),
+                ('pass',parse+' '+policy+access+' ports.portExit'),
+                ('pass','output.scheduledReplies syncpath.phases syncpath.flush'+access),
                 ('pass',failed+' '+policy+(' syncpath.orderedErrors syncpath.closed syncpath.doFlush' if named else '')),
                 ('pass',progress+access+(' syncpath.visited' if named else ' syncpath.flush')))
     elif name in standard_cli.authors:
         scope = 'Entry and identity commands'
-        parser = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
-                  + ('parse' if name=='uname' else 'standardScan')+' '+name+'Info')
-        reject = 'diagnose portDiagnostic portExit'
-        write = 'send emit portStreams booleanStreams'
-        scheduled = 'scheduledReplies booleanIsolation'
-        failure = 'write_all_sys_failure '+reject
-        progress = 'scanProgress servicedWrite write_all_sys_bound'
+        parser = ('standardpath.getopt standardpath.equalsByte standardpath.startsWith '
+                   'standardpath.longSelection standardpath.longFlag standardpath.shortFlag '
+                  + ('standardpath.parse' if name=='uname' else 'standardpath.standardScan')+' standardpath.'+name+'Info')
+        reject = 'standardpath.diagnose output.portDiagnostic ports.portExit'
+        write = 'standardpath.send standardpath.emit output.portStreams output.booleanStreams'
+        scheduled = 'output.scheduledReplies output.booleanIsolation'
+        failure = 'file-results.write_all_sys_failure '+reject
+        progress = 'standardpath.scanProgress output.servicedWrite file-results.write_all_sys_bound'
 
         def decision(op,logic='',*,output=False,ordinary=False):
-            value = ' '.join(filter(None,(parser,logic,'portStreams' if output else 'portExit')))
-            race = (scheduled if output else 'scheduledReplies')+' '+name+'Info'
+            value = ' '.join(filter(None,(parser,logic,'output.portStreams' if output else 'ports.portExit')))
+            race = (scheduled if output else 'output.scheduledReplies')+' standardpath.'+name+'Info'
             fault = failure+(' '+write if output else '')
-            advance = progress+' '+name+'Info'
+            advance = progress+' standardpath.'+name+'Info'
             if ordinary:
                 race += ' '+logic
                 fault += ' '+logic
@@ -316,21 +328,24 @@ def contracts(name,covered):
         for op in ('--help','--version'):
             yield decision(op,output=True)
         yield decision('invalid arguments', 'linktrace.'+name if name in ('link','unlink') else
-                       {'arch':'archResult','uname':'kernelResult','whoami':'accountResult'}[name])
+                       {'arch':'standardpath.archResult','uname':'standardpath.kernelResult','whoami':'standardpath.accountResult'}[name])
         if name in ('link','unlink'):
-            logic = 'linktrace.'+name+' untouched roundTrip '
-            logic += ('hardLink linkparents.prepare slotMiss firstError originalErrno unmatched'
-                      if name=='link' else 'removalpath.unlink directoryOnly')
+            logic = 'linktrace.'+name+' linktrace.untouched linktrace.roundTrip '
+            logic += ('output.hardLink linkparents.prepare linkparents.slotMiss linkparents.firstError '
+                       'linkparents.originalErrno linkparents.unmatched'
+                      if name=='link' else 'removalpath.unlink removalpath.directoryOnly')
             for op in ('ordinary entry','symlink entry','literal operand','refused request'):
                 yield decision(op,logic,ordinary=True)
         elif name=='arch':
-            yield decision('machine','kernel decoded archResult',output=True,ordinary=True)
+            yield decision('machine','identity.kernel identity.decoded standardpath.archResult',output=True,ordinary=True)
         elif name=='whoami':
-            logic = 'byId firstUser lookupUid nameField accountResult'
+            logic = ('accounts.byId accounts.firstUser standardpath.lookupUid standardpath.nameField '
+                     'standardpath.accountResult')
             yield decision('effective user',logic,output=True,ordinary=True)
             yield decision('lookup failure',logic,ordinary=True)
         else:
-            logic = 'kernel decoded field fieldKeys kernelResult fieldResult lineEnd'
+            logic = ('identity.kernel identity.decoded identity.field standardpath.fieldKeys '
+                     'standardpath.kernelResult standardpath.fieldResult standardpath.lineEnd')
             for op in ('default',*('--'+word for word in standard_cli.options),
                        'field subsets','repeated and mixed flags'):
                 yield decision(op,logic,output=True,ordinary=True)
@@ -470,7 +485,6 @@ def write_reports(names,surfaces,covered):
             if not claims or 'sorryAx' in log or 'error:' in log:
                 sys.exit('invalid implementation evidence '+arch+' '+part)
             verified[arch].update(part+'.'+claim for claim in claims)
-            verified[arch].update(claim for claim in claims if claim not in ('unlink','getopt'))
     for name in sorted(names):
         family = groups[name]
         for op,scope,contract in contracts(name,covered):

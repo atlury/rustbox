@@ -343,8 +343,18 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 265 proof results
-on each architecture. All 537 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses each referenced
+proof on each architecture. The 290 distinct references on this candidate
+give 587 incomplete reviews. Every removal must prevent publication.
+
+Each reference includes the proof module and theorem. At `58db1b93`,
+removing `components.ordered` still allowed the path decisions because
+`durationpath.ordered` was present. Removing `optionsteps.options` was
+also masked by `syncpath.options`. Both errors reproduced on both
+architectures. The corrected reader rejected each removal with the
+unrelated proof left intact. On the previous 288 references, the 583
+controls passed and the 772 rows retained their original decisions.
+The two new exponent proofs each add one control per architecture.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
