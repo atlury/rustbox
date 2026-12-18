@@ -268,7 +268,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 96 incomplete or misattributed reports.
+to check rejection of 112 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -311,8 +311,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 98 proof results
-on each architecture. All 203 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 117 proof results
+on each architecture. All 241 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -335,14 +335,75 @@ on each architecture. All 203 incomplete reviews must be rejected.
 On the `e8e747e9` executable set, 64 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers the other
-41. The 12 partial rows cover four [staged outputs](#staged-outputs)
+41. The 93 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
-for `cp` and `mv`, five [move operations](#move-identity) and
-[branch input](#branch-input) in `sed`.
+for `cp` and `mv`, five [move operations](#move-identity),
+[branch input](#branch-input) in `sed` and 81 [compression operations](#compression-decoding).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 301 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
+
+### Compression decoding
+
+The [offline guest](compression_cli.py) runs each spelling directly and
+through both `rustbox-archive` and `rustbox-compress`. Each route has a
+separate decode and test row. The eleven non-display spellings also have
+a named publication row per route. The [review](compression_cases.py)
+checks the executable name and SHA-256 for each entry, the architecture,
+profile, exact ordered case labels and totals. Each installation passed
+1,191 cases, for 4,764 additional observations across the four installations.
+
+| Format | Explicit decode | Implicit decode | Implicit stdout and decode | Default named input |
+| --- | --- | --- | --- | --- |
+| gzip | gzip | gunzip | zcat | Remove after commit |
+| bzip2 | bzip2 | bunzip2 | bzcat | Remove after commit |
+| XZ | xz | unxz | xzcat | Remove after commit |
+| LZ4 | lz4, lz4c | unlz4 | lz4cat | Keep |
+| Zstandard | zstd | unzstd | zstdcat | Keep |
+
+* **Correctness.** Compare against nine literal bytes containing NUL,
+  a non-UTF-8 byte and a newline. Python gzip, bz2 and lzma supply the
+  first three frames. LZ4 and Zstandard use stored blocks constructed
+  independently of Rustbox. Check stdin, a named input, the option
+  delimiter, silent verification with one or two operands, `--test`
+  overriding `--compress`, and item limits of zero, eight and nine bytes.
+  The status for exceeding an item limit is 2 for the three bzip2 names
+  and 1 elsewhere. No prefix may escape for these short frames.
+  Check both retention flag orders, forced replacement, mode 0640,
+  whole-second mtime and survival of the old open file and hard link.
+* **Races.** Hold the decoder in Linux write on a full pipe, observed
+  through procfs. A peer verifies the same immutable file. For named
+  output, observe the first writer reading stdin with its private
+  mode-0600 stage acquired. A second writer publishes an empty stream.
+  Feed the first writer the nonempty frame. Require EEXIST, the peer's
+  inode and bytes unchanged and both temporary names gone.
+* **Faults.** Match status, exact bytes, diagnostics and directory state
+  on truncation, conflicting outputs, a multiply linked source requested
+  for removal, a full sink and a one-byte file size limit. Ignore SIGXFSZ
+  for that limit. An exiting reader terminates the blocked writer by
+  default SIGPIPE. With SIGPIPE ignored, require status 1 and EPIPE.
+  Failed staged writes and malformed frames must preserve the source,
+  target and existing alias. Snapshots exclude atime and ctime.
+* **Progress.** The peer must finish before the parent drains or closes
+  the pipe. The late writer must exit after the input resumes. Assume
+  fair scheduling, finite inputs, returning filesystem operations,
+  writable diagnostic streams and eventual external service or closure
+  of blocked descriptors. The write proofs require serviced replies.
+  The 256-slot search bound covers retirement attempts. It cannot bound
+  the time spent in a syscall or the codec.
+
+The [argument proof](../release-mir/CompressionArgs.lean.in) checks all
+16 defaults, common flag targets and test override. The [job proof](../release-mir/CompressionJob.lean.in)
+uses compiled staging outcomes. For two private stages and an atomic
+no-replace rename, a losing commit requests cleanup and cannot retire
+the input. Assume distinct, stable parent directories or a shared stable
+parent, exclusive ownership of each acquired temporary name, normal
+allocation and successful cleanup. The proof covers selected decisions,
+not arbitrary codec or dispatcher behavior. Encoding, worker failure,
+dictionaries, filters, large streams, replacement of a private name,
+failed cleanup and remaining option combinations stay open. These
+checks do not explain the historical compression timeout.
 
 ### Branch input
 

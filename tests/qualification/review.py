@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, lexical, standard_cli
+import advertised, compression_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -174,6 +174,7 @@ with (sweep/'effects.csv').open() as f:
 
 if installed or len(binaries)!=54 or len(rows)!=310 or not {'objdump','link','unlink'} <= rows.keys():
     sys.exit('incomplete command inventory')
+compression_cases.check(sweep,binaries)
 advertised.collect(sweep,rows)
 pairs = {f'mixed-{p}-{d}-{i}' for p in range(2) for d in range(4) for i in range(2)}
 pairs.update(f'contend{i}' for i in range(8))
@@ -365,6 +366,17 @@ for name,group in sorted(rows.items()):
         regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
     if name=='sed':
         regular.append('9 branch input checks')
+    if name in compression_cases.names or name in compression_cases.wrappers:
+        aliases = compression_cases.names if name in compression_cases.wrappers else [name]
+        count = sum(len(compression_cases.cases(n)) for n in aliases)
+        regular.append(f'{count} compression checks including independent frames and test mode')
+        race += ' + verify shared input during stalled decode'
+        fault += ' + truncation, output limits, full sink and both SIGPIPE dispositions'
+        progress += ' + verification completes before drain or reader close'
+        if not name.endswith('cat'):
+            race += ' + delayed exclusive commit after a peer publishes'
+            fault += ' + preserve target after staged write or decode failure'
+            progress += ' + losing writer exits after stdin resumes'
     report.append((name,' '.join(profiles),'partial: '+' '.join(regular),race,fault,progress,
                    ' | '.join(positive),' | '.join(outcomes)))
 

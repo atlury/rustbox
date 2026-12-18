@@ -44,6 +44,24 @@ with TemporaryDirectory() as tmp:
             log.write_bytes(valid)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
+    for arch in ('aarch64','x86_64'):
+        log = arch+'-compression.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('CODEC '+arch+' compact gzip rustbox-archive ', 'EFFECT gzip stdin pass',
+                       'EFFECT rustbox-archive bzcat-epipe pass','EFFECT rustbox-compress lz4c-publish-peer pass',
+                       'EFFECT unxz publish-late pass','EFFECT zstdcat truncated pass',
+                       'EFFECT bunzip2 file-limit pass','EFFECT unzstd keep pass'):
+            if source.count(marker) not in (1,2):
+                sys.exit('missing compression control '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete compression evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
     log = 'aarch64-branches.log'
     for item in sweep.iterdir():
         if item.name!=log:

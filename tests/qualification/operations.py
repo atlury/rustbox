@@ -8,13 +8,14 @@ import shutil
 import subprocess
 import sys
 
-import advertised
+import advertised, compression_cases
 from installed_names import arches, inventory
 import lexical, standard_cli
 
 here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
+import compose, compression_args, compression_job
 import output_path, port_paths, primitive_bytes, startup
 import sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
@@ -43,8 +44,14 @@ def implementation(arch):
     if prerequisite.read_text().count(operations)!=1:
         sys.exit('stale filesystem operations '+arch)
     shutil.copy(prerequisite,work)
+    archive, = [p for p in files if p.name.startswith('rustbox_archive-') and 'fn archives::run(' in p.read_text()]
+    for ext in ('.tsv','.lean'):
+        shutil.copy(base/(arch+ext),work)
     (work/'build').symlink_to(base/'build')
     try:
+        compose.validate(arch,work)
+        compression_args.validate(arch,[archive],work)
+        compression_job.validate(arch,[archive],work)
         port_paths.validate(arch,work)
         output_path.validate(arch,work)
     finally:
@@ -140,6 +147,21 @@ def contracts(name,covered):
                        'field subsets','repeated and mixed flags'):
                 yield decision(op,logic,output=True,ordinary=True)
     else:
+        if name in compression_cases.names or name in compression_cases.wrappers:
+            aliases = compression_cases.names if name in compression_cases.wrappers else [name]
+            for alias in aliases:
+                prefix = '' if alias==name else alias+' '
+                yield prefix+'decode and test','Compression decoding',(
+                    ('open','compressionargs.applets compressionargs.decodeFlags compressionargs.testing compressionjob.sink'),
+                    ('open','compressionjob.retainedInput output.scheduledReplies'),
+                    ('open','compressionargs.outputConflict compressionjob.decodeLimited file-results.write_all_sys_failure'),
+                    ('open','output.servicedWrite file-results.write_all_sys_bound'))
+                if not alias.endswith('cat'):
+                    yield prefix+'publish decoded file','Compression decoding',(
+                        ('open','compressionargs.applets compressionjob.ordinarySuffix compressionjob.requestedRemoval'),
+                        ('open','compose.archivePaths compressionjob.exclusiveCommit compressionjob.links compressionjob.checkedIdentity'),
+                        ('open','compressionjob.preserve compressionjob.durableBeforeUnlink'),
+                        ('open','compressionjob.retire compressionjob.bounded'))
         if name=='sed':
             yield 'undefined branch before input','Branch input',(
                 ('open','sedbranch.driver sedbranch.compile sedbranch.finish'),
@@ -192,6 +214,7 @@ def write_reports(names,surfaces,covered):
         verified[arch] = set()
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
+                     'compressionargs','compressionjob','compose',
                      'sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

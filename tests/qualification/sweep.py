@@ -16,7 +16,7 @@ stage,proofs,compact,packages,guests,tools,dns,gnu,out = (Path(x).resolve() for 
 out.mkdir(parents=True)
 
 
-def prepare(root,arch,binaries,pkgs,*,branches=False):
+def prepare(root,arch,binaries,pkgs,*,suite=None):
     fixture(pkgs,root.parent/'fixture',arch)
     root.mkdir()
     for d in ('dev','proc','sys','tmp','root'):
@@ -29,9 +29,10 @@ def prepare(root,arch,binaries,pkgs,*,branches=False):
         shutil.copytree(stage/arch/mode/'usr/bin',root/mode/'usr/bin',symlinks=True)
     shutil.copy('tests/rootfs/dns.py',root)
     shutil.copy(dns,root/'reference.json')
-    for script in ('effects.py','boundary.py','booleans.py','lexical.py','standard_cli.py'):
+    for script in ('effects.py','boundary.py','booleans.py','lexical.py','standard_cli.py','compression_cli.py'):
         shutil.copy(Path(__file__).with_name(script),root)
-    run = ('    python3 -u /effects.py /"$mode"/usr/bin --sed-branch-input' if branches else
+    flags = {'branches':'--sed-branch-input','compression':'--compression-operations'}
+    run = ('    python3 -u /effects.py /"$mode"/usr/bin '+flags[suite] if suite else
            '    python3 /dns.py /"$mode"/usr/bin /reference.json\n'
            '    python3 -u /effects.py /"$mode"/usr/bin')
     (root/'init').write_text(f"""#!/bin/sh
@@ -64,12 +65,12 @@ def invoke(script,*args):
     subprocess.run([sys.executable,'tests/'+script+'.py',*args],check=True)
 
 
-def sed_branches(arch):
+def supplemental(arch,suite):
     def setup(*args):
-        prepare(*args,branches=True)
+        prepare(*args,suite=suite)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         boot(Path(tmp),arch,stage/arch/'full/usr/bin',packages/('virt-'+arch),
-             out/f'{arch}-branches.log',setup,lan=False,cpus=2)
+             out/f'{arch}-{suite}.log',setup,lan=False,cpus=2)
 
 
 def direct(arch):
@@ -139,7 +140,8 @@ def integration(arch):
 build = inventory(stage)
 with ThreadPoolExecutor(2) as pool:
     results = dict(zip(arches,pool.map(direct,arches)))
-    list(pool.map(sed_branches,arches))
+    for suite in ('branches','compression'):
+        list(pool.map(supplemental,arches,[suite]*len(arches)))
     list(pool.map(integration,arches))
 for suite in ('archive','kernel'):
     invoke('release-mir/'+suite+'_cases',stage,packages,out)

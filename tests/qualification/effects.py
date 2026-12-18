@@ -61,6 +61,13 @@ def files():
     os.link('dst','alias')
 
 
+if sys.argv[2:]==['--compression-operations']:
+    import compression_cli
+    compression_cli.check(stage,workspace,files,snapshot,record,env)
+    print('COMPRESSION_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 # Check branch resolution before streaming. In the late schedule the
 # producer attempts its first write only after the child has exited.
 if sys.argv[2:]==['--sed-branch-input']:
