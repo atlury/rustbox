@@ -86,16 +86,16 @@ pub fn fx_hash_one<T: Hash + ?Sized>(val: &T) -> u64 {
 }
 
 /// Compact open-addressed power-of-two map backed by contiguous `(u64, K, V)` arena.
-/// Supports `O(1)` lookup/insert/get_mut and deterministic insertion-order iteration!
+/// Slot indices must cover the entry arena without colliding with either marker.
 #[derive(Clone, Debug)]
 pub struct FxMap<K, V> {
-    slots: Vec<u32>,
+    slots: Vec<usize>,
     entries: Vec<(u64, K, V)>,
     tombstones: usize,
 }
 
-const EMPTY: u32 = u32::MAX;
-const TOMBSTONE: u32 = u32::MAX - 1;
+const EMPTY: usize = usize::MAX;
+const TOMBSTONE: usize = usize::MAX - 1;
 
 impl<K, V> Default for FxMap<K, V> {
     fn default() -> Self {
@@ -175,7 +175,7 @@ impl<K, V> FxMap<K, V> {
             while self.slots[slot] != EMPTY {
                 slot = (slot + 1) & mask;
             }
-            self.slots[slot] = idx as u32;
+            self.slots[slot] = idx;
         }
     }
 }
@@ -212,7 +212,7 @@ impl<K: Hash + Eq, V> FxMap<K, V> {
                 return None;
             }
             if cur != TOMBSTONE {
-                let (eh, ref ek, ref ev) = self.entries[cur as usize];
+                let (eh, ref ek, ref ev) = self.entries[cur];
                 if eh == h && ek.borrow() == key {
                     return Some(ev);
                 }
@@ -238,9 +238,9 @@ impl<K: Hash + Eq, V> FxMap<K, V> {
                 return None;
             }
             if cur != TOMBSTONE {
-                let (eh, ref ek, _) = self.entries[cur as usize];
+                let (eh, ref ek, _) = self.entries[cur];
                 if eh == h && ek.borrow() == key {
-                    return Some(&mut self.entries[cur as usize].2);
+                    return Some(&mut self.entries[cur].2);
                 }
             }
             slot = (slot + 1) & mask;
@@ -271,7 +271,7 @@ impl<K: Hash + Eq, V> FxMap<K, V> {
                     }
                     None => slot,
                 };
-                let idx = self.entries.len() as u32;
+                let idx = self.entries.len();
                 self.entries.push((h, key, val));
                 self.slots[target] = idx;
                 return None;
@@ -281,9 +281,9 @@ impl<K: Hash + Eq, V> FxMap<K, V> {
                     first_tomb = Some(slot);
                 }
             } else {
-                let (eh, ref ek, _) = self.entries[cur as usize];
+                let (eh, ref ek, _) = self.entries[cur];
                 if eh == h && *ek == key {
-                    return Some(core::mem::replace(&mut self.entries[cur as usize].2, val));
+                    return Some(core::mem::replace(&mut self.entries[cur].2, val));
                 }
             }
             slot = (slot + 1) & mask;
@@ -308,7 +308,7 @@ impl<K: Hash + Eq, V> FxMap<K, V> {
                 };
                 let idx = self.entries.len();
                 self.entries.push((h, key, f()));
-                self.slots[target] = idx as u32;
+                self.slots[target] = idx;
                 return &mut self.entries[idx].2;
             }
             if cur == TOMBSTONE {
@@ -316,9 +316,9 @@ impl<K: Hash + Eq, V> FxMap<K, V> {
                     first_tomb = Some(slot);
                 }
             } else {
-                let (eh, ref ek, _) = self.entries[cur as usize];
+                let (eh, ref ek, _) = self.entries[cur];
                 if eh == h && *ek == key {
-                    return &mut self.entries[cur as usize].2;
+                    return &mut self.entries[cur].2;
                 }
             }
             slot = (slot + 1) & mask;
@@ -337,24 +337,23 @@ impl<K: Hash + Eq, V> FxMap<K, V> {
         let mask = self.slots.len() - 1;
         let mut slot = (h as usize) & mask;
         loop {
-            let cur = self.slots[slot];
-            if cur == EMPTY {
+            let idx = self.slots[slot];
+            if idx == EMPTY {
                 return None;
             }
-            if cur != TOMBSTONE {
-                let (eh, ref ek, _) = self.entries[cur as usize];
+            if idx != TOMBSTONE {
+                let (eh, ref ek, _) = self.entries[idx];
                 if eh == h && ek.borrow() == key {
                     self.slots[slot] = TOMBSTONE;
                     self.tombstones += 1;
-                    let idx = cur as usize;
                     let last = self.entries.len() - 1;
                     let (_, _, removed) = self.entries.swap_remove(idx);
                     if idx < last {
                         let moved_h = self.entries[idx].0;
                         let mut ms = (moved_h as usize) & mask;
                         loop {
-                            if self.slots[ms] == last as u32 {
-                                self.slots[ms] = idx as u32;
+                            if self.slots[ms] == last {
+                                self.slots[ms] = idx;
                                 break;
                             }
                             ms = (ms + 1) & mask;
@@ -504,6 +503,15 @@ impl<'a, K> IntoIterator for &'a FxSet<K> {
 #[cfg(test)]
 mod tests {
     use super::{FxMap, FxSet};
+
+    #[test]
+    fn slot_markers_are_outside_the_entry_arena() {
+        // Even an entry with zero-sized key and value contains a u64 hash.
+        let capacity = isize::MAX as usize / size_of::<(u64, (), ())>();
+        for marker in [super::EMPTY, super::TOMBSTONE] {
+            assert!(marker as usize >= capacity, "slot {marker} aliases a live index");
+        }
+    }
 
     #[test]
     fn fxmap_tombstone_churn_never_fills_without_empty_slot() {
