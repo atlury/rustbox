@@ -575,8 +575,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,334 | 14,334 |
-| Blocks | 276,503 | 276,485 |
-| Blocks in bodies with local checks | 276,503 | 276,485 |
+| Blocks | 276,508 | 276,490 |
+| Blocks in bodies with local checks | 276,508 | 276,490 |
 | Acyclic bodies | 12,460 | 12,461 |
 | Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without local checks | 0 | 0 |
@@ -633,11 +633,11 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,334 | 14,334 |
-| Block and flag combinations | 292,069 | 292,051 |
-| Explicit non-consuming uses including value returns | 234,657 | 234,467 |
-| Consuming uses including whole drops | 226,227 | 226,217 |
+| Block and flag combinations | 292,074 | 292,056 |
+| Explicit non-consuming uses including value returns | 234,637 | 234,447 |
+| Consuming uses including whole drops | 226,226 | 226,216 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
-| Blocks in the 1,774-body subset | 70,029 | 70,016 |
+| Blocks in the 1,774-body subset | 70,030 | 70,017 |
 | Independently rejected mutations in that subset | 1,774 | 1,774 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
@@ -674,18 +674,19 @@ fail on a concrete boundary case.
 
 | Release assert terminators | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Bounds | 3,835 | 3,828 |
+| Bounds | 3,831 | 3,824 |
 | Zero divisor | 152 | 152 |
 | Signed overflow | 13 | 13 |
-| Total | 4,000 | 3,993 |
+| Total | 3,996 | 3,989 |
 | Comparison defined in a different block | 401 | 396 |
-| Distinct bodies | 1,070 | 1,069 |
+| Distinct bodies | 1,069 | 1,068 |
 
-Removing the loop that reset unrelated control characters in `stty dec`
-removed one bounds check in `apply_termios_noarg` on both targets. The
-assertion counts for every other function stayed the same.
+At `4f1c1a91` the four bounds assertions on the fixed line counter in
+`cat` disappeared. Vector indexing uses library calls. The
+[counter proof](CatPath.lean.in) checks that the scan, reset and increment
+use the last digit of a nonempty prefix, and each carry shortens it.
 
-The 1,774-body subset contributes 2,051 sites in 433 bodies on each
+The 1,774-body subset contributes 2,047 sites in 432 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
 block and its theorem. These are properties of emitted checks, assuming
 Rust comparison, layout and control-transfer semantics and stable operands
@@ -2940,7 +2941,7 @@ interleavings or establish general floating point accuracy.
 
 ## Text streams and pagination
 
-The [reader](textstreams.py) checks 89 graphs, 6,226 blocks and 68
+The [reader](textstreams.py) checks 89 graphs, 6,230 blocks and 68
 promoted constants, with a target-specific traversal graph. It interprets
 the 28 blocks of cat_show_byte for both tab settings and every byte. The
 independent rule removes the high bit, prints a meta prefix when needed
@@ -2948,8 +2949,9 @@ and uses XOR 64 for controls. Each target passed all 512 cases. This
 assumes successful vector appends. The caller handles newlines separately.
 The [local proofs](TextStreams.lean.in) also cover record partitioning,
 backward scan progress, range selection, tab stops, pagination and
-line-break cost comparisons. Each altered claim failed, and the reader
-distinguished 35,578 graph edits on each architecture. The claims leave
+line-break cost comparisons. The earlier fixed-buffer run distinguished
+35,578 graph edits per target. For the current `cat` graphs see the
+[concatenation checks](../qualification/README.md#concatenation). The claims leave
 global layout optimality and general I/O error handling open.
 
 Run `python3 tests/release-mir/text_cases.py STAGE PACKAGES LOGS GNU_BIN`
@@ -4702,8 +4704,8 @@ checks including invalid assignment and truncated inputs.
 
 ## Local state transitions
 
-The [local state checker](local_state.py) matches complete single-block
-graphs. It resolves the projected struct fields from expanded declarations
+The [local state checker](local_state.py) matches complete graphs, including
+the two blocks that construct the empty digit vector. It resolves the projected struct fields from expanded declarations
 and takes literal operands from release MIR. Lean proves that each valid
 32-bit reduction number has a negative, invertible signed 64-bit code,
 that a suffix hit gives an in-range absolute position, and that the
@@ -4715,12 +4717,12 @@ The remaining contracts cover two match-length conversions, the three
 exhausted-budget stores and diagnostics, device and inode identity,
 all five LZMA price validity fields, skip retention and checksum options,
 zeroed Zstandard histograms and FSE tables, initial regex loop state
-and the initial line counter buffer and indices. For repeated arrays the
+and the empty line counter. For repeated arrays the
 reader checks which fields receive the array. The histogram sum proof
 uses the shared array once. These checks do not prove the codec loops.
 
-On each target the reader rejected 94 operand changes and seven invalid
-field selections. Lean proved the negations of 39 changed claims.
+Before the change to the line counter, the reader rejected 94 operand
+changes and seven invalid field selections per target. Lean proved the negations of 39 changed claims.
 Linux guests exercised extracted helpers in both overflow modes. Each
 run included 8,193 cursor positions, 1,000,001 line numbers checked
 against decimal formatting, 16 synthetic device and inode pairs and

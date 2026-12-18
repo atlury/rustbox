@@ -22,7 +22,8 @@ def extract(c):
     def operand(pc,pattern):
         value, = re.findall(pattern,' '.join(d[pc]))
         return value
-    require(d[5][0],'_3 = Sub(copy _3, const 1_usize);')
+    require(d[2][1],'_5 = Gt(move _6, const 0_usize);')
+    require(d[5][2],'_14 = copy _3;')
     require(d[6][-1],'goto -> bb2;')
     require('::index(const b"      ", move _23)' in d[16][-1],True)
     require('::push(move _2, const 9_u8)' in d[20][-1],True)
@@ -59,6 +60,9 @@ def extract(c):
                      {40:'encode',44:'tab',49:'delay',52:'caret',54:'cr',57:'literal'},39,{5:'[]'}),
         digit=project(d,{2:'present',4:(f'digit = {nine}',int(nine),0),9:('present',1,0)},
                       {10:'grow',13:'inc',17:'pad',19:'emit',20:'tab'},2,{6:'[.zero]'}),
+        probe=operand(3,r'Sub\(move _11, const (\d+)_usize'),
+        retreat=operand(5,r'Sub\(copy _3, const (\d+)_usize'),
+        bump=operand(11,r'Sub\(move _3, const (\d+)_usize'),
         zero=operand(6,r'const (\d+)_u8'),
         leading=operand(10,r'const 0_usize, const (\d+)_u8'),
         step=operand(13,r'const (\d+)_u8'),
@@ -133,6 +137,7 @@ changes = (
     ('catChunk',43,'bb44','bb46','body false true true false false false false = [.tab]'),
     ('catChunk',48,'bb49','bb50','body false false false true true true false = [.delay]'),
     ('catChunk',51,'bb52','bb54','body false false false true true false true = [.caret]'),
+    *(('nextPush',site,'1_usize','0_usize','digitIndices 2 = (1,1,1)') for site in ((3,2),(5,0),(11,1))),
     ('nextPush',4,'57:','56:','digitStep true 57 = [.zero]'),
     ('nextPush',9,'bb10','bb11','digitStep false 0 = [.grow,.pad,.emit,.tab]'),
     ('nextPush',(6,0),'48_u8','49_u8','increment [9] = [0,1]'),

@@ -24,6 +24,7 @@ def ending (ends pending : Bool) : Trace := @end@
 def prefixByte (pending start number : Bool) : Trace := @prefix@
 def body (visible tab tabs cr ends last lf : Bool) : Trace := @body@
 def digitStep (present : Bool) (digit : Nat) : Trace := @digit@
+def digitIndices (n : Nat) := (n - @probe@, n - @retreat@, n - @bump@)
 def padding (n : Nat) := 6 - min n @width@
 
 -- Digits are listed in carry order. Only an exhausted prefix inserts
@@ -107,6 +108,12 @@ theorem nextPush (present : Bool) (d : Nat) :
       if !present then [.grow,.pad,.emit,.tab] else if d = 57 then [.zero]
       else [.inc,.pad,.emit,.tab] := by
   cases present <;> simp [digitStep]
+
+-- The scan starts at the vector length. A carry clears the probed
+-- digit and reuses its index as the next, strictly smaller, prefix.
+theorem digitBounds (n size : Nat) (live : 0 < n) (bound : n ≤ size) :
+    digitIndices n = (n-1,n-1,n-1) ∧ n-1 < n ∧ n-1 < size := by
+  exact ⟨rfl, by omega, by omega⟩
 
 theorem columns (n : Nat) : padding n + n = max 6 n := by
   unfold padding
