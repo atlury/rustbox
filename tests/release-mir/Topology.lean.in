@@ -1,0 +1,421 @@
+import Std
+namespace Checked
+
+inductive Action where
+  | parse | info | err | ok | named | stdin | pin | openFile | read | tokens | reserve | append
+  | intern | push | inc | save | sort | enqueue | next | emit | mark | take | visit | pop | dec
+  | start | search | done | link | trace | remove | follow | report | restart | write | groups
+  | exitError | check
+  deriving DecidableEq
+
+def args (bad failed printed empty one : Bool) : List Action := @args@
+def opening (denied failed : Bool) : List Action := @open@
+def reading (failed eof full : Bool) : List Action := @read@
+def word (more second different odd : Bool) : List Action := @word@
+def initial (zero printed : Bool) : List Action := @seed@
+def take (someNode left : Bool) : List Action := @take@
+def visit (more zero : Bool) : List Action := @visit@
+def scan (zero first edge linked : Bool) : List Action := @scan@
+def trace (last : Bool) : List Action := @trace@
+def again (stuck empty : Bool) : List Action := @again@
+def report (missing : Bool) : List Action := @report@
+def writing (failed : Bool) : List Action := @write@
+def header (failed : Bool) : List Action := @header@
+def member (failed : Bool) : List Action := @member@
+def outcome (clean : Bool) : List Action := @outcome@
+def grow (n : Nat) := n @add@
+def remaining (n : Nat) := n @pop@
+def dropEdge (n : Nat) := n @dec@
+def cutEdge (n : Nat) := n @cut@
+def newline : Nat := @lf@
+def fds : List Nat := [@out@,@err@,@diag@]
+def exitCode : Nat := @rc@
+
+theorem options : ∀ bad failed printed empty one, args bad failed printed empty one =
+    if bad then [.parse,.err] else .parse :: .info ::
+    (if failed then [.err] else if printed then [.ok] else if empty then [.stdin,.pin]
+     else if one then [.named,.pin] else [.err]) := by decide
+
+theorem source : ∀ denied failed, opening denied failed =
+    if denied then [.pin,.err] else [.pin,.openFile,if failed then .err else .read] := by decide
+
+theorem input : ∀ failed eof full, reading failed eof full =
+    if failed then [.err] else if eof then [.tokens] else if full then [.reserve,.err]
+    else [.reserve,.append,.read] := by decide
+
+theorem token : ∀ more second different odd, word more second different odd =
+    if more then .intern :: (if !second then [.save,.tokens] else
+      if different then [.push,.inc,.tokens] else [.tokens])
+    else [if odd then .err else .sort] := by decide
+
+theorem queue : ∀ zero printed, initial zero printed =
+    if zero && !printed then [.enqueue,.next] else [.next] := by decide
+
+theorem process : ∀ someNode left, take someNode left =
+    if someNode then [.emit,.mark,.take,.visit] else [if left then .search else .done] := by decide
+
+theorem successor : ∀ more zero, visit more zero =
+    if !more then [.pop] else if zero then [.dec,.enqueue,.visit] else [.dec,.visit] := by decide
+
+theorem search : ∀ zero first edge linked, scan zero first edge linked =
+    if zero then [.next] else if first then [.start,.next] else if !edge then [.next]
+    else if linked then [.trace] else [.link,.next] := by decide
+
+theorem chase : ∀ last, trace last =
+    if last then [.emit,.remove,.dec,.done] else [.emit,.follow,.trace] := by decide
+
+theorem restart : ∀ stuck empty, again stuck empty =
+    [if !stuck && !empty then .search else .check] ∧
+    report empty = (if empty then [.err] else [.report,.restart]) := by decide
+
+theorem writeResult : ∀ failed, writing failed = [.write,if failed then .err else .groups] ∧
+    header failed = [.write,if failed then .err else .next] ∧ member failed = header failed := by decide
+
+theorem result : newline = 10 ∧ fds = [1,2,2] ∧ exitCode = 1 ∧
+    outcome true = [.ok] ∧ outcome false = [.exitError] := by decide
+
+theorem counters (n : Nat) : grow n = n+1 ∧ remaining (n+1) = n ∧
+    dropEdge (n+1) = n ∧ cutEdge (n+1) = n := by simp [grow,remaining,dropEdge,cutEdge]
+
+abbrev Graph := List (Nat × Nat)
+
+def degree (g : Graph) (v : Nat) := (g.map Prod.snd).count v
+
+def valid (vs : List Nat) (g : Graph) :=
+  ∀ e ∈ g, e.1 ∈ vs ∧ e.2 ∈ vs ∧ e.1 ≠ e.2
+
+-- Interning provides a unique index per distinct name, including names
+-- appearing only in self-pairs. Only pairs with unequal indices add edges.
+def graph (pairs : Graph) := pairs.filter fun e =>
+  word true true (e.1 != e.2) false == [.intern,.push,.inc,.tokens]
+
+theorem build (vs : List Nat) (pairs : Graph)
+    (known : ∀ e ∈ pairs, e.1 ∈ vs ∧ e.2 ∈ vs) :
+    graph pairs = pairs.filter (fun e => e.1 != e.2) ∧ valid vs (graph pairs) := by
+  have eq : graph pairs = pairs.filter (fun e => e.1 != e.2) := by
+    unfold graph
+    congr 1
+    funext e
+    by_cases h : e.1 = e.2 <;> simp [token,h]
+  refine ⟨eq,?_⟩
+  rw [eq]
+  intro e edge
+  obtain ⟨mem,ne⟩ := List.mem_filter.mp edge
+  exact ⟨(known _ mem).1,(known _ mem).2,by simpa using ne⟩
+
+theorem bounds (g : Graph) (v : Nat) (capacity : g.length < 2^63) :
+    grow (degree g v) < 2^64 := by
+  have h : degree g v ≤ (g.map Prod.snd).length := List.count_le_length
+  rw [List.length_map] at h
+  rw [(counters _).1]
+  omega
+
+def enqueue (g : Graph) (v : Nat) (q : List Nat) :=
+  if visit true (degree g v == 0) == [.dec,.enqueue,.visit] then q ++ [v] else q
+
+theorem enqueueWhen (g : Graph) (v : Nat) (q : List Nat) :
+    enqueue g v q = if degree g v = 0 then q ++ [v] else q := by
+  by_cases h : degree g v = 0 <;> simp [enqueue,successor,h]
+
+def ready (vs : List Nat) (g : Graph) (q : List Nat) :=
+  ∀ v, q.count v = if v ∈ vs ∧ degree g v = 0 then 1 else 0
+
+theorem seed (vs : List Nat) (g : Graph) (unique : vs.Nodup) :
+    ready vs g (vs.filter fun x => initial (degree g x == 0) false == [.enqueue,.next]) := by
+  intro v
+  rw [List.Nodup.count (unique.filter _)]
+  simp [queue]
+
+theorem pop {vs q : List Nat} {g : Graph} {u : Nat}
+    (unique : vs.Nodup) (ok : ready vs g (u::q)) :
+    (u ∈ vs ∧ degree g u = 0) ∧ ready (vs.erase u) g q := by
+  have a := ok u
+  rw [List.count_cons] at a
+  simp at a
+  split at a
+  · rename_i h
+    refine ⟨h, fun v => ?_⟩
+    have b := ok v
+    rw [List.count_cons] at b
+    simp only [unique.mem_erase_iff]
+    by_cases e : v = u
+    · subst v; simp; omega
+    · simpa [e, Ne.symm e] using b
+  · omega
+
+-- One incidence at a time, even when several edges have identical endpoints.
+theorem decrement (vs q : List Nat) (a b : Graph) (u v : Nat)
+    (live : v ∈ vs) (ok : ready vs (a ++ (u,v)::b) q) :
+    degree (a ++ (u,v)::b) v = degree (a++b) v + 1 ∧
+    ready vs (a++b) (enqueue (a++b) v q) := by
+  have eq : ∀ w, degree (a ++ (u,v)::b) w =
+      degree (a++b) w + if v = w then 1 else 0 := by
+    intro w
+    simp [degree, List.count_append, List.count_cons, Nat.add_assoc]
+  rw [enqueueWhen]
+  refine ⟨by simp [eq], fun w => ?_⟩
+  have old := ok w
+  rw [eq] at old
+  by_cases h : v = w
+  · subst w
+    split <;> simp_all [List.count_append]
+  · split <;> simpa [List.count_append, h] using old
+
+-- A path records exactly the names visited before and including the stop.
+inductive Path (links : Graph) : Nat → Nat → List Nat → Prop
+  | stop (k) : Path links k k [k]
+  | step {u v k xs} : (u,v) ∈ links → Path links v k xs → Path links u k (u::xs)
+
+theorem liftPath {l g : Graph} {h k xs} (p : Path l h k xs) (sub : l ⊆ g) :
+    Path g h k xs := by
+  induction p with
+  | stop => exact .stop _
+  | step e _ ih => exact .step (sub e) ih
+
+def keys (l : Graph) := l.map Prod.fst
+
+-- A link is written only once. The initial head starts without a link
+-- and may itself be chosen later as a fresh predecessor.
+structure Search (g l : Graph) (h : Nat) : Prop where
+  edges : l ⊆ g
+  unique : (keys l).Nodup
+  reach : ∀ k ∈ keys l, ∃ xs, Path l h k xs ∧ xs.Nodup ∧ xs ⊆ keys l
+
+theorem extend {g l : Graph} {h u} (s : Search g l h) (e : (u,h) ∈ g)
+    (fresh : u ∉ keys l) : Search g ((u,h)::l) u := by
+  constructor
+  · exact List.cons_subset.mpr ⟨e,s.edges⟩
+  · exact List.nodup_cons.mpr ⟨fresh,s.unique⟩
+  · intro k hk
+    change k ∈ u :: keys l at hk
+    rcases List.mem_cons.mp hk with rfl|member
+    · exact ⟨[k], .stop _, by simp, by simp [keys]⟩
+    obtain ⟨xs,p,nd,inside⟩ := s.reach k member
+    exact ⟨u::xs, .step (by simp) (liftPath p (by simp)),
+           List.nodup_cons.mpr ⟨fun mem => fresh (inside mem),nd⟩,
+           List.cons_subset_cons _ inside⟩
+
+theorem predecessor {vs : List Nat} {g : Graph} (legal : valid vs g)
+    (jam : ready vs g []) (h : Nat) (live : h ∈ vs) :
+    ∃ k ∈ vs, (k,h) ∈ g := by
+  have deg : 0 < degree g h := by
+    have z := jam h
+    simp [live] at z
+    omega
+  obtain ⟨⟨u,v⟩,e,eq⟩ := List.mem_map.mp (List.count_pos_iff.mp deg)
+  exact ⟨u,(legal _ e).1,by simpa [←eq] using e⟩
+
+theorem searchBound {vs : List Nat} {g l : Graph} {h} (legal : valid vs g)
+    (s : Search g l h) : (keys l).length ≤ vs.length := by
+  apply s.unique.length_le_of_subset
+  intro x mem
+  obtain ⟨e,edge,rfl⟩ := List.mem_map.mp mem
+  exact (legal e (s.edges edge)).1
+
+def Cycle (g : Graph) (k h : Nat) :=
+  (k,h) ∈ g ∧ ∃ xs, Path g h k xs ∧ xs.Nodup
+
+-- Lookup is unambiguous because keys are the linked predecessor indices.
+theorem lookup {l : Graph} (nd : (keys l).Nodup) {u v : Nat}
+    (edge : (u,v) ∈ l) : l.lookup u = some v := by
+  induction l with
+  | nil => contradiction
+  | cons e l ih =>
+    obtain ⟨k,w⟩ := e
+    change (k::keys l).Nodup at nd
+    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+    rcases List.mem_cons.mp edge with eq|mem
+    · cases eq; simp
+    · have diff : u ≠ k := fun eq => fresh (List.mem_map.mpr ⟨(u,v),mem,eq⟩)
+      simp [List.lookup_cons, beq_eq_false_iff_ne.mpr diff, ih tail mem]
+
+def follow (l : Graph) (k : Nat) : Nat → Nat → Option (List Nat)
+  | 0,_ => none
+  | n+1,h => if trace (h == k) == [.emit,.remove,.dec,.done] then some [h]
+    else (l.lookup h).bind fun v => (follow l k n v).map (h :: ·)
+
+theorem tracePath {l h k xs} (p : Path l h k xs) (unique : (keys l).Nodup)
+    (nd : xs.Nodup) : k ∈ xs ∧ follow l k xs.length h = some xs := by
+  induction p with
+  | stop => simp [follow, chase]
+  | @step u v k xs edge _ ih =>
+    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+    obtain ⟨last,comes⟩ := ih tail
+    have ne : u ≠ k := by rintro rfl; exact fresh last
+    exact ⟨List.mem_cons_of_mem _ last, by simp [follow,chase,ne,lookup unique edge,comes]⟩
+
+theorem close {g l : Graph} {h k} (s : Search g l h) (edge : (k,h) ∈ g)
+    (linked : k ∈ keys l) :
+    Cycle g k h ∧ ∃ xs, follow l k xs.length h = some xs ∧ Path g h k xs ∧ xs.Nodup := by
+  obtain ⟨xs,p,nd,_⟩ := s.reach k linked
+  exact ⟨⟨edge,xs,liftPath p s.edges,nd⟩,xs,(tracePath p s.unique nd).2,liftPath p s.edges,nd⟩
+
+theorem findCycle {vs : List Nat} {g : Graph} (legal : valid vs g)
+    (jam : ready vs g []) (h : Nat) (live : h ∈ vs) (l : Graph) (s : Search g l h) :
+    ∃ k v, Cycle g k v := by
+  obtain ⟨k,mem,e⟩ := predecessor legal jam h live
+  by_cases linked : k ∈ keys l
+  · exact ⟨k,h,(close s e linked).1⟩
+  · exact findCycle legal jam k mem ((k,h)::l) (extend s e linked)
+termination_by vs.length - l.length
+decreasing_by
+  have limit := searchBound legal (extend s e linked)
+  simp [keys] at limit
+  simp
+  omega
+
+-- At a queue boundary there is either a live source to pop or a cycle.
+theorem enabled {vs q : List Nat} {g : Graph} (unique : vs.Nodup) (legal : valid vs g)
+    (ok : ready vs g q) (nonempty : vs ≠ []) :
+    (∃ u tail, q = u::tail ∧ u ∈ vs ∧ degree g u = 0) ∨
+    (q = [] ∧ ∃ k h, Cycle g k h) := by
+  cases q with
+  | cons u tail => exact .inl ⟨u,tail,rfl,(pop unique ok).1⟩
+  | nil =>
+    obtain ⟨h,mem⟩ := List.exists_mem_of_ne_nil _ nonempty
+    exact .inr ⟨rfl,findCycle legal ok h mem [] ⟨by simp, by simp [keys], by simp [keys]⟩⟩
+
+def rest (g : Graph) (u : Nat) := g.filter (fun e => e.1 != u)
+
+-- During successor processing, pending edges from u can be visited in
+-- any order. Each step consumes exactly one copy and only updates its target.
+inductive Drain (u : Nat) : Graph → List Nat → List Nat → Prop
+  | done {g q} : rest g u = g → Drain u g q q
+  | next {a b q v out} :
+      Drain u (a++b) (enqueue (a++b) v q) out →
+      Drain u (a ++ (u,v)::b) q out
+
+theorem drained {u g q out} (d : Drain u g q out) (vs : List Nat)
+    (live : ∀ e ∈ g, e.2 ∈ vs) (ok : ready vs g q) : ready vs (rest g u) out := by
+  induction d with
+  | done eq => rwa [eq]
+  | @next a b q v out _ ih =>
+    have r : rest (a ++ (u,v)::b) u = rest (a++b) u := by simp [rest]
+    rw [r]
+    apply ih
+    · intro e h
+      apply live e
+      simp at h ⊢
+      grind
+    · exact (decrement vs q a b u v (live (u,v) (by simp)) ok).2
+
+theorem afterPop {vs : List Nat} {g : Graph} {u : Nat} (unique : vs.Nodup)
+    (legal : valid vs g) (zero : degree g u = 0) :
+    (∀ e ∈ g, e.2 ∈ vs.erase u) ∧ valid (vs.erase u) (rest g u) := by
+  have safe : ∀ e ∈ g, e.2 ∈ vs.erase u := by
+    intro e mem
+    refine unique.mem_erase_iff.mpr ⟨fun hit => ?_,(legal _ mem).2.1⟩
+    have pos : 0 < degree g u := List.count_pos_iff.mpr (List.mem_map.mpr ⟨e,mem,hit⟩)
+    omega
+  refine ⟨safe, fun e mem => ?_⟩
+  obtain ⟨edge,other⟩ := List.mem_filter.mp mem
+  exact ⟨unique.mem_erase_iff.mpr ⟨by simpa using other,(legal _ edge).1⟩,
+         safe e edge,(legal _ edge).2.2⟩
+
+-- Between queue boundaries a pop consumes a vertex. A cut keeps every
+-- vertex and consumes one edge. Neither measure depends on name order.
+theorem smaller {vs : List Nat} {g : Graph} {u : Nat} (mem : u ∈ vs) :
+    (vs.erase u).length + (rest g u).length < vs.length + g.length := by
+  have := List.length_pos_of_mem mem
+  have le : (rest g u).length ≤ g.length := List.filter_sublist.length_le
+  rw [List.length_erase_of_mem mem]
+  omega
+
+theorem cut {vs : List Nat} {a b : Graph} {u v}
+    (legal : valid vs (a ++ (u,v)::b)) :
+    valid vs (a++b) ∧ vs.length + (a++b).length < vs.length + (a ++ (u,v)::b).length := by
+  refine ⟨fun e h => legal e ?_, by simp⟩
+  simp at h ⊢
+  grind
+
+-- Abstract over tie breaking and which copy of a parallel edge was cut.
+inductive Run : List Nat → Graph → Graph → List Nat → Prop
+  | done : Run [] [] [] []
+  | emit {vs g removed out u} :
+      u ∈ vs → degree g u = 0 → Run (vs.erase u) (rest g u) removed out →
+      Run vs g removed (u::out)
+  | remove {vs a b removed out u v} :
+      Cycle (a ++ (u,v)::b) u v → Run vs (a++b) removed out →
+      Run vs (a ++ (u,v)::b) ((u,v)::removed) out
+
+theorem ordered {vs g removed out} (r : Run vs g removed out) (unique : vs.Nodup)
+    (legal : valid vs g) : out.Perm vs ∧ ∀ e, removed.count e < g.count e →
+    out.idxOf e.1 < out.idxOf e.2 := by
+  induction r with
+  | done => simp
+  | @emit vs g removed out u live zero _ ih =>
+    obtain ⟨safe,good⟩ := afterPop unique legal zero
+    obtain ⟨perm,orderedTail⟩ := ih (unique.erase u) good
+    refine ⟨(perm.cons u).trans (List.perm_cons_erase live).symm,fun e survives => ?_⟩
+    have edge : e ∈ g := List.count_pos_iff.mp (by omega)
+    have target := Ne.symm (unique.mem_erase_iff.mp (safe e edge)).1
+    by_cases h : e.1 = u
+    · simp [List.idxOf_cons, h, target]
+    · have keep : (rest g u).count e = g.count e := List.count_filter (by simp [h])
+      simpa [List.idxOf_cons, Ne.symm h, target] using orderedTail e (by omega)
+  | @remove vs a b removed out u v _ _ ih =>
+    obtain ⟨perm,orderedTail⟩ := ih unique (cut legal).1
+    refine ⟨perm, fun e survives => orderedTail e ?_⟩
+    simp only [List.count_append, List.count_cons] at survives ⊢
+    omega
+
+theorem consume (u : Nat) (g : Graph) (q : List Nat) : ∃ out, Drain u g q out := by
+  by_cases h : ∃ v, (u,v) ∈ g
+  · obtain ⟨v,e⟩ := h
+    obtain ⟨a,b,rfl⟩ := List.mem_iff_append.mp e
+    obtain ⟨out,d⟩ := consume u (a++b) (enqueue (a++b) v q)
+    exact ⟨out,.next d⟩
+  · refine ⟨q,.done (List.filter_eq_self.mpr ?_)⟩
+    rintro ⟨x,y⟩ e
+    have : x ≠ u := by rintro rfl; exact h ⟨y,e⟩
+    simpa using this
+termination_by g.length
+decreasing_by subst g; simp
+
+theorem finish (vs q : List Nat) (g : Graph) (unique : vs.Nodup)
+    (legal : valid vs g) (ok : ready vs g q) : ∃ removed out, Run vs g removed out := by
+  by_cases empty : vs = []
+  · subst vs
+    cases g with
+    | nil => exact ⟨[],[],.done⟩
+    | cons e es => simpa using (legal e (by simp)).1
+  rcases enabled unique legal ok empty with ⟨u,tail,rfl,mem,z⟩|⟨_,k,h,cycle⟩
+  · obtain ⟨safe,good⟩ := afterPop unique legal z
+    obtain ⟨next,d⟩ := consume u g tail
+    obtain ⟨removed,out,r⟩ := finish (vs.erase u) next (rest g u)
+      (unique.erase u) good (drained d _ safe (pop unique ok).2)
+    exact ⟨removed,u::out,.emit mem z r⟩
+  · obtain ⟨a,b,rfl⟩ := List.mem_iff_append.mp cycle.1
+    obtain ⟨removed,out,r⟩ := finish vs _ (a++b) unique (cut legal).1 (seed vs _ unique)
+    exact ⟨(k,h)::removed,out,.remove cycle r⟩
+termination_by vs.length + g.length
+decreasing_by
+  · exact smaller mem
+  · subst g; exact (cut legal).2
+
+def ranked (g : Graph) := ∃ rank : Nat → Nat, ∀ e ∈ g, rank e.1 < rank e.2
+
+theorem cycleConflict {g k h} (cycle : Cycle g k h) : ¬ranked g := by
+  rintro ⟨rank,lt⟩
+  obtain ⟨e,xs,p,nd⟩ := cycle
+  have le : rank h ≤ rank k := by
+    clear e nd
+    induction p with
+    | stop => exact Nat.le_refl _
+    | step edge _ ih => exact Nat.le_trans (Nat.le_of_lt (lt _ edge)) ih
+  exact (Nat.not_lt.mpr le) (lt _ e)
+
+theorem status {vs g removed out} (r : Run vs g removed out) (unique : vs.Nodup)
+    (legal : valid vs g) : removed = [] ↔ ranked g := by
+  constructor
+  · intro empty
+    refine ⟨fun v => out.idxOf v, fun e mem => (ordered r unique legal).2 e ?_⟩
+    simpa [empty] using List.count_pos_iff.mpr mem
+  · intro possible
+    induction r with
+    | done => rfl
+    | emit _ z _ ih =>
+      obtain ⟨rank,lt⟩ := possible
+      exact ih (unique.erase _) (afterPop unique legal z).2
+        ⟨rank,fun e mem => lt e (List.mem_filter.mp mem).1⟩
+    | remove cycle _ _ => exact False.elim (cycleConflict cycle possible)

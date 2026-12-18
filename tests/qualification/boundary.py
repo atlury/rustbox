@@ -52,8 +52,8 @@ def filled(stack):
     return reader,writer,pad
 
 
-def replace_input(cmd,env,label,args,initial,expected,peer_output):
-    """Replace the second input while the first result is blocked on stdout."""
+def replace_input(cmd,env,label,args,initial,expected,peer_output,replacement=b'new'):
+    """Replace a named input while the caller is blocked on stdout."""
     with deadline(cmd) as owned:
         later = Path('later')
         later.write_bytes(initial)
@@ -64,7 +64,7 @@ def replace_input(cmd,env,label,args,initial,expected,peer_output):
         owned.callback(task.kill)
         writer.close()
         stalled(task,cmd[-1],1)
-        Path('replacement').write_bytes(b'new')
+        Path('replacement').write_bytes(replacement)
         os.replace('replacement',later)
         peer = subprocess.run([*cmd,later],capture_output=True,env=env,timeout=4)
         if label=='resume':
@@ -76,7 +76,7 @@ def replace_input(cmd,env,label,args,initial,expected,peer_output):
             want = 1,b'',b'write: Linux errno 32\n'
         _,err = task.communicate(timeout=4)
         got = task.returncode,body,err
-        good = (peer.returncode,peer.stdout,peer.stderr)==(0,peer_output,b'') and later.read_bytes()==b'new'
+        good = (peer.returncode,peer.stdout,peer.stderr)==(0,peer_output,b'') and later.read_bytes()==replacement
         return got==want and good,(got,want,peer)
 
 
