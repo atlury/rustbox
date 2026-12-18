@@ -214,7 +214,7 @@ impl Sys {
         } else {
             if access == Access::Processors {
                 // The installed CPU set is independent of the calling thread's affinity.
-                s.cpus = [crate::workers::available(), processors::installed()];
+                s.cpus = [processors::quota_count(), processors::installed()];
             }
             if matches!(access, Access::Sleep | Access::Uname | Access::SetHostname | Access::Signal | Access::Mount | Access::Unmount | Access::UnmountReadOnly | Access::SwapOn | Access::SwapOff) {
                 sandbox::for_process(access)?;

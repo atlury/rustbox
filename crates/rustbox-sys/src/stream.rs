@@ -237,7 +237,7 @@ fn pin_input(name: &[u8]) -> Result<Option<Fd>, String> {
     }
     check_input(pin_file(name).map_err(|e| alloc::format!("pin input: Linux errno {e}"))?)
 }
-fn pin_file(name: &[u8]) -> Result<Fd, i32> {
+pub(super) fn pin_file(name: &[u8]) -> Result<Fd, i32> {
     let name = alloc::ffi::CString::new(name).map_err(|_| libc::EINVAL)?;
     let raw = unsafe { libc::open(name.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
     if raw < 0 { Err(errno()) } else { Ok(Fd(raw)) }

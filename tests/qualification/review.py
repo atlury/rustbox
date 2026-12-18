@@ -439,7 +439,7 @@ for name,group in sorted(rows.items()):
     if name=='sed':
         regular.append('9 branch input checks')
     if name=='nproc':
-        regular.append('136 processor count, affinity and delivery checks')
+        regular.append('352 processor count, affinity, quota, OpenMP and delivery checks')
         race += ' + separate affinity masks while output blocked'
         fault += ' + unavailable, malformed and oversized CPU lists'
         progress += ' + bounded CPU list and independently serviced caller'

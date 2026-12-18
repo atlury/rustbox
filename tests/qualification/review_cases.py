@@ -59,7 +59,10 @@ with TemporaryDirectory() as tmp:
                        'NPROC '+arch+' full rustbox-env rustbox-primitives ',
                        'nproc 1-all-restricted pass','nproc 0-all-override pass','nproc 2-sparse-all pass',
                        'nproc 0-unavailable pass','nproc 3-peer pass','nproc 1-partial-all pass',
-                       'nproc 2-over-limit-all pass','nproc 3-full pass'):
+                       'nproc 2-over-limit-all pass','nproc 3-full pass','nproc 2-minimum pass',
+                       'nproc 0-bad-limit pass','nproc 1-bad-list pass','nproc 3-parent-default pass',
+                       'nproc 0-child-ignore pass','nproc 1-fraction-default pass','nproc 0-conflict pass',
+                       'nproc 2-quota-bad-period-available pass','nproc 3-quota-too-large-all pass'):
             if marker not in source:
                 sys.exit('missing control marker '+marker)
             (root/log).write_text(source.replace(marker,marker+'X',1))

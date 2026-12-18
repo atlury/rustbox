@@ -62,28 +62,40 @@ fn parse_u64_strict(bytes: &[u8]) -> Option<u64> {
     Some(val)
 }
 
-fn parse_omp_threads(val: &[u8]) -> Option<u64> {
+// Only the first nesting level sets the minimum. Reject a malformed
+// suffix as well, and require a single integer for OMP_THREAD_LIMIT.
+fn parse_omp_threads(val: &[u8], list: bool) -> Option<u64> {
+    let mut first = None;
     let mut i = 0;
-    while i < val.len() && val[i].is_ascii_whitespace() {
+    loop {
+        while i < val.len() && val[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let mut num = 0u64;
+        while i < val.len() && val[i].is_ascii_digit() {
+            let digit = (val[i] - b'0') as u64;
+            if num > (u64::MAX - digit) / 10 {
+                return None;
+            }
+            num = num * 10 + digit;
+            i += 1;
+        }
+        if num == 0 {
+            return None;
+        }
+        if first.is_none() {
+            first = Some(num);
+        }
+        while i < val.len() && val[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i == val.len() {
+            return first;
+        }
+        if !list || val[i] != b',' {
+            return None;
+        }
         i += 1;
-    }
-    let mut num: u64 = 0;
-    let mut digits = 0;
-    while i < val.len() && val[i].is_ascii_digit() {
-        num = num.saturating_mul(10).saturating_add((val[i] - b'0') as u64);
-        digits += 1;
-        i += 1;
-    }
-    if digits == 0 || num == 0 {
-        return None;
-    }
-    while i < val.len() && val[i].is_ascii_whitespace() {
-        i += 1;
-    }
-    if i == val.len() || val[i] == b',' {
-        Some(num)
-    } else {
-        None
     }
 }
 
@@ -126,20 +138,25 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     }
 
     let mut nproc = sys.nproc(all) as u64;
-    if all && nproc == 0 {
-        emit_stderr(sys, &format_error(program_name, None, b"cannot determine installed processor count"));
+    if nproc == 0 {
+        let message: &[u8] = if all {
+            b"cannot determine installed processor count"
+        } else {
+            b"cannot determine available processor count"
+        };
+        emit_stderr(sys, &format_error(program_name, None, message));
         return 1;
     }
     if !all {
-        let omp_limit = sys
+        let minimum = sys
+            .env_var(b"OMP_NUM_THREADS")
+            .and_then(|v| parse_omp_threads(&v, true))
+            .unwrap_or(1);
+        let maximum = sys
             .env_var(b"OMP_THREAD_LIMIT")
-            .and_then(|v| parse_omp_threads(&v))
+            .and_then(|v| parse_omp_threads(&v, false))
             .unwrap_or(u64::MAX);
-        if let Some(omp_num) = sys.env_var(b"OMP_NUM_THREADS").and_then(|v| parse_omp_threads(&v)) {
-            nproc = omp_num.min(omp_limit);
-        } else {
-            nproc = nproc.min(omp_limit);
-        }
+        nproc = nproc.max(minimum).min(maximum);
     }
 
     let result = if ignore < nproc { nproc - ignore } else { 1 };
