@@ -235,6 +235,17 @@ def checksums(name):
                 yield ' '.join((*args,op)),'Stream checksums',(('open',path),('open',''),('open',path),('open',''))
 
 
+def standard_options(prefix,scope,parse,wait):
+    # Direct information requests are already counted by the shared replay.
+    for op in ('extra operand','invalid option','--help','--version'):
+        if not prefix and op.startswith('--'):
+            continue
+        reply = 'output.returnedWrite' if op.startswith('--') else 'output.errorResult'
+        yield prefix+op,scope,(
+            ('pass',parse+' '+reply),('pass',reply+' output.scheduledReplies'),
+            ('pass',parse+' '+reply+' file-results.write_all_sys_failure'),('pass',wait))
+
+
 def host_identifier(name):
     parse = ('hostid.options optionsteps.options optionsteps.priority optionsteps.info '
              'optionsteps.shortOption optionsteps.longOption')
@@ -245,14 +256,7 @@ def host_identifier(name):
         if entry!=name:
             continue
         prefix = args+' ' if args else ''
-        # Direct information requests are already counted by the shared replay.
-        for op in ('extra operand','invalid option','--help','--version'):
-            if not prefix and op.startswith('--'):
-                continue
-            reply = 'output.returnedWrite' if op.startswith('--') else 'output.errorResult'
-            yield prefix+op,'Host identifier',(
-                ('pass',parse+' '+reply),('pass',reply+' output.scheduledReplies'),
-                ('pass',parse+' '+reply+' file-results.write_all_sys_failure'),('pass',wait))
+        yield from standard_options(prefix,'Host identifier',parse,wait)
         yield prefix+'identifier file','Host identifier',(
             ('pass',parse+' '+source+' identity.four identity.littleEndian identity.hexLine hostid.output output.returnedWrite'),
             ('pass',source+' identity.four output.scheduledReplies'),
@@ -678,6 +682,9 @@ def contracts(name,covered):
         if name=='rustbox-primitives':
             for command in ('clear','reset'):
                 yield from terminal_commands(command,command+' ')
+        parse = (' optionsteps.options optionsteps.priority optionsteps.shortOption '
+                 'optionsteps.longOption optionsteps.info')
+        wait = 'optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
         framing = 'userspath.readEnd userspath.records '
         advance = 'userspath.readProgress userspath.fullRecord'
         progress = advance+' output.servicedWrite file-results.write_all_sys_bound'
@@ -694,6 +701,8 @@ def contracts(name,covered):
                         ('open','lognamepath.session '+path),('open',''),
                         ('open',path),('open',advance))
             if name==entry:
+                prefix = ' '.join(args)+' ' if args else ''
+                yield from standard_options(prefix,'Session listings','userspath.options userspath.users'+parse,wait)
                 for operation in ('live sessions','named session file'):
                     yield ' '.join((*args,operation)),'Session listings',(
                         ('open','lognamepath.session userspath.users userspath.nonSpace userspath.endIndex '
@@ -711,19 +720,26 @@ def contracts(name,covered):
         for route in logname_cases.routes:
             entry,*args = route.split()
             if name==entry:
-                files = 'hostid.pin lognamepath.sources lognamepath.regular'
-                select = 'lognamepath.audit lognamepath.propagate lognamepath.logname'
-                yield ' '.join((*args,'audit UID lookup')),'Audit UID lookup',(
-                    ('open',select+' accounts.login accounts.byId lognamepath.account lognamepath.row'),
-                    ('open',files),
-                    ('open',files+' '+select+' lognamepath.account lognamepath.row file-results.reader_read '
-                            'file-results.write_all_sys_failure'),
-                    ('open','lognamepath.regular lognamepath.row '+progress))
-                yield ' '.join((*args,'terminal login fallback')),'Terminal login fallback',(
-                    ('open',select+' lognamepath.session lognamepath.loginArg lognamepath.first'),
-                    ('open',files+' lognamepath.retained lognamepath.isolated'),
-                    ('open',framing+select+' userspath.visit file-results.write_all_sys_failure'),
-                    ('open','lognamepath.regular lognamepath.logname '+progress))
+                prefix = ' '.join(args)+' ' if args else ''
+                options = 'lognamepath.options'+parse
+                yield from standard_options(prefix,'Audit UID lookup',options,wait)
+                files = 'hostid.pin lognamepath.sources lognamepath.pins lognamepath.regular catpath.source'
+                select = 'lognamepath.audit lognamepath.propagate lognamepath.logname file-results.read_limited'
+                race = files+' output.scheduledReplies'
+                faults = files+' '+select+' file-results.reader_read file-results.write_all_sys_failure output.errorResult'
+                bound = wait+' lognamepath.pins lognamepath.regular file-results.read_limited'
+                yield prefix+'audit UID lookup','Audit UID lookup',(
+                    ('pass',options+' '+select+' accounts.login accounts.byId lognamepath.account lognamepath.accounts '
+                            'revpath.refill revpath.record revpath.boundary output.returnedWrite'),
+                    ('pass',race+' lognamepath.accounts'),
+                    ('pass',faults+' lognamepath.account lognamepath.row lognamepath.accounts'),
+                    ('pass',bound+' revpath.received revpath.consumed lognamepath.accounts'))
+                yield prefix+'terminal login fallback','Terminal login fallback',(
+                    ('pass',options+' '+select+' contextpath.terminal lognamepath.session lognamepath.loginArg '
+                            'lognamepath.first userspath.selectSession output.returnedWrite'),
+                    ('pass',race+' lognamepath.retained lognamepath.isolated'),
+                    ('pass',faults+' '+framing+'userspath.visit contextpath.terminal'),
+                    ('pass',bound+' '+advance))
         yield from numeric_fields(name)
         if name in radix_cases.entries:
             for applet,selectors in radix_cases.formats.items():
@@ -811,7 +827,7 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        if name not in ('cat','sum','mcookie','tsort','rev'):
+        if name not in ('cat','sum','mcookie','tsort','rev','logname'):
             yield 'inventory open','Per-applet review',(('open',''),)*4
 
 

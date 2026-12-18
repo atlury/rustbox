@@ -345,7 +345,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 791 incomplete or misattributed reports.
+to check rejection of 811 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -391,7 +391,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 496 distinct references on this candidate give 1,084 incomplete reviews.
+The 501 distinct references on this candidate give 1,094 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -401,8 +401,8 @@ also masked by `syncpath.options`. Both errors reproduced on both
 architectures. The corrected reader rejected each removal with the
 unrelated proof left intact. On the previous 288 references, the 583
 controls passed and the 772 rows retained their original decisions.
-The two exponent proofs, twelve login path proofs and ten session
-listing proofs each add one control per architecture. Terminal commands
+The controls include both exponent proofs and all 15 login path
+proofs on each architecture. Terminal commands
 add seven more projections and the normal return theorem on both targets.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
@@ -423,7 +423,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `08b655d6` executable set, 798 contracts across 104 names pass all four checks.
+On the `08b655d6` executable set, 834 contracts across 104 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -442,14 +442,17 @@ for 70 names. [Concatenation](#concatenation) adds 62 beyond those two.
 [Graph ordering](#graph-ordering) adds 30 beyond the two direct requests for `tsort`.
 [Record reversal](#record-reversal) adds 26 on two routes.
 [Host identifiers](#host-identifier) add 18 beyond the two direct information requests.
-Twenty-three names have complete scoped inventories. Five multicall names
+[Login lookup](#audit-uid-lookup) adds 22 and [session listings](#session-listings)
+add 14 beyond their direct information requests.
+Twenty-four names have complete scoped inventories. Five multicall names
 account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
 21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering,
-13 record reversal, 15 host identifier and five random identifier contracts.
+13 record reversal, 15 host identifier, 18 login lookup, 12 listing option
+and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 400 partial rows cover 11 [map index checks](#map-indices),
+The 392 partial rows cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -460,11 +463,10 @@ for `cp` and `mv`, five [move operations](#move-identity),
 48 [parallel encodes](#compression-workers),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
-[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
-four for [audit UID lookup](#audit-uid-lookup), four for [terminal login fallback](#terminal-login-fallback) and 26
+[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields) and 26
 for [session listings](#session-listings).
-All four dimensions remain open on each of these rows. Of the 287
-incomplete inventories in 31 families, 62 have partial rows and 159 have
+All four dimensions remain open on each of these rows. Of the 286
+incomplete inventories in 31 families, 61 have partial rows and 159 have
 no reviewed operations. The remaining 66 names have passing rows and open
 inventories. Of those, 57 use the shared help and version parser, seven
 are init aliases and the other two are `rust-init` and `rustbox-fs`.
@@ -971,8 +973,23 @@ The [users checks](users_cli.py) run in the disposable guest with an
 unused `/var/run/utmp`. Invoke `--users-operations` for each installation.
 Exercise `users` directly, through `rustbox-env`, through
 `rustbox-primitives` and through both. The [reader](users_cases.py)
-requires 31 results per route plus four for each of the two routes to
-`utmpdump`, with the corresponding executable digests. All 528 passed.
+requires 49 results per route plus four for each of the two routes to
+`utmpdump`, with the corresponding executable digests. All 816 passed
+twice. A literal dash selects a file named `-`. An empty tail after
+`--` selects live input. A write lease stops a named reader after
+pinning. A second reader must return the replacement contents before
+the original is released.
+
+**Options shared with logname.** On each route test the first information
+flag after operands and before an invalid option, the shortest long
+prefixes, attached values, unknown short and long options, extra operands
+and the end marker. Information output returns zero on success. An
+invalid request or failed write returns one. Check the exact usage,
+version and diagnostics. [Paired writers](boundary.py) on separate pipes
+must finish independently on drain, disconnect, full sink or nonblocking
+backpressure. Assume valid descriptors, fair scheduling, sufficient
+memory, finite arguments and eventual service or failure of I/O. The
+compiled entry checks cover early returns before database access.
 
 At `71516f3d` all 64 injected I/O errors on live PID probes led to
 success. The commands printed a nonexistent session or included it in
@@ -1023,8 +1040,8 @@ Assume the same ABI as the [terminal tests](#terminal-login-fallback),
 stable PID observations, a finite stream, fair scheduling, procfs and
 serviced I/O. The [compiled checks](../release-mir/README.md#session-listings)
 cover selection, sequencing, finite record reads and individual output
-decisions. All four
-decisions remain open. Concurrent in-place edits, PID reuse,
+decisions. The listing operations remain open. The implicit database can
+wait for a FIFO writer. Concurrent in-place edits, PID reuse,
 ambiguous blank names, allocation failures and progress when reads or
 callbacks stall still need review.
 
@@ -1049,9 +1066,11 @@ new name before releasing the first reader to return the old name.
 
 At `4f783526`, empty, malformed and unreadable IDs produced 48 false
 successes and oversized IDs produced 16 more. All 48 FIFO probes
-observed a reader. At `08b655d6` both runs passed all 256 cases,
-including the 32 replacement pairs, across both architectures and
-profiles. These observations assume valid account records with nonempty
+observed a reader. At `08b655d6` the extended suite passed 400 account
+checks twice, including 32 replacement pairs. It also tests UID zero,
+overflow, exactly 32 bytes, lookup without a terminal, missing selected
+and unselected account files, pin failure, skipped rows and a matching
+row crossing the 65,536-byte buffer boundary. These observations assume valid account records with nonempty
 names, finite regular files with stable contents, independent opens,
 working leases and eventual I/O service.
 Separate pins do not give a common snapshot of multiple files.
@@ -1086,13 +1105,24 @@ pipe diagnostic and status 1. These observations assume visible
 procfs, fair scheduling, finite regular files and a serviced error
 stream. They do not cover edits during the scan.
 
-Both runs passed all 288 terminal checks. The [reader](logname_cases.py)
-requires both profiles and architectures, all routes and the installed
-executable digests. The [compiled paths](../release-mir/README.md#terminal-login-fallback)
-cover selection and selected output decisions. Keep all four decisions
-open for both operations. Changing terminal bindings, in-place updates,
-allocation failure and progress through the full read loops still need
-review.
+A third schedule replaces the session file between pin and reopen.
+Both runs passed 976 checks, including the 400 account checks, 304
+terminal checks and 272 [option checks](#session-listings). The
+[reader](logname_cases.py) requires both profiles and architectures,
+all routes and the installed digests.
+
+**Scope of the four decisions.** The [compiled paths](../release-mir/README.md#terminal-login-fallback)
+select the name and require each write to succeed. Independent readers
+use their own terminal observations, pinned descriptors and private
+buffers. Failed reads stop lookup. A write fault preserves the accepted
+prefix. The audit read has a 32-byte limit. Positive refills and record
+consumption decrease the [record reader](../release-mir/RevPath.lean.in)
+bound, and the session reader spends a step at each complete record.
+Account lookup makes at most one more record request than there are
+rows. Assume sufficient memory, a stable terminal binding, valid account
+and utmp layouts, separate sinks, returning kernel operations and finite
+interruptions. Concurrent in-place edits, terminal reassignment, shared
+output streams and resource exhaustion remain outside these contracts.
 
 ### Hexadecimal fractions
 
