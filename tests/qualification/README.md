@@ -348,9 +348,9 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn, changes each terminal command
-advertisement and suppresses each referenced proof on each architecture.
-The 358 distinct references on this candidate give 736 incomplete reviews.
+each compiled Boolean operation in turn, changes the terminal and direct
+help advertisements and suppresses each referenced proof on each architecture.
+The 359 distinct references on this candidate give 808 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -382,7 +382,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `adec5462` executable set, 474 contracts pass all four checks.
+On the `adec5462` executable set, 544 contracts across 101 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -393,7 +393,9 @@ cover 76, [environment output](#environment-output) covers 40,
 [echo output](#echo-output) covers 52. The [terminal commands](#terminal-commands)
 cover eight `clear`, six `reset` and 128 `stty` contracts.
 The [init contracts](#help-and-version-replays) cover help and version
-on eight routes and eight additional invocations of `rust-init`. Eighteen names have complete scoped inventories. Four multicall names account for 30 processor, 39 echo,
+on eight routes and eight additional invocations of `rust-init`. Another
+70 contracts cover [direct help](#help-and-version-replays).
+Eighteen names have complete scoped inventories. Four multicall names account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment
 and 21 repeated output contracts.
 Other operations of those dispatchers remain open.
@@ -412,9 +414,9 @@ for [session listings](#session-listings).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. Of the 292 incomplete inventories in 31 families, 44 have
-partial rows and 239 have no reviewed operations. The remaining nine
-names have passing rows and open inventories. They are `rustbox-fs`,
-`rust-init` and its seven aliases.
+partial rows and 176 have no reviewed operations. The remaining 72
+names have passing rows and open inventories. These include 63 names
+whose only reviewed operation is direct help.
 Historical fixture results remain separate.
 
 ### Terminal commands
@@ -1585,7 +1587,35 @@ For stdout, use the [version failure codes](versions.py) where applicable,
 Commands rejecting the option on stderr retain their status, including
 3 for `jq`. The [controls](help_cases.py) substitute a wrong result
 for each of 310 names in turn, including a spurious write result for
-silent `test`. All 330 damaged reports were rejected.
+silent `test`. All 404 damaged reports were rejected.
+
+**Direct help through the shared option parser.** The 70 names in
+[`info_names`](help_replay.py) include `cal` and `ncal` sharing one
+message and `less` and `more` sharing another. Invoke each name with
+exactly `--help`. Require its complete usage on stdout, status 0 and
+empty stderr. Each of the five write faults must return 1 with exactly
+`write: Linux errno N` and LF on stderr. Expect 28, 32, 32, 11 and 27
+in the order described above. Only the file limit case retains one
+byte. All 280 normal calls and 1,400 fault cases passed at `adec5462`.
+
+At `b7b09453` the replay reader alone accepted all 70 substituted
+message digests when every installation agreed. The separate comparison
+with the sweep could still detect disagreement. At `b8488357` the
+reader checks the digest of sorted lines containing the installed name,
+a space, the lowercase SHA-256 of the complete message and LF. It rejects
+all 70 substitutions. The operation review separately checks the same
+bytes in the sweep and the [compiled callers](../release-mir/option_steps.py).
+
+All 68 handlers have the same projected return decisions. The
+[proof](../release-mir/OptionSteps.lean.in) checks selection of the exact
+help key, delivery and return before ordinary processing. It rejects
+both a suppressed write failure and a fallthrough after printing.
+Assume the [lexical parser](#lexical-paths) iterator and byte operations,
+successful allocation and startup, faithful descriptor replies,
+independent streams, fair scheduling and eventual I/O service.
+These contracts cover delivery of the reviewed message. Other options,
+dispatcher invocations and the operations described in that message
+need their own evidence.
 
 **Init help and argument rejection outside PID 1.** Use the same scheduling
 and descriptor assumptions as for version output. Require finite valid
@@ -2155,10 +2185,10 @@ descriptor after parsing. Seven theorems and 16 negative witnesses run
 per architecture. [The parser reader](../release-mir/option_steps.py)
 checks the wrapper, helper bodies, version and usage constants, and all
 29 and 15 nonempty long prefixes. Each command's keys have distinct
-initials. [Fifteen theorems](../release-mir/OptionSteps.lean.in) check
+initials. [Sixteen theorems](../release-mir/OptionSteps.lean.in) check
 parser decisions, arbitrary bundles, offset bounds, consumption of a
-separate value and the transition to literal operands. Fourteen changed
-decisions must fail per architecture.
+separate value, the transition to literal operands and the direct help
+return. Sixteen changed decisions must fail per architecture.
 
 The [output proof](../release-mir/Output.lean.in) covers the normal
 returned write and diagnostic-only failure. These contracts use the

@@ -19,6 +19,7 @@ def kind (present help : Bool) : Kind := @kind@
 def unrelated : Kind := @other@
 def report (denied failed : Bool) : List Action := @send@
 def descriptor : Nat := @fd@
+def entry (invalid failed printed : Bool) : List Action := @direct@
 def early (invalid failed printed denied : Bool) : List Action := @early@
 
 theorem options : ∀ marker dash starts stop longName,
@@ -61,6 +62,15 @@ theorem info :
     unrelated = .none ∧ descriptor = 1 ∧
     ∀ denied failed, report denied failed =
       if denied then [.error] else [.send,if failed then .error else .finish] := by decide
+
+theorem directHelp : ∀ stop denied failed,
+    classify false false true stop true = [.long] ∧
+    select true true false = [.exactKey,.value] ∧
+    longStep 63 false false false = [.flag,.finish] ∧
+    kind true true = .help ∧
+    entry false (denied || failed) true = [.info,if denied || failed then .error else .finish] ∧
+    report denied failed =
+      (if denied then [.error] else [.send,if failed then .error else .finish]) := by decide
 
 theorem pathEntry : ∀ invalid failed printed denied,
     early invalid failed printed denied =

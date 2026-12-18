@@ -1,5 +1,6 @@
 """Combine the observed interfaces, per-name review and fresh release projections."""
 import csv
+import hashlib
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -22,14 +23,15 @@ import echo_path, processors_path, printenv_path, context_path, radix_path, yes_
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
 
-def implementation(arch):
+def implementation(arch,messages):
     base = proofs/arch
     work = dest/arch
     work.mkdir()
     bins = [stage/arch/m/'usr/bin' for m in ('full','compact')]
     subprocess.run([sys.executable,here.parent/'release-mir/installed.py',arch,base,compact/arch,*bins],check=True)
     files = sorted((base/'build'/(arch+'-unknown-linux-musl/release/deps')).glob('*.mir'))
-    for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
+    option_steps.validate(arch,files,work,messages)
+    for reader in (components,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     for reader in (init_usage,terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
@@ -384,6 +386,13 @@ def contracts(name,covered):
                        'field subsets','repeated and mixed flags'):
                 yield decision(op,logic,output=True,ordinary=True)
     else:
+        if name in help_replay.info_names:
+            path = 'optionsteps.directHelp optionsteps.info output.returnedWrite'
+            yield '--help','Help and version replays',(
+                ('pass',path+' optionsteps.options optionsteps.priority optionsteps.longOption'),
+                ('pass',path+' output.scheduledReplies output.booleanIsolation'),
+                ('pass',path+' output.booleanStreams file-results.write_all_sys_failure'),
+                ('pass',path+' output.servicedWrite file-results.write_all_sys_bound'))
         if name in versions.init_names:
             yield '--version','Help and version replays',(
                 ('pass','output.versionEntry output.versionResult'),
@@ -587,7 +596,22 @@ def contracts(name,covered):
         yield 'inventory open','Per-applet review',(('open',''),)*4
 
 
+def info_messages(surfaces):
+    messages = {}
+    for name in help_replay.info_names:
+        code,out,err = surfaces[name]
+        if code or err:
+            sys.exit('unexpected help status or stderr '+name)
+        messages[name] = out.encode()
+    try:
+        help_replay.check_messages({k:hashlib.sha256(v).hexdigest() for k,v in messages.items()})
+    except ValueError as error:
+        sys.exit(str(error))
+    return messages
+
+
 def write_reports(names,surfaces,covered):
+    info_messages(surfaces)
     for name in ('clear','reset'):
         if list(surfaces.get(name,()))!=[0,'clear [-x] | reset\n','']:
             sys.exit('unexpected terminal advertisement '+name)
@@ -681,13 +705,15 @@ if __name__=='__main__':
     with (dest/'review.csv').open('w') as f:
         subprocess.run([sys.executable,here/'review.py',sweep,models,stage],stdout=f,check=True)
     families({name for _,_,name in before})
+    surfaces = advertised.collect(sweep,{name for _,_,name in before})
+    messages = info_messages(surfaces)
     with ThreadPoolExecutor(2) as pool:
-        covered = set.intersection(*pool.map(implementation,arches))
+        covered = set.intersection(*pool.map(implementation,arches,[messages]*len(arches)))
     if before!=inventory(stage):
         sys.exit('installed files changed during review')
     names = {}
     for (_,_,name),(binary,_) in before.items():
         if names.setdefault(name,binary)!=binary:
             sys.exit('inconsistent provider '+name)
-    write_reports(names,advertised.collect(sweep,names),covered)
+    write_reports(names,surfaces,covered)
     print(len(names),'names accounted for. Unreviewed operations block release.')

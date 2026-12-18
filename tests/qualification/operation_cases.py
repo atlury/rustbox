@@ -100,6 +100,7 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
 complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset'}
+passed.update((name,'--help') for name in operations.help_replay.info_names)
 for name in 'rust-init agetty getty crontab klogd logger syslogd udhcpc'.split():
     passed.update((name,op) for op in ('--version','--help'))
 passed.update(('rust-init',op) for op in ('help','-h','missing command','unknown command',
@@ -145,8 +146,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1087 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=474 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1157 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=544 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -162,6 +163,9 @@ with TemporaryDirectory() as tmp:
         (root/arch).mkdir()
         for log in (source/arch).glob('*.log'):
             shutil.copy(log,root/arch)
+    for cmd in operations.help_replay.info_names:
+        reject('changed options help messages',operations.write_reports,names,
+               {**surfaces,cmd:[0,surfaces[cmd][1]+'x','']},covered)
     for cmd in ('clear','reset'):
         reject('unexpected terminal advertisement '+cmd,operations.write_reports,names,
                dict(surfaces,**{cmd:[0,'clear [-x] | reset [-x]\n','']}),covered)

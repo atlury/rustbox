@@ -1,11 +1,63 @@
-"""Project one parser transition at each iterator head for the two path commands."""
+"""Project one parser transition at each iterator head and compare direct help returns."""
 import ast
 import re
 
 from compose import require
+from flow import edges
 from fragments import mir_text
 from launch_path import group,project,verify
 from primitive_bytes import constant
+from values import bodies, instructions
+
+
+def direct(code):
+    return project(code,{2:'invalid',8:'failed',9:'printed'},{4:'info',5:'error',10:'error',12:'finish'},
+                   stops={13:'[.compute]'})
+
+
+def entries(text,messages):
+    # Resolve the exported name independently of the compiled usage literal.
+    special = dict(dmidecode='dmi',setpriv='drop_privs',zramctl='zram',cal='calendar',ncal='calendar',
+                   utmpdump='dump',uuidgen='uuid::generate',uuidparse='uuid::parse',less='pager::run',
+                   more='pager::run',uptime='login::uptime',ss='sockets',mountpoint='point',
+                   findmnt='findmnt::find',umount='unmount',mkswap='make',lsusb='usb',lspci='pci',
+                   pstree='hierarchy',lsof='descriptors',wipefs='wipe',getconf='run_getconf',
+                   hostname='run_hostname')
+    special['run-parts'] = 'parts'
+    table = dict(re.findall(r'^const (\S+::promoted\[\d+\]): (.*?)^}',text,re.S|re.M))
+    callers = {s[3:s.index('(')]:b for _,s,b in bodies(text) if '>::info(' in b}
+    paths = {}
+    for name,message in messages.items():
+        symbol = special.get(name,name if name in callers else name+'::run')
+        code = instructions(callers[symbol])
+        head = ' '.join(code[0])
+        require(re.search(r'= (?:parse_)?options\((?:move|copy) _[12],',code[0][-1]) is not None,True)
+        # No local long option shadows --help or consumes a value for '?'.
+        keys = [table[symbol+'::'+k] for k in re.findall(r'::(promoted\[\d+\])',head)]
+        require(bool(keys) and '[(u8, &[u8])' in keys[0],True)
+        for options in [head,*keys]:
+            require('b"help"' in options or '63_u8' in options or '?' in options,False)
+        usage, = re.findall(r'const (b'+mir_text+')',code[4][-2])
+        require(ast.literal_eval(usage),message)
+        arg = code[4][-2].split()[0]
+        require("Options::<'_>::info(" in code[4][-1] and ', move '+arg+')' in code[4][-1],True)
+        for pc in (5,10):
+            require('_0 = ' in code[pc][-1] and '::from_residual(' in code[pc][-1],True)
+        require(code[12][0],'_0 = core::result::Result::<(), alloc::string::String>::Ok(const ());')
+        # An early result must survive cleanup without another call or assignment.
+        for start in (5,10,12):
+            pc, = edges(code[start])
+            seen = set()
+            while code[pc]!=['return;']:
+                op, = code[pc]
+                require(pc not in seen and op.startswith(('drop(','goto ')),True)
+                seen.add(pc)
+                pc, = edges(code[pc])
+        paths[symbol] = code
+    require(len(paths),68)
+    # Prove one common expression only after checking equality on every caller.
+    require(len({direct(p) for p in paths.values()}),1)
+    return paths['users']
 
 
 def extract(c):
@@ -20,6 +72,7 @@ def extract(c):
         return project(opt,tests,marks,pc,{i:'[.'+v+']' for i,v in ends.items()})
     # Optional argument slices are both empty on this route.
     return dict(
+        direct=direct(c['direct']),
         classify=action(9,{9:'endMarker',13:'dash',16:'starts',20:'stop',23:'longName'},
                         {19:'operand',10:'rest',21:'rest'},{6:'next',119:'finish',24:'long',76:'bundle'}),
         select=action(33,{33:'exact',38:'(!found)',44:'second'},{34:'exactKey',47:'first'},
@@ -61,7 +114,7 @@ def constants(text,sys):
                    'bb1: {','_0 = &(*_1);','return;','}','bb2 (cleanup): {','resume;','}'])
 
 
-def validate(arch,files,out):
+def validate(arch,files,out,messages):
     app, = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn run_path_part(' in p.read_text()]
     sys, = [p for p in files if p.name.startswith('rustbox_sys-')]
     constants(app.read_text(),sys.read_text())
@@ -69,6 +122,7 @@ def validate(arch,files,out):
     hits = {site:(reader,'pathEntry' if name=='pathPart' else name)
             for site,(reader,name) in hits.items()}
     group([app],None,'OptionSteps',6,__name__)
+    c['direct'] = entries(app.read_text(),messages)
     # All five long keys in the largest table have distinct initials.
     # A match must be a nonempty prefix of one of these five names.
     path = c['pathPart']
@@ -89,6 +143,8 @@ def validate(arch,files,out):
         for prefix,key in prefixes:
             require([k for word,k in table if word.startswith(prefix)],[key])
     verify(arch,out,'OptionSteps',c,hits,extract,'options',(
+        ('direct',8,'1: bb10','1: bb9','entry false true true = [.info,.error]'),
+        ('direct',9,'bb12','bb13','entry false false true = [.info,.finish]'),
         ('options',9,'0: bb12','0: bb10','classify false true true false false = [.operand,.next]'),
         ('options',20,'0: bb115','0: bb21','classify false false false false false = [.operand,.next]'),
         ('options',44,'0: bb47','0: bb45','select false true false = [.first,.value]'),
