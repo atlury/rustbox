@@ -74,6 +74,7 @@ for fmt in 'base32 base32hex base64 base64url base16 base2lsbf base2msbf z85 bas
             entry,*rest = (route+applet).split()
             for op in ('encode','decode'):
                 partial.add((entry,' '.join((*rest,fmt,op))))
+partial.add(('nproc','--all with restricted affinity'))
 partial.add(('sed','undefined branch before input'))
 partial.update((name,'preserve symlink ownership and times') for name in ('cp','mv'))
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
@@ -82,7 +83,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-{n for n,_ in passed}:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=632 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=633 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=107 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -110,6 +111,8 @@ with TemporaryDirectory() as tmp:
                 ('identity','kernel'),('identity','field'),('accounts','byId'),
                 ('linktrace','link'),('linktrace','unlink'),('removalpath','unlink'),
                 ('removalpath','directoryOnly')]
+    controls.extend(('processorspath',claim) for claim in (
+        'confine lookup installed presentCount nproc sparse independent').split())
     controls.extend(('printenvpath',claim) for claim in (
         'printenv getopt dispatch quoteStyle visit eachEnv vars key publication bounded selected failedPrefix').split())
     controls.extend(('contextpath',claim) for claim in (

@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, compression_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -241,6 +241,7 @@ for arch in ('aarch64','x86_64'):
     log = (sweep/f'{arch}-sync.log').read_text().splitlines()
     if [s.rstrip() for s in log if s.strip()]!=expected+['WAVE_PASS']:
         sys.exit('incomplete sync evidence '+arch)
+nproc_cases.check(sweep,binaries)
 printenv_cases.check(sweep,binaries)
 context_cases.check(sweep,binaries)
 radix_cases.check(sweep,binaries)
@@ -437,6 +438,11 @@ for name,group in sorted(rows.items()):
         regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
     if name=='sed':
         regular.append('9 branch input checks')
+    if name=='nproc':
+        regular.append('136 processor count, affinity and delivery checks')
+        race += ' + separate affinity masks while output blocked'
+        fault += ' + unavailable, malformed and oversized CPU lists'
+        progress += ' + bounded CPU list and independently serviced caller'
     if name=='printenv':
         regular.append('468 environment, selection, display and delivery checks')
         race += ' + independent environments while output blocked'

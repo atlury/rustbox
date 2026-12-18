@@ -50,6 +50,22 @@ with TemporaryDirectory() as tmp:
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     for arch in ('aarch64','x86_64'):
+        log = arch+'-nproc.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('NPROC '+arch+' compact nproc rustbox-primitives ',
+                       'NPROC '+arch+' full rustbox-env rustbox-primitives ',
+                       'nproc 1-all-restricted pass','nproc 0-all-override pass','nproc 2-sparse-all pass',
+                       'nproc 0-unavailable pass','nproc 3-peer pass','nproc 1-partial-all pass',
+                       'nproc 2-over-limit-all pass','nproc 3-full pass'):
+            if marker not in source:
+                sys.exit('missing control marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete processor evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-printenv.log'
         for item in sweep.iterdir():
             if item.name!=log:

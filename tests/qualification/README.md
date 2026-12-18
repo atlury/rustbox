@@ -170,12 +170,12 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `ec249ce0`, all four installations passed the direct checks and
+At `2833544c`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
 byte. The [toolchain replay](../toolchain/README.md#production-qualification)
 passed 561 cases per installation. The original archive comparison
-still has 28 differences per installation. During parallel validation
+has 28 historical differences per installation. During parallel validation
 at `5dca0bb8`, compact x86_64 `linux_mktemp` reached the 20-second
 deadline with status 124.
 Repeating the unmodified x86_64 suite with the same binaries and
@@ -191,6 +191,16 @@ deadline for `compression_aliases`. The isolated x86_64 replay passed
 that script in both profiles with the same binaries and deadline.
 The timeout remains a separate observation. The replay cannot establish
 progress under arbitrary load.
+
+At `2833544c`, the first x86_64 original run added one difference to the
+prior 112. The compact `linux_mktemp` script hit its 20-second deadline.
+The first adjusted run returned 124 for full `compression_aliases`, so the
+review rejected the incomplete suite. Both observations remain open.
+On sequential repeats with unchanged builds and deadlines, both scripts
+passed in both profiles. The original comparison returned to 3,332
+passes and 112 differences. All 3,444 adjusted cases passed. The first
+runs overlapped other workloads. The logs cannot establish the cause
+of either timeout.
 
 Every installed name must have a separate boundary case. These cover missing
 operands or files, malformed data, rejected actions and valid limits. Each
@@ -271,7 +281,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 239 incomplete or misattributed reports.
+to check rejection of 259 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -314,8 +324,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 186 proof results
-on each architecture. All 379 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 193 proof results
+on each architecture. All 393 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -335,18 +345,19 @@ on each architecture. All 379 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `ec249ce0` executable set, 107 contracts pass all four checks.
+On the `2833544c` executable set, 107 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
 [repeated output](#repeated-output) covers seven,
 [directory and terminal observations](#directory-and-terminal-observations)
 cover 18 and [environment output](#environment-output) covers ten.
-The 229 partial rows cover four [staged outputs](#staged-outputs)
+The 230 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
-48 [parallel encodes](#compression-workers) and 88 [encoding operations](#encoding-pipes).
+48 [parallel encodes](#compression-workers), 88 [encoding operations](#encoding-pipes)
+and one [processor count](#processor-counts).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 296 names in 31 families with incomplete inventories.
@@ -354,14 +365,54 @@ Historical fixture results remain separate.
 
 ### Processor counts
 
-At `ec249ce0`, the two-CPU guests report `0-1` in
-`/sys/devices/system/cpu/present` and allow both CPUs. With only CPU 1
-allowed for the child, `nproc` correctly reports 1 but `nproc --all`
-also returns 1 with status 0 and empty stderr. Its advertised installed
-count is 2. The same failure occurs with `OMP_NUM_THREADS=7` and
-`OMP_THREAD_LIMIT=3`. The direct, environment, primitives and nested
-routes failed both cases on each installation. The parent retained
-both CPUs. All 32 failures remain open outside the scoped passes.
+At `ec249ce0`, both Linux guests reported `0-1` in
+`/sys/devices/system/cpu/present` and allowed both CPUs. Restricting the
+child to CPU 1 correctly changed the default `nproc` result to 1. It also
+changed `nproc --all` to 1, despite two installed CPUs. The child exited
+0 with empty stderr. Setting `OMP_NUM_THREADS=7` and `OMP_THREAD_LIMIT=3`
+gave the same wrong installed count. The direct, environment, primitives
+and nested routes failed both cases in all four installations. The parent
+retained both CPUs.
+
+At `2833544c`, the [system layer](../../crates/rustbox-sys/src/primitives/processors.rs)
+samples the present CPU list before confinement. On these musl targets
+both previous sysconf queries reflected process affinity. Keeping the
+available and installed samples separate lets the [command](../../applets/primitives/ports/nproc.rs)
+select the right one. All 32 failures now pass. The
+[guest](nproc_cli.py) runs 136 checks per installation. The
+[review](nproc_cases.py) requires their exact sequence, provider hashes,
+and completion for both profiles on each architecture.
+
+* **Correctness.** A complete Linux list consists of increasing disjoint
+  nonnegative IDs or inclusive ranges, separated by commas and terminated
+  by LF. Count only IDs in the list. For example, `0,2-4,19,24-26` describes eight CPUs. The installed
+  sample bypasses the OpenMP settings. Subtract the requested exclusion
+  count and return at least one when a valid count is available.
+* **Races.** Each child has its own affinity and holds its own samples.
+  A child restricted to CPU 0 reports one while a second caller restricted
+  to CPU 1 waits for output and subsequently reports two with `--all`.
+  This assumes independent streams and a stable CPU topology during the
+  sample. A snapshot need not describe a later hotplug event.
+* **Faults.** Missing sysfs, malformed or truncated ranges, IDs above
+  2,147,483,647 and reads over 65,536 bytes leave the installed count
+  unknown. Reporting a made-up count could misconfigure a caller, so
+  `--all` emits a diagnostic, no stdout and status 1. Ordinary queries
+  still work. Tests use a private empty root and temporary file mounts
+  in disposable guests. They verify restoration, workspace contents,
+  diagnostics and a failed write to `/dev/full`.
+* **Deadlocks.** The parser consumes one byte per step and never iterates
+  through a numeric range. The pinned regular input and output require
+  eventual service or error under fair scheduling. The tests confirm the
+  blocked writer completes after draining and that its peer can finish
+  first.
+
+The [compiled checks](../release-mir/README.md#processor-counts) cover
+sample selection, interval arithmetic and output decisions. They assume
+a readable, stable sysfs with working descriptor reopening via procfs,
+sufficient memory and normal kernel reads. The full inventory and all
+four general guarantees remain open. They still need coverage of CPU
+quotas, the OpenMP minimum and limit rules, processor changes during
+sampling and combinations of option parsing with delivery failures.
 
 ### Environment output
 
