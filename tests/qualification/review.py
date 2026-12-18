@@ -537,10 +537,10 @@ for name,group in sorted(rows.items()):
         fault += ' + incomplete records and failed name, space and newline writes'
         progress += ' + users resumed on input completion, EOF, output service or disconnect'
     if name in ('logname','rustbox-env','rustbox-primitives'):
-        regular.append('first active session for the input terminal')
-        race += ' + independent logname reader after database replacement during blocked output'
-        fault += ' + missing and truncated session files, failed name and newline writes'
-        progress += ' + logname output resumed or disconnected after the peer exited'
+        regular.append('first account for the audit UID or first active terminal session for absent or unset UID')
+        race += ' + logname readers across loginuid, passwd and session file replacement'
+        fault += ' + invalid UID, failed reads, truncated sessions and failed name and newline writes'
+        progress += ' + logname rejected all three FIFOs and resumed or failed after output service or disconnect'
     if name in sleep_cases.entries:
         regular.append('56 sleep checks across four routes')
         fault += ' + wait EIO, invalid arguments and zero suppression'

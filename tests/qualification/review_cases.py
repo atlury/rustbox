@@ -230,7 +230,10 @@ with TemporaryDirectory() as tmp:
         source = (sweep/log).read_text()
         for marker in ('LOGNAME '+arch+' compact 1 rustbox-env ','LOGNAME '+arch+' full 3 rustbox-primitives ',
                        'logname 0-late pass','logname 1-first pass','logname 2-newline pass',
-                       'logname 3-replace pass','logname 3-disconnect pass','logname 2-read pass'):
+                       'logname 3-replace pass','logname 3-disconnect pass','logname 2-read pass',
+                       'logname 0-id-read pass','logname 1-account-read pass','logname 2-long-id pass',
+                       'logname 3-id-fifo pass','logname 0-account-fifo pass','logname 1-session-fifo pass',
+                       'logname 2-id-replace pass','logname 3-account-replace pass'):
             if marker not in source:
                 sys.exit('missing terminal login marker '+marker)
             (root/log).write_text(source.replace(marker,marker+'X',1))

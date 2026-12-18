@@ -86,6 +86,7 @@ for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustb
     for op in ('who live sessions','who -q live sessions','uptime live session count','pinky short listing'):
         partial.add(tuple((prefix+op).split(' ',1)))
     name,*args = (prefix+'logname').split()
+    partial.add((name,' '.join((*args,'audit UID lookup'))))
     partial.add((name,' '.join((*args,'terminal login fallback'))))
     name,*args = (prefix+'sleep').split()
     partial.add((name,' '.join((*args,'wait and cancellation'))))
@@ -178,7 +179,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1481 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=1485 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=798 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -230,7 +231,7 @@ with TemporaryDirectory() as tmp:
     controls.extend(('userspath',claim) for claim in (
         'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())
     controls.extend(('lognamepath',claim) for claim in (
-        'session loginArg logname first retained isolated').split())
+        'session loginArg logname first retained isolated sources regular audit propagate account row').split())
     controls.extend(('decimalpath',claim) for claim in (
         'parseExtended exponent separator completeField afterPadding offset progress').split())
     controls.extend(('hexfloatpath',claim) for claim in (

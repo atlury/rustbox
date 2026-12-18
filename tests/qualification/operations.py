@@ -711,11 +711,19 @@ def contracts(name,covered):
         for route in logname_cases.routes:
             entry,*args = route.split()
             if name==entry:
+                files = 'hostid.pin lognamepath.sources lognamepath.regular'
+                select = 'lognamepath.audit lognamepath.propagate lognamepath.logname'
+                yield ' '.join((*args,'audit UID lookup')),'Audit UID lookup',(
+                    ('open',select+' accounts.login accounts.byId lognamepath.account lognamepath.row'),
+                    ('open',files),
+                    ('open',files+' '+select+' lognamepath.account lognamepath.row file-results.reader_read '
+                            'file-results.write_all_sys_failure'),
+                    ('open','lognamepath.regular lognamepath.row '+progress))
                 yield ' '.join((*args,'terminal login fallback')),'Terminal login fallback',(
-                    ('open','lognamepath.session lognamepath.loginArg lognamepath.first lognamepath.logname'),
-                    ('open','lognamepath.retained lognamepath.isolated'),
-                    ('open',framing+'userspath.visit lognamepath.logname file-results.write_all_sys_failure'),
-                    ('open','lognamepath.logname '+progress))
+                    ('open',select+' lognamepath.session lognamepath.loginArg lognamepath.first'),
+                    ('open',files+' lognamepath.retained lognamepath.isolated'),
+                    ('open',framing+select+' userspath.visit file-results.write_all_sys_failure'),
+                    ('open','lognamepath.regular lognamepath.logname '+progress))
         yield from numeric_fields(name)
         if name in radix_cases.entries:
             for applet,selectors in radix_cases.formats.items():

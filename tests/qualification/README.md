@@ -253,8 +253,8 @@ All 3,444 adjusted cases passed. The six executables using the
 on ARM64 and 960 on x86_64 in each profile. All 54 executable hashes
 matched the independent builds.
 
-At `2aea719d`, only `rustbox-primitives` changed from `f53011b3`, growing by
-1,168 bytes on ARM64 and 1,504 on x86_64 per profile. All 54 executables
+At `08b655d6`, only `rustbox-primitives` changed from `4f783526`, growing by
+720 bytes on ARM64 and 1,120 on x86_64 per profile. All 54 executables
 matched the independent builds. The four installations passed 15,360
 direct checks and all 37 workload markers per installation. The archive
 retained all 3,332 passes and 112 differences. All 3,444 adjusted cases
@@ -345,7 +345,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 775 incomplete or misattributed reports.
+to check rejection of 791 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -391,7 +391,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 489 distinct references on this candidate give 1,070 incomplete reviews.
+The 496 distinct references on this candidate give 1,084 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -401,7 +401,7 @@ also masked by `syncpath.options`. Both errors reproduced on both
 architectures. The corrected reader rejected each removal with the
 unrelated proof left intact. On the previous 288 references, the 583
 controls passed and the 772 rows retained their original decisions.
-The two exponent proofs, six terminal login proofs and ten session
+The two exponent proofs, twelve login path proofs and ten session
 listing proofs each add one control per architecture. Terminal commands
 add seven more projections and the normal return theorem on both targets.
 
@@ -423,7 +423,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `2aea719d` executable set, 798 contracts across 104 names pass all four checks.
+On the `08b655d6` executable set, 798 contracts across 104 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -449,7 +449,7 @@ four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 envi
 13 record reversal, 15 host identifier and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 396 partial rows cover 11 [map index checks](#map-indices),
+The 400 partial rows cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -461,7 +461,7 @@ for `cp` and `mv`, five [move operations](#move-identity),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
-four for [terminal login fallback](#terminal-login-fallback) and 26
+four for [audit UID lookup](#audit-uid-lookup), four for [terminal login fallback](#terminal-login-fallback) and 26
 for [session listings](#session-listings).
 All four dimensions remain open on each of these rows. Of the 287
 incomplete inventories in 31 families, 62 have partial rows and 159 have
@@ -1028,6 +1028,34 @@ decisions remain open. Concurrent in-place edits, PID reuse,
 ambiguous blank names, allocation failures and progress when reads or
 callbacks stall still need review.
 
+### Audit UID lookup
+
+`logname` must use the first matching account for a valid audit UID.
+Only a missing `/proc/self/loginuid` or the unset marker `4294967295`
+permits [terminal fallback](#terminal-login-fallback). An unknown UID
+must fail even when the terminal has a matching session. Require EOF
+within 32 bytes. A failed read or a valid prefix of a longer file
+cannot identify a user. Check the selected file type before reopening
+any of the three inputs so a FIFO cannot wait for a writer.
+
+The [guest](logname_cli.py) mounts a private fixture over procfs with
+a link to live descriptors on a second procfs mount. It never writes
+the kernel login ID. The 16 cases per route include duplicate accounts,
+UID 4294967294, an unterminated final record, read errors in both
+files, a full output sink and three FIFOs. Two Linux write leases
+per route stop the reader between pinning and reopening the UID or
+account file. Replace its pathname and require a peer to return the
+new name before releasing the first reader to return the old name.
+
+At `4f783526`, empty, malformed and unreadable IDs produced 48 false
+successes and oversized IDs produced 16 more. All 48 FIFO probes
+observed a reader. At `08b655d6` both runs passed all 256 cases,
+including the 32 replacement pairs, across both architectures and
+profiles. These observations assume valid account records with nonempty
+names, finite regular files with stable contents, independent opens,
+working leases and eventual I/O service.
+Separate pins do not give a common snapshot of multiple files.
+
 ### Terminal login fallback
 
 The [guest checks](logname_cli.py) exercise `logname` directly, through
@@ -1058,13 +1086,13 @@ pipe diagnostic and status 1. These observations assume visible
 procfs, fair scheduling, finite regular files and a serviced error
 stream. They do not cover edits during the scan.
 
-All 288 checks passed. The [reader](logname_cases.py) requires both
-profiles and architectures, all routes and the installed executable
-digests. The [compiled paths](../release-mir/README.md#terminal-login-fallback)
+Both runs passed all 288 terminal checks. The [reader](logname_cases.py)
+requires both profiles and architectures, all routes and the installed
+executable digests. The [compiled paths](../release-mir/README.md#terminal-login-fallback)
 cover selection and selected output decisions. Keep all four decisions
-open. Resolving a login ID through the account database, changing
-terminal bindings, in-place updates, allocation failure and general
-progress still need review.
+open for both operations. Changing terminal bindings, in-place updates,
+allocation failure and progress through the full read loops still need
+review.
 
 ### Hexadecimal fractions
 
@@ -1949,7 +1977,8 @@ in all. The additional links contribute 84 help replays and 40 version
 replays on the applicable links. Each runs the four paired schedules
 and the one-byte limit. The readers compare each `ALIAS` log entry with
 its ordinary result, including executable and output hashes. Missing,
-extra or changed entries invalidate the report. The links add no
+extra or changed entries invalidate the report. The controls remove,
+duplicate and alter every recorded boot path separately. The links add no
 independent operation passes. PID 1 behavior remains a separate review.
 
 The [version checks](versions.py) follow the 79 names that print the
@@ -1965,7 +1994,7 @@ status (one for `false`, zero otherwise), then the selected failure code
 (1, 2, 3 or 125) and exact stderr bytes for each injected error. The
 `rust-init` routes report a failed version write with status 1 and empty
 stderr. The four installations passed 628 cases with 2,512 paired
-schedules and 628 one-byte limits. The checker rejected 100 damaged reports.
+schedules and 628 one-byte limits. The checker rejected 214 damaged reports.
 
 **Standalone `--version` on the eight init routes.** Run outside PID 1
 with valid startup arguments and stable, usable standard descriptors.
@@ -2007,7 +2036,7 @@ For stdout, use the [version failure codes](versions.py) where applicable,
 Commands rejecting the option on stderr retain their status, including
 3 for `jq`. The [controls](help_cases.py) substitute a wrong result
 for each of 310 names in turn, including a spurious write result for
-silent `test`. All 410 damaged reports were rejected.
+silent `test`. All 656 damaged reports were rejected.
 
 **Direct help and version through the shared option parser.** The 70 names in
 [`info_names`](help_replay.py) include `cal` and `ncal` sharing one
