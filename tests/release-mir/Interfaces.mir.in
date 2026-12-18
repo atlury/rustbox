@@ -590,7 +590,7 @@ switchInt(move _14) -> [0: bb16, otherwise: bb13];
 goto -> bb14;
 _17 = <&str as Into<alloc::string::String>>::into(const "invalid hostname") -> [return: bb15, unwind unreachable];
 _0 = core::result::Result::<alloc::vec::Vec<core::net::IpAddr>, alloc::string::String>::Err(move _17); goto -> bb57;
-_20 = resolver_file(const "/etc/hosts") -> [return: bb17, unwind unreachable];
+_20 = optional_regular(const "/etc/hosts") -> [return: bb17, unwind unreachable];
 _19 = <core::result::Result<alloc::vec::Vec<u8>, alloc::string::String> as Try>::branch(move _20) -> [return: bb18, unwind unreachable];
 _21 = discriminant(_19); switchInt(move _21) -> [0: bb20, 1: bb21, otherwise: bb19];
 unreachable;

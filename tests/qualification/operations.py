@@ -701,6 +701,14 @@ def contracts(name,covered):
                 launch,*rest = [*route.split()[:-1],applet]
                 if launch==name:
                     path = scan+('' if applet=='pinky' else live)+'userspath.'+applet
+                    if applet=='uptime':
+                        clock = 'userspath.uptimeSource userspath.uptimeArg userspath.liveClock '
+                        load = 'hostid.resolverFiles userspath.loadInput userspath.decimalEnd userspath.overflow '
+                        for operation,checks in ((label,path),('named session file',scan+'userspath.uptime')):
+                            yield ' '.join((*rest,operation)),'Session listings',(
+                                ('open',clock+load+checks),('open',load+pinned),
+                                ('open',load+confined+checks),('open',load+confined+advance))
+                        continue
                     if applet=='who':
                         path += ' userspath.whoOperands userspath.whoTerminal userspath.whoArg'
                         if label=='am i':

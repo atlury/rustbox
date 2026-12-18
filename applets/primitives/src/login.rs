@@ -197,9 +197,8 @@ pub fn uptime(args: &[&[u8]]) -> Result<(), String> {
     let (now, _) =
         Sys::wall_time().map_err(|e| alloc::format!("uptime: clock: Linux errno {e}"))?;
     let local = super::ports::local_clock(&sys, now);
-    let load = Sys::named_read(b"/proc/loadavg")
-        .ok()
-        .and_then(|b| rustbox_core::utmp::parse_proc_loadavg(&b));
+    let load = super::hostid::optional_regular("/proc/loadavg")?;
+    let load = rustbox_core::utmp::parse_proc_loadavg(&load).ok_or("uptime: invalid /proc/loadavg")?;
     let mut elapsed = if live {
         sys.clock_boottime_timespec().ok().map(|t| t.0)
     } else {
@@ -229,14 +228,12 @@ pub fn uptime(args: &[&[u8]]) -> Result<(), String> {
         out.push_str("???? days ??:??,  ");
     }
     write!(out, "{users} {}", if users == 1 { "user" } else { "users" }).unwrap();
-    if let Some(load) = load {
-        out.push_str(",  load average: ");
-        for (i, a) in load.iter().enumerate() {
-            if i > 0 {
-                out.push_str(", ");
-            }
-            write!(out, "{}.{:02}", a / 100, a % 100).unwrap();
+    out.push_str(",  load average: ");
+    for (i, a) in load.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
         }
+        write!(out, "{}.{:02}", a / 100, a % 100).unwrap();
     }
     out.push('\n');
     write_fd(1, out.as_bytes())?;

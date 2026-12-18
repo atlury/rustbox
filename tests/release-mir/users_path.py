@@ -49,14 +49,24 @@ def who_paths(code,row):
                               {10:'space',12:'trim',13:'name',14:'save'},0,{17:'[.next]'}))
 
 
-def uptime_paths(code,row):
-    require(code[17][-2],'_165 = const false;')
-    require(code[18][:2],['_22 = const login::UTMP;','_165 = const true;'])
-    require(code[20][0],'_17 = copy _165;')
-    require('switchInt(copy _17)' in code[35][-1],True)
-    require('::clock_boottime_timespec(' in code[36][-1],True)
-    require('::None;' in code[40][0],True)
-    require(code[48][2:6],['_58 = &_17;','_59 = &mut _42;','_60 = &_30;','_61 = &mut _46;'])
+def uptime_paths(code,row,load):
+    require('optional_regular(const "/proc/loadavg")' in code[32][-1],True)
+    require('parse_proc_loadavg(move _48)' in code[38][-1],True)
+    require('uptime: invalid /proc/loadavg' in code[39][-1],True)
+    require(all('::from_residual(' in code[i][-1] for i in (36,43)),True)
+    require(all('::None;' in load[i][0] for i in (48,60)),True)
+    require('::is_ascii_whitespace(' in load[57][-1],True)
+    require(load[50][0],'_34 = Mul(copy _34, const 10_u32);')
+    require('::checked_mul(move _33, const 100_u32)' in load[62][-1],True)
+    require('::checked_add(move _67, move _34)' in load[65][-1],True)
+    require(all('::from_residual(' in load[i][-1] for i in (66,71)),True)
+    require(code[17][-2],'_174 = const false;')
+    require(code[18][:2],['_22 = const login::UTMP;','_174 = const true;'])
+    require(code[20][0],'_17 = copy _174;')
+    require('switchInt(copy _17)' in code[42][-1],True)
+    require('::clock_boottime_timespec(' in code[45][-1],True)
+    require('::None;' in code[46][0],True)
+    require(code[57][2:6],['_69 = &_17;','_70 = &mut _53;','_71 = &_30;','_72 = &mut _57;'])
     require(row[0][:2],['_11 = no_retag copy ((*_1).0: &bool);','_3 = copy (*_11);'])
     require(row[1][0],'_4 = copy (_2.0: i16);')
     require(row[2][:2],['_6 = copy (_2.1: i64);','_5 = Gt(copy _6, const 0_i64);'])
@@ -66,8 +76,14 @@ def uptime_paths(code,row):
     require('::user_session(' in row[6][-1],True)
     require(row[8][-2],'(*_14) = Add(copy (*_15), const 1_usize);')
     return dict(
+        loads=project(code,{34:'failed',41:'bad'},{32:'read',38:'parse'},32,
+                      {36:'[.error]',43:'[.error]',42:'[.next]'}),
+        fraction=project(load,{47:('empty',0,1),49:'one',55:'more',58:'space'},{50:'scale'},47,
+                         {48:'[.error]',60:'[.error]',62:'[.next]'}),
+        hundredths=project(load,{64:'mulFailed',69:'addFailed'},{62:'multiply',65:'add'},62,
+                           {66:'[.error]',71:'[.error]',70:'[.next]'}),
         operand=project(code,{14:('zero',0,1),16:'one'},{17:'file',18:'live'},14,{15:'[.error]',20:'[]'}),
-        initial=project(code,{35:'live'},{36:'clock',40:'absent'},35,{41:'[.openDb]'}),
+        initial=project(code,{42:'live'},{45:'clock',46:'absent'},42,{50:'[.openDb]'}),
         boot=project(row,{0:'live',1:('boot',2,0),2:'positive',7:'active'},{3:'subtract',4:'save',8:'count'}))
 
 
@@ -99,7 +115,7 @@ def extract(c):
         code = c[name]
         require('::from_residual(' in code[pc+2][-1],True)
         return project(code,{pc:'failed'},{pc+2:'error'},pc,{pc+1:'[.next]'})
-    for name,pc,flag in [('who',105,'move _180'),('uptime',48,'copy _17')]:
+    for name,pc,flag in [('who',105,'move _180'),('uptime',57,'copy _17')]:
         require('visit::<' in c[name][pc][-1] and ', '+flag+', move' in c[name][pc][-1],True)
     require('visit::<' in c['pinky'][85][-1] and 'const false' in c['pinky'][85][-1],True)
     require('_0 = records::<' in c['dump'][29][-1],True)
@@ -109,7 +125,7 @@ def extract(c):
 
     require('session_input(move _23, copy _180)' in c['who'][98][-1],True)
     require('session_input(const sessions::UTMP, const true)' in c['pinky'][78][-1],True)
-    require('login_records(move _22, copy _17)' in c['uptime'][41][-1],True)
+    require('login_records(move _22, copy _17)' in c['uptime'][50][-1],True)
     db,login = c['sessionInput'],c['loginRecords']
     require('database_input(move _1, copy _2,' in db[0][-1],True)
     require('Operand::regular_size(move _10)' in db[8][-1],True)
@@ -142,7 +158,7 @@ def extract(c):
     require(p[57][-1],'goto -> bb41;')
     return dict(pad=pad,step=step,**framing(c['records'],callback),
         **who_paths(c['who'],c['whoArg']),
-        **uptime_paths(c['uptime'],c['uptimeArg']),
+        **uptime_paths(c['uptime'],c['uptimeArg'],c['loadavg']),
         pinflags=pinflags,flags=flags,mask=mask,kind=kind,
         metadata=project(stat,{11:'failed'},{9:'stat',13:'error',16:'next'},9),
         connect=project(reopen,{3:'failed'},{0:'descriptor',5:'error',6:'next'}),
@@ -154,7 +170,7 @@ def extract(c):
                       {5:'[.error]',10:'[.error]',12:'[.done]',13:'[.next]'}),
         visit=project(c['visit'],{2:'failed'},{4:'visit',5:'error'},2),
         records=propagate('records',callback+2),
-        who=propagate('who',107),uptime=propagate('uptime',50),pinky=propagate('pinky',87),
+        who=propagate('who',107),uptime=propagate('uptime',59),pinky=propagate('pinky',87),
         dump=project(c['dump'],{28:'failed'},{29:'visit',30:'error'},28),
         dumpFd=fd,
         probe=project(probe,{0:0,3:('success',0,1)},{4:'found'},0,{6:reply}),
@@ -179,13 +195,16 @@ def validate(arch,files,out):
     number = 56 if arch=='aarch64' else 257
     require(f'syscall(const {number}_i64,' in system['reopen'][2][-1],True)
     hits.update(probes)
+    core = [p for p in files if p.name.startswith('rustbox_primitive_core-')]
+    load,_ = group(core,None,'CoreTools',1,__name__,{'loadavg'}.__contains__)
+    code.update(load)
     code.update(system)
     hits.update(closures)
     pc = 44 if arch=='aarch64' else 46
     flip = ('records',pc,f'bb{pc+2}',f'bb{pc+1}','recordResult true = [.error]')
     size,write = (400,52) if arch=='aarch64' else (384,53)
     require(code['records'][0][0],f'_3 = [const 0_u8; {size}];')
-    verify(arch,out,'UsersPath',code|more,hits,extract,'nonSpace',(*changes,flip,
+    verify(arch,out,'UsersPath',code|more,hits,extract,'loadInput',(*changes,flip,
         ('records',(2,1),f'{size}_usize',f'{size-1}_usize','frame (width-1) 1 false = [.read,.advance]'),
         ('dumpArg',write,'1_i32','2_i32','dumpFd = 1')))
     # The other functions already have owners in the full release inventory.
@@ -245,16 +264,23 @@ changes = (
     ('filterSession',7,'bb10','bb9','gate true true false true true = [.probe,.error]'),
     ('visit',2,'bb5','bb4','start true = [.error]'),
     ('who',107,'bb109','bb108','whoResult true = [.error]'),
+    ('uptime',34,'1: bb36','1: bb35','loads true false = [.read,.error]'),
+    ('uptime',41,'1: bb43','1: bb42','loads false true = [.read,.parse,.error]'),
+    ('loadavg',47,'bb48','bb49','fraction true false false false = [.error]'),
+    ('loadavg',49,'bb50','bb51','fraction false true false false = [.scale,.next]'),
+    ('loadavg',58,'bb60','bb59','fraction false false true false = [.error]'),
+    ('loadavg',64,'bb66','bb65','hundredths true false = [.multiply,.error]'),
+    ('loadavg',69,'bb71','bb70','hundredths false true = [.multiply,.add,.error]'),
     ('uptime',14,'0: bb18','0: bb17','operand true false = [.live]'),
     ('uptime',16,'bb15','bb17','operand false false = [.error]'),
-    ('uptime',35,'bb36','bb40','initial true = [.clock,.openDb]'),
-    ('uptime',35,'bb40','bb36','initial false = [.absent,.openDb]'),
+    ('uptime',42,'bb45','bb46','initial true = [.clock,.openDb]'),
+    ('uptime',42,'bb46','bb45','initial false = [.absent,.openDb]'),
     ('uptimeArg',0,'bb6','bb1','visitBoot true true true false = []'),
     ('uptimeArg',0,'bb1','bb6','visitBoot false true true false = [.subtract,.save]'),
     ('uptimeArg',1,'2: bb2','3: bb2','visitBoot false true true false = [.subtract,.save]'),
     ('uptimeArg',2,'bb6','bb3','visitBoot false true false false = []'),
     ('uptimeArg',7,'bb9','bb8','visitBoot true false false false = []'),
-    ('uptime',50,'bb52','bb51','uptimeResult true = [.error]'),
+    ('uptime',59,'bb61','bb60','uptimeResult true = [.error]'),
     ('session',6,'bb7','bb8','probe false 5 = [.error]'),
     ('session',6,'bb8','bb7','probe false 1 = [.found]'),
     ('session',6,'bb9','bb8','probe false 3 = [.absent]'),

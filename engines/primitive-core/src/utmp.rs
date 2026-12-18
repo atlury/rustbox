@@ -47,9 +47,15 @@ pub fn parse_proc_loadavg(bytes: &[u8]) -> Option<[u32; 3]> {
                 fcount += 1;
                 i += 1;
             }
+            if fcount == 0 {
+                return None;
+            }
             if fcount == 1 {
                 frac *= 10;
             }
+        }
+        if i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+            return None;
         }
         out[idx] = whole.checked_mul(100)?.checked_add(frac)?;
         idx += 1;

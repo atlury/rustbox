@@ -57,7 +57,7 @@ fn addresses(sys: &Sys, host: &[u8]) -> Result<Vec<IpAddr>, String> {
     {
         return Err("invalid hostname".into());
     }
-    let hosts = super::hostid::resolver_file("/etc/hosts")?;
+    let hosts = super::hostid::optional_regular("/etc/hosts")?;
     let mut addrs: Vec<_> = dns::lookup_etc_hosts(&hosts, host)
         .into_iter()
         .map(|ip| match ip {

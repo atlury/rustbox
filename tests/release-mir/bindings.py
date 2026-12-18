@@ -402,7 +402,12 @@ def validate(arch, files, out, checked):
     if not any(sig.startswith("fn who::{closure#3}(") and family=="strip"
                for (_, _, sig), (family, _) in checked.items()):
         raise ValueError("missing who terminal prefix proof")
-    minimum = Counter(invoke=655, test=79, pack=54, record=29, convert=61)
+    # uptime now calls parse_proc_loadavg directly. UsersPath checks both
+    # failure edges in place of the removed Option::and_then callback.
+    if not any(sig.startswith("fn login::uptime(") and owner==("consoletools","uptime")
+               for (_, _, sig), owner in checked.items()):
+        raise ValueError("missing uptime load input proof")
+    minimum = Counter(invoke=654, test=79, pack=54, record=29, convert=61)
     if minimum - counts:
         raise ValueError(("missing source operand coverage", minimum - counts))
     dest = out/(arch+"-bindings.lean")

@@ -136,6 +136,16 @@ fn options() {
     }
     assert_eq!(quote::quote_with_style(b"a\nb",quote::QuotingStyle::C,Utf8),b"\"a\\nb\"");
     assert_eq!(utmp::parse_proc_loadavg(b"2 0.5 3.141 1/20"),Some([200,50,314]));
+    assert_eq!(utmp::parse_proc_loadavg(b"42949672.95 0 1"),Some([u32::MAX,0,100]));
+    for bad in [b"42949672.96 0 1".as_slice(),b"1 42949673 2",b"1 2 4294967296",b"1. 2 3",b".0 2 3",b"1 2 3."] {
+        assert_eq!(utmp::parse_proc_loadavg(bad),None);
+    }
+    for b in 0..=255u8 {
+        let mut bytes = *b"1 2 3.40?";
+        bytes[8] = b;
+        let valid = matches!(b,b'0'..=b'9' | 9 | 10 | 12 | 13 | 32);
+        assert_eq!(utmp::parse_proc_loadavg(&bytes),valid.then_some([100,200,340]),"{b}");
+    }
     assert_eq!(sleep::parse_sleep_duration(b"1.5m"),Some((90,0)));
     assert_eq!(sleep::add_sleep_durations((7,987654321),(2,123456789)),(10,111111110));
     assert_eq!(sleep::add_sleep_durations((u64::MAX,999999999),(0,1)),(u64::MAX,999999999));

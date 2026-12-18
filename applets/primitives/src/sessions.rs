@@ -60,7 +60,7 @@ fn report(rows: Vec<Row>, lookup: bool, sys: &Sys) -> Result<(), String> {
             }
             let hosts = match &table {
                 Some(hosts) => hosts,
-                None => table.insert(hostid::resolver_file("/etc/hosts")?),
+                None => table.insert(hostid::optional_regular("/etc/hosts")?),
             };
             names.get_or_insert_with(name.to_vec(), || {
                 hosts.split(|&b| b == b'\n').find_map(|line| {

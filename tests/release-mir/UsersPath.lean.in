@@ -2,6 +2,7 @@ import Std
 namespace Checked
 
 inductive Event where
+  | scale | multiply | add
   | clock | subtract | count | mine | terminal | pin | descriptor | stat | sessions | streams
   | live | file | openDb | visit | sort | probe | found | absent | next | trim | save
   | name | space | newline | separator | iterate | error | done | read | truncated | advance | parse | info
@@ -24,6 +25,9 @@ def source (zero one : Bool) : Trace := @source@
 def start (failed : Bool) : Trace := @visit@
 def recordResult (failed : Bool) : Trace := @records@
 def whoResult (failed : Bool) : Trace := @who@
+def loads (failed bad : Bool) : Trace := @loads@
+def fraction (empty one more space : Bool) : Trace := @fraction@
+def hundredths (mulFailed addFailed : Bool) : Trace := @hundredths@
 def operand (zero one : Bool) : Trace := @operand@
 def initial (live : Bool) : Trace := @initial@
 def visitBoot (live boot positive active : Bool) : Trace := @boot@
@@ -40,6 +44,21 @@ def choose (active live nonpositive existsNow : Bool) : Trace :=
   gate active live nonpositive existsNow false
 def scan (opened present complete : Bool) : Trace := @scan@
 def send (more sent last ended : Bool) : Trace := @send@
+
+theorem loadInput (failed bad : Bool) :
+    loads failed bad = if failed then [.read,.error] else
+      [.read,.parse,if bad then .error else .next] := by
+  cases failed <;> cases bad <;> decide
+
+theorem decimalEnd (empty one more space : Bool) :
+    fraction empty one more space = if empty then [.error] else
+      (if one then [.scale] else []) ++ [if more && !space then .error else .next] := by
+  cases empty <;> cases one <;> cases more <;> cases space <;> decide
+
+theorem overflow (mulFailed addFailed : Bool) :
+    hundredths mulFailed addFailed = if mulFailed then [.multiply,.error] else
+      [.multiply,.add,if addFailed then .error else .next] := by
+  cases mulFailed <;> cases addFailed <;> decide
 
 theorem nonSpace (b : Nat) : keep b = decide (b ≠ 32) := by
   by_cases h : b = 32 <;> simp [keep,h]

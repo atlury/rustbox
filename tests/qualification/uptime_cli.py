@@ -1,6 +1,9 @@
 """Compare live uptime with CLOCK_BOOTTIME and explicit archives with BOOT_TIME."""
 from pathlib import Path
-import hashlib,os,re,struct,subprocess,time
+from contextlib import ExitStack
+import hashlib,os,re,stat,struct,subprocess,tempfile,time
+import boundary
+from standard_cli import fail_call
 
 
 def check(stage,workspace,files,snapshot,record,env):
@@ -62,3 +65,67 @@ def check(stage,workspace,files,snapshot,record,env):
             for kind,stamp in [('stale',now-176400),('future',now+86400)]:
                 test(kind,stamp,False)
                 test('archive-'+kind,stamp,True)
+
+            with ExitStack() as stack:
+                load_cases(stack,[exe,*route[1:]],env,arch,i,record,snapshot,before)
+
+
+def load_cases(stack,cmd,env,arch,i,record,snapshot,before):
+    # Use a private loadavg without losing procfs descriptor links.
+    fixture = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+    real,fake = fixture/'real',fixture/'proc'
+    real.mkdir()
+    (fake/'self').mkdir(parents=True)
+    (fake/'self/fd').symlink_to(real/'self/fd')
+    def mount(*args):
+        subprocess.run(['/bin/busybox','mount',*args],check=True)
+        stack.callback(subprocess.run,['/bin/busybox','umount',args[-1]],check=True)
+    mount('-t','proc','proc',real)
+    mount('-o','bind',fake,'/proc')
+    load = fake/'loadavg'
+    valid = b'0.00 1.50 23.45 2/3 14\n'
+
+    def test(label,data,error=b'',fault=None):
+        if data is None:
+            os.mkfifo(load)
+        else:
+            load.write_bytes(data)
+        try:
+            ino = load.stat().st_ino
+            if data is None:
+                got = boundary.fifo_readers(cmd,load,env,subprocess.DEVNULL)
+                intact = stat.S_ISFIFO(load.stat().st_mode)
+            else:
+                p = subprocess.run(cmd,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=5,preexec_fn=fault)
+                got = p.returncode,p.stdout,p.stderr
+                intact = load.read_bytes()==data
+            if error:
+                ok = got==(1,b'',error)
+            else:
+                ok = got[0]==0 and got[2]==b'' and got[1].endswith(b',  0 users,  load average: 0.00, 1.50, 23.45\n')
+            record('uptime',f'{i}-load-{label}',ok and intact and load.stat().st_ino==ino and snapshot()==before,got)
+        finally:
+            load.unlink()
+    test('valid',valid)
+    test('read',valid,b'read /proc/loadavg: Linux errno 5\n',
+         lambda:fail_call(63 if arch=='aarch64' else 0,read_size=8192))
+    test('fifo',None,b'expected regular file: /proc/loadavg\n')
+    for name,data in [('short',b'1.20 0.80\n'),('junk',b'1.00 0.00 3.50oops\n'),('joined',b'1.00 0.50.20\n'),('dot',b'1. 0 2\n'),
+                      ('empty',b''),('overflow',b'42949672.96 2 3\n')]:
+        test(name,data,b'uptime: invalid /proc/loadavg\n')
+
+    test('stat',valid,b'fstat: Linux errno 5\n',lambda:fail_call(80 if arch=='aarch64' else 5))
+    load.write_bytes(valid)
+    fresh = b'9.99 1 0.029 1/2 14\n'
+    with boundary.pinned(cmd,env,load) as (file,task):
+        replacement = load.with_suffix('.new')
+        replacement.write_bytes(fresh)
+        replacement.replace(load)
+        peer = subprocess.run(cmd,env=env,capture_output=True,timeout=4)
+        file.close()
+        out,err = task.communicate()
+        ok = (task.returncode==peer.returncode==0 and not err and not peer.stderr and
+              out.endswith(b'load average: 0.00, 1.50, 23.45\n') and
+              peer.stdout.endswith(b'load average: 9.99, 1.00, 0.02\n'))
+        record('uptime',f'{i}-load-replace',ok and load.read_bytes()==fresh and snapshot()==before,
+               (task.returncode,out,err,peer.returncode,peer.stdout,peer.stderr))

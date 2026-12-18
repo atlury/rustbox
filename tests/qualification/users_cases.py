@@ -23,6 +23,7 @@ def check(sweep,binaries):
 
 def check_uptime(sweep,binaries):
     checks = 'empty stale archive-stale future archive-future'.split()
+    checks += ['load-'+x for x in 'valid read fifo short junk joined dot empty overflow stat replace'.split()]
     verify(sweep,binaries,'uptime','uptime',[(r.split()[0].replace('users','uptime'),checks) for r in routes])
 
 

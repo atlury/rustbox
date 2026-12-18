@@ -26,7 +26,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             .nodename;
         let literal = dns::parse_ipv4(&name);
         let hosts = if literal.is_none() {
-            resolver_file("/etc/hosts")?
+            optional_regular("/etc/hosts")?
         } else {
             Vec::new()
         };
@@ -83,7 +83,7 @@ fn lookup(name: &[u8], sys: &Sys) -> Result<Option<[u8; 4]>, String> {
     )
 }
 
-pub(super) fn resolver_file(path: &str) -> Result<Vec<u8>, String> {
+pub(super) fn optional_regular(path: &str) -> Result<Vec<u8>, String> {
     let Some(file) = stream::database_input(path.as_bytes(), true, path)? else {
         return Ok(Vec::new());
     };
@@ -96,7 +96,7 @@ pub(super) fn resolver_file(path: &str) -> Result<Vec<u8>, String> {
 }
 
 pub(super) fn configuration() -> Result<dns::ResolvConf, String> {
-    Ok(dns::parse_resolv_conf(&resolver_file("/etc/resolv.conf")?))
+    Ok(dns::parse_resolv_conf(&optional_regular("/etc/resolv.conf")?))
 }
 
 pub(super) fn query_ids(sys: &Sys) -> Result<[u8; 14], String> {
