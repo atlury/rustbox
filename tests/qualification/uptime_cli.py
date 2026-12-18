@@ -6,6 +6,19 @@ import boundary
 from standard_cli import fail_call
 
 
+averages = re.compile(rb'\d+\.\d{2}, \d+\.\d{2}, \d+\.\d{2}\n')
+
+
+def output(now,up,users=0):
+    stamp = time.strftime('%H:%M:%S',time.gmtime(now))
+    age = '???? days ??:??'
+    if up>=0:
+        days,remainder = divmod(up,86400)
+        day = (f'{days} day'+('s' if days!=1 else '')+', ') if days else ''
+        age = day+f'{remainder//3600:2}:{remainder//60%60:02}'
+    return f' {stamp}  up {age},  {users} user'.encode() + (b'' if users==1 else b's')
+
+
 def check(stage,workspace,files,snapshot,record,env):
     arch = os.uname().machine
     arm = arch=='aarch64'
@@ -18,8 +31,14 @@ def check(stage,workspace,files,snapshot,record,env):
     db.parent.mkdir(parents=True,exist_ok=True)
     if os.path.lexists(db):
         raise ValueError('requires an unused session database')
-    with workspace():
+    with workspace(),open('/dev/full','wb') as full:
         files()
+        last_boot = int(time.time())-90000
+        user = bytearray(len(boot(0)))
+        user[0] = 7
+        user[44:47] = b'amy'
+        Path('-').write_bytes(boot(1)+user+boot(last_boot))
+        Path('short').write_bytes(user+b'x')
         before = snapshot()
         for i,route in enumerate((['uptime'],['rustbox-env','uptime'],['rustbox-primitives','uptime'],
                                   ['rustbox-primitives','rustbox-env','uptime'])):
@@ -42,20 +61,12 @@ def check(stage,workspace,files,snapshot,record,env):
                     db.unlink()
                 if not (0<=t1-t0<=7 and 0<=u1-u0<=7):
                     raise ValueError('unstable guest clock')
-                def output(now,up):
-                    stamp = time.strftime('%H:%M:%S',time.gmtime(now))
-                    age = '???? days ??:??'
-                    if up>=0:
-                        days,remainder = divmod(up,86400)
-                        day = (f'{days} day'+('s' if days!=1 else '')+', ') if days else ''
-                        age = day+f'{remainder//3600:2}:{remainder//60%60:02}'
-                    return f' {stamp}  up {age},  0 users'.encode()
                 values = {output(now,now-seconds if explicit else up)
                           for now in range(t0,t1+1) for up in range(u0,u1+1)}
                 err = b"uptime: couldn't get boot time\n" if explicit and seconds>t1 else b''
                 got = p.returncode,p.stdout,p.stderr
                 prefix,_,load = p.stdout.partition(b',  load average: ')
-                valid = re.fullmatch(rb'\d+\.\d{2}, \d+\.\d{2}, \d+\.\d{2}\n',load)
+                valid = averages.fullmatch(load)
                 ok = p.returncode==int(bool(err)) and p.stderr==err and prefix in values and bool(valid)
                 record('uptime',f'{i}-{label}',ok and intact and snapshot()==before,(got,values,err))
             now = int(time.time())
@@ -69,8 +80,34 @@ def check(stage,workspace,files,snapshot,record,env):
             test('archive-negative',now-176400,True,boot(-1))
             test('archive-zero',now-176400,True,boot(0))
 
+            cmd = [exe,*route[1:]]
+            def report(label,ok,detail):
+                record('uptime',f'{i}-{label}',ok and not os.path.lexists(db) and snapshot()==before,detail)
+            usage = b'uptime [FILE]\nPrint the time, uptime, active sessions and load averages.\n'
+            run = boundary.session_command(cmd,env,report,usage,full)
+            run('extra',args=['a','b'],error=b'uptime: extra operand\n')
+            run('missing',args=[db],error=b'pin login database: Linux errno 2\n')
+            run('directory',args=['dir'],error=b'expected a regular file, FIFO or null device\n')
+            run('short',args=['short'],error=b'truncated utmp record\n')
+            run('read',args=['short'],error=b'read: Linux errno 5\n',
+                preexec_fn=lambda:fail_call(63 if arm else 0,read_size=len(user)-1))
+            run('unknown-sink',args=['/dev/null'],stdout=full,error=b'write: Linux errno 28\n')
+            archive = cmd+['--','-']
+            got = boundary.partial(archive,b'',env,1,output(now,now-last_boot,1))
+            report('partial',got==(True,1,b'',b'write: Linux errno 27\n',b' '),got)
+            for order,n in zip(boundary.schedules(True),(28,32,32,11),strict=True):
+                start = int(time.time())
+                peer,bad = boundary.paired(archive,b'',env,1,True,order)
+                end = int(time.time())
+                prefix,_,load = peer[1].partition(b',  load average: ')
+                ok = (0<=end-start<=10 and peer[0]==0 and not peer[2] and
+                      any(prefix==output(t,t-last_boot,1) for t in range(start,end+1)) and
+                      averages.fullmatch(load) and
+                      bad==[1,b'',f'write: Linux errno {n}\n'.encode()])
+                report('data-'+order,ok,(peer,bad))
+
             with ExitStack() as stack:
-                load_cases(stack,[exe,*route[1:]],env,arch,i,record,snapshot,before)
+                load_cases(stack,cmd,env,arch,i,record,snapshot,before)
 
 
 def load_cases(stack,cmd,env,arch,i,record,snapshot,before):

@@ -228,8 +228,19 @@ def schedules(emits):
     return ('pair','close-first','drain-first','nonblock') if emits else ('pair',)
 
 
+def session_command(cmd,env,report,usage,full):
+    def test(label,data=None,out=b'',error=b'',args=(),**opts):
+        p = subprocess.run([*cmd,*args],env=env,input=data or b'',timeout=5,stderr=subprocess.PIPE,
+                           stdout=opts.pop('stdout',subprocess.PIPE),**opts)
+        got = p.returncode,p.stdout or b'',p.stderr
+        want = int(bool(error)),out,error
+        report(label,got==want,(got,want))
+    session_options(cmd,env,test,report,usage,full)
+    return test
+
+
 def session_options(cmd,env,test,report,usage,full):
-    """users and logname share the empty option table and standard information flags."""
+    """Check the empty option table and standard information flags."""
     test('short-option',None,error=b'unknown short option\n',args=['-?'])
     test('long-option',None,error=b'unknown long option\n',args=['--bogus','--help'])
     test('attached',None,error=b'unexpected option argument\n',args=['--help=x'])

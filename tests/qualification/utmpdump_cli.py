@@ -37,13 +37,7 @@ def check(stage,workspace,files,snapshot,record,env):
             print('UTMPDUMP',arch,stage.parts[1],i,cmd[0].name,sha256(cmd[0].resolve().read_bytes()).hexdigest())
             def report(label,ok,detail):
                 record('utmpdump',f'{i}-{label}',ok and snapshot()==before,detail)
-            def test(label,data=None,out=b'',error=b'',args=(),**opts):
-                p = subprocess.run([*cmd,*args],env=env,input=data or b'',timeout=5,stderr=subprocess.PIPE,
-                                   stdout=opts.pop('stdout',subprocess.PIPE),**opts)
-                got = p.returncode,p.stdout or b'',p.stderr
-                want = int(bool(error)),out,error
-                report(label,got==want,(got,want))
-            boundary.session_options(cmd,env,test,report,usage,full)
+            test = boundary.session_command(cmd,env,report,usage,full)
             test('empty')
             test('stdin',data,expected)
             test('dash',special,shown,args=['-'])
