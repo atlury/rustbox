@@ -5556,7 +5556,7 @@ _397 = &_224; _396 = <LsFormat as PartialEq>::eq(move _397, const ports::ls::run
 switchInt(move _396) -> [0: bb469, otherwise: bb464];
 _398 = copy _26; switchInt(move _398) -> [0: bb465, otherwise: bb470];
 switchInt(move _27) -> [0: bb466, otherwise: bb470];
-_400 = const b"/etc/passwd" as &[u8] (PointerCoercion(Unsize, Implicit)); _399 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _400) -> [return: bb467, unwind unreachable];
+_400 = const b"/etc/passwd" as &[u8] (PointerCoercion(Unsize, Implicit)); _399 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _400) -> [return: bb467, unwind unreachable];
 _395 = core::result::Result::<alloc::vec::Vec<u8>, i32>::unwrap_or_default(move _399) -> [return: bb468, unwind unreachable];
 goto -> bb471;
 goto -> bb470;
@@ -5565,7 +5565,7 @@ _403 = &_224; _402 = <LsFormat as PartialEq>::eq(move _403, const ports::ls::run
 switchInt(move _402) -> [0: bb478, otherwise: bb473];
 switchInt(move _26) -> [0: bb474, otherwise: bb479];
 switchInt(move _28) -> [0: bb475, otherwise: bb479];
-_405 = const b"/etc/group" as &[u8] (PointerCoercion(Unsize, Implicit)); _404 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _405) -> [return: bb476, unwind unreachable];
+_405 = const b"/etc/group" as &[u8] (PointerCoercion(Unsize, Implicit)); _404 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _405) -> [return: bb476, unwind unreachable];
 _401 = core::result::Result::<alloc::vec::Vec<u8>, i32>::unwrap_or_default(move _404) -> [return: bb477, unwind unreachable];
 goto -> bb480;
 goto -> bb479;

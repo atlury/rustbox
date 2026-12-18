@@ -651,8 +651,8 @@ fn run_chown_or_chgrp(chown_mode: bool, program_name: &[u8], args: &[&[u8]], sys
         explicit_deref != Some(false)
     };
 
-    let group_db = Sys::named_read(b"/etc/group").unwrap_or_default();
-    let passwd_db = Sys::named_read(b"/etc/passwd").unwrap_or_default();
+    let group_db = Sys::config_bytes(b"/etc/group").unwrap_or_default();
+    let passwd_db = Sys::config_bytes(b"/etc/passwd").unwrap_or_default();
 
     let (required_uid, required_gid) = if let Some(raw_from) = from_spec {
         match parse_user_group_spec(raw_from, &passwd_db, &group_db, program_name, locale, sys) {

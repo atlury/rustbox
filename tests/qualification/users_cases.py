@@ -7,6 +7,7 @@ options = ('short-option long-option attached help help-sink version version-sin
            'pair diagnostic-pair close-first diagnostic-close-first drain-first diagnostic-drain-first '
            'nonblock diagnostic-nonblock').split()
 labels = options + ('marker literal missing named-missing extra directory empty inactive live explicit dash bytes '
+          'passwd-short passwd-long passwd-replace tty-group count-group count-stat boot-stat boot-regular explicit-group '
           'users-fifo who-fifo who--q-fifo who--m-fifo who-am-i-fifo uptime-fifo pinky-fifo '
           'two-files bad-am bad-i mine am-i mine-count mine-no-tty mine-read '
           'metadata padding named-padding padding-probe who-padding count-padding pinky-padding who-time who-boot who-minimum pinky-time uptime-padding '
@@ -14,6 +15,26 @@ labels = options + ('marker literal missing named-missing extra directory empty 
           'late users-read who-read uptime-read pinky-read count-read').split()
 output = 'sink space middle newline named-replace live-replace named-fifo resume disconnect split truncate'.split()
 dump = 'dump dump-short dump-read dump-write'.split()
+
+
+account_names = 'ls dir vdir getfacl setfacl chacl chown chgrp install ginstall chroot'.split()
+
+
+def check_accounts(sweep,binaries):
+    for arch in ('aarch64','x86_64'):
+        expected = []
+        for mode in ('full','compact'):
+            expected.append('BEGIN '+mode)
+            digest = binaries[arch,mode,'rustbox-primitives']
+            for name in account_names:
+                group = 'rustbox-env' if name=='chroot' else 'rustbox-fs'
+                for i,entry in enumerate((name,'rustbox-primitives',group,'rustbox-primitives')):
+                    expected.append(f'ACCOUNTS {arch} {mode} {name} {i} {entry} {digest}')
+                    expected.extend(f'EFFECT {name} {i}-{label} pass' for label in ('passwd','group'))
+            expected.extend(['ACCOUNT_INPUTS 88 0','END '+mode])
+        lines = (sweep/f'{arch}-accounts.log').read_text().splitlines()
+        if [s.rstrip() for s in lines if s.strip()]!=expected+['WAVE_PASS']:
+            sys.exit(f'incomplete accounts evidence {arch}')
 
 
 def check(sweep,binaries):

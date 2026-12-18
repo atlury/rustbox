@@ -113,7 +113,7 @@ struct IdTables {
 
 fn load_colon_map(path: &[u8]) -> (FxMap<u32, String>, FxMap<String, u32>) {
     let (mut id_to_name, mut name_to_id) = (FxMap::new(), FxMap::new());
-    if let Ok(data) = Sys::named_read(path) {
+    if let Ok(data) = Sys::config_bytes(path) {
         for line in data.split(|&b| b == b'\n') {
             let mut it = line.split(|&b| b == b':');
             if let (Some(nm_b), Some(_), Some(id_b)) = (it.next(), it.next(), it.next())

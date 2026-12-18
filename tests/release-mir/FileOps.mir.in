@@ -1,7 +1,7 @@
 rustbox_primitives colon fn load_colon_map(_1: &[u8]) -> (FxMap<u32, alloc::string::String>, FxMap<alloc::string::String, u32>) {
 _4 = FxMap::<u32, alloc::string::String>::new() -> [return: bb1, unwind unreachable];
 _5 = FxMap::<alloc::string::String, u32>::new() -> [return: bb2, unwind unreachable];
-_2 = copy _4; _3 = copy _5; _6 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _1) -> [return: bb3, unwind unreachable];
+_2 = copy _4; _3 = copy _5; _6 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _1) -> [return: bb3, unwind unreachable];
 _7 = discriminant(_6); switchInt(move _7) -> [0: bb4, 1: bb31, otherwise: bb10];
 _8 = move ((_6 as Ok).0: alloc::vec::Vec<u8>); _12 = &_8; _11 = <alloc::vec::Vec<u8> as Deref>::deref(move _12) -> [return: bb5, unwind unreachable];
 _10 = core::slice::<impl [u8]>::split::<{closure@applets/primitives/src/../ports/acl_tools.rs:117:32: 117:36}>(move _11, const ZeroSized: {closure@applets/primitives/src/../ports/acl_tools.rs:117:32: 117:36}) -> [return: bb6, unwind unreachable];
@@ -3338,9 +3338,9 @@ goto -> bb63;
 goto -> bb61;
 _57 = &_14; _52 = <core::option::Option<bool> as PartialEq>::ne(move _57, const ports::chown_common::run_chown_or_chgrp::promoted[4]) -> [return: bb62, unwind unreachable];
 goto -> bb63;
-_60 = const b"/etc/group" as &[u8] (PointerCoercion(Unsize, Implicit)); _59 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _60) -> [return: bb64, unwind unreachable];
+_60 = const b"/etc/group" as &[u8] (PointerCoercion(Unsize, Implicit)); _59 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _60) -> [return: bb64, unwind unreachable];
 _58 = core::result::Result::<alloc::vec::Vec<u8>, i32>::unwrap_or_default(move _59) -> [return: bb65, unwind unreachable];
-_63 = const b"/etc/passwd" as &[u8] (PointerCoercion(Unsize, Implicit)); _62 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _63) -> [return: bb66, unwind unreachable];
+_63 = const b"/etc/passwd" as &[u8] (PointerCoercion(Unsize, Implicit)); _62 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _63) -> [return: bb66, unwind unreachable];
 _61 = core::result::Result::<alloc::vec::Vec<u8>, i32>::unwrap_or_default(move _62) -> [return: bb67, unwind unreachable];
 _64 = discriminant(_19); switchInt(move _64) -> [1: bb68, 0: bb74, otherwise: bb3];
 _65 = copy ((_19 as Some).0: &[u8]); _68 = &_61; _67 = <alloc::vec::Vec<u8> as Deref>::deref(move _68) -> [return: bb69, unwind unreachable];
@@ -6318,7 +6318,7 @@ drop(_130) -> [return: bb121, unwind unreachable];
 _32 = const false; goto -> bb123;
 goto -> bb123;
 _132 = discriminant(_36); switchInt(move _132) -> [1: bb124, 0: bb136, otherwise: bb2];
-_133 = copy ((_36 as Some).0: &[u8]); _136 = const b"/etc/passwd" as &[u8] (PointerCoercion(Unsize, Implicit)); _135 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _136) -> [return: bb125, unwind unreachable];
+_133 = copy ((_36 as Some).0: &[u8]); _136 = const b"/etc/passwd" as &[u8] (PointerCoercion(Unsize, Implicit)); _135 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _136) -> [return: bb125, unwind unreachable];
 _134 = core::result::Result::<alloc::vec::Vec<u8>, i32>::unwrap_or_default(move _135) -> [return: bb126, unwind unreachable];
 _145 = &_134; _144 = <alloc::vec::Vec<u8> as Deref>::deref(move _145) -> [return: bb129, unwind unreachable];
 _139 = const b"invalid user " as &[u8] (PointerCoercion(Unsize, Implicit)); _137 = emit_path_err(move _138, move _1, move _139, move _133, const core::option::Option::<i32>::None, move _13) -> [return: bb128, unwind unreachable];
@@ -6332,7 +6332,7 @@ _138 = <Files<'_> as DerefMut>::deref_mut(move _12) -> [return: bb127, unwind un
 goto -> bb137;
 _141 = const core::option::Option::<u32>::None; goto -> bb137;
 _148 = discriminant(_35); switchInt(move _148) -> [1: bb138, 0: bb149, otherwise: bb2];
-_149 = copy ((_35 as Some).0: &[u8]); _152 = const b"/etc/group" as &[u8] (PointerCoercion(Unsize, Implicit)); _151 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _152) -> [return: bb139, unwind unreachable];
+_149 = copy ((_35 as Some).0: &[u8]); _152 = const b"/etc/group" as &[u8] (PointerCoercion(Unsize, Implicit)); _151 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _152) -> [return: bb139, unwind unreachable];
 _150 = core::result::Result::<alloc::vec::Vec<u8>, i32>::unwrap_or_default(move _151) -> [return: bb140, unwind unreachable];
 _160 = &_150; _159 = <alloc::vec::Vec<u8> as Deref>::deref(move _160) -> [return: bb143, unwind unreachable];
 _155 = const b"invalid group " as &[u8] (PointerCoercion(Unsize, Implicit)); _153 = emit_path_err(move _154, move _1, move _155, move _149, const core::option::Option::<i32>::None, move _13) -> [return: bb142, unwind unreachable];

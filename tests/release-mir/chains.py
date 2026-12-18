@@ -3435,7 +3435,7 @@ def validate(arch, files, out, checked, pool=None):
     # login_uid replaces logname’s Reader closure and its indexed slice.
     # ZonePath checks the date loader and pinned input selection, including
     # their two captures and the lifetime of each selected timezone buffer.
-    if {name for owner,name in checked.values() if owner=='zone_path'} != {'inputKind','dateZone','regularInput'}:
+    if {name for owner,name in checked.values() if owner=='zone_path'} != {'inputKind','dateZone','regularInput','configBytes'}:
         raise ValueError("missing timezone input contracts")
     required = Counter(function=1890, closure=1221+2*extra, arithmetic=94+extra,
                        branching=1001, paths=4556, callbacks=478+extra, cleanup=98, captures=176,

@@ -10,6 +10,8 @@ def configMode : Bool := @config@
 def streamMode : Bool := @stream@
 def kind (config : Bool) : List Event := @kind@
 def admit (failed regular : Bool) : List Event := @regular@
+def accounts : List Bool := @accounts@
+def readConfig (failed : Bool) : List Event := @configBytes@
 def zone (other failed : Bool) : List Event := @zone@
 def lifetime (env failed : Bool) : List Event := @lifetime@
 def date (env failed : Bool) : List Event := @date@
@@ -22,6 +24,10 @@ theorem regularInput : ∀ failed regular, admit failed regular =
 theorem inputKind : ∀ config, kind config = [if config then .check else .openFile] := by decide
 theorem configReader : kind configMode = [.check] := by decide
 theorem streamReader : kind streamMode = [.openFile] := by decide
+
+theorem accountInputs : accounts.length = 13 ∧ accounts.all id = true := by decide
+theorem configBytes : ∀ failed, readConfig failed =
+    [.pin,.check,if failed then .error else .read] := by decide
 
 theorem timezone : ∀ other failed, zone other failed =
     if other then [.zoneRoot] else [.pin,.check,if failed then .error else .read] := by decide

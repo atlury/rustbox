@@ -306,8 +306,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut out_gids: Option<Vec<u32>> = None;
 
     if !is_oldroot && need_accounts {
-        let pw = Sys::named_read(b"/etc/passwd").unwrap_or_default();
-        let gr = Sys::named_read(b"/etc/group").unwrap_or_default();
+        let pw = Sys::config_bytes(b"/etc/passwd").unwrap_or_default();
+        let gr = Sys::config_bytes(b"/etc/group").unwrap_or_default();
         if let Some(us) = userspec {
             if let Ok((u, g, uname)) = resolve_userspec(us, &pw, &gr) {
                 uid = u;

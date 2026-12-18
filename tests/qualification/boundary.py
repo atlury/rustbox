@@ -72,6 +72,40 @@ def pinned_replacement(cmd,env,path,new,old_output,new_output,*,stdin=None):
         return ok,(got,other)
 
 
+@contextmanager
+def input_fixture(path,data=None):
+    saved = path.with_name(path.name+'.saved')
+    if os.path.lexists(saved):
+        raise ValueError(saved)
+    if os.path.lexists(path):
+        path.rename(saved)
+    try:
+        if data is None:
+            os.mkfifo(path)
+        else:
+            path.write_bytes(data)
+        yield path.stat().st_ino
+    finally:
+        path.unlink(missing_ok=True)
+        if os.path.lexists(saved):
+            saved.rename(path)
+
+
+def private_proc(stack):
+    # Use private proc fixtures without losing procfs descriptor links.
+    fixture = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+    real,fake = fixture/'real',fixture/'proc'
+    real.mkdir()
+    (fake/'self').mkdir(parents=True)
+    (fake/'self/fd').symlink_to(real/'self/fd')
+    def mount(*args):
+        subprocess.run(['/bin/busybox','mount',*args],check=True)
+        stack.callback(subprocess.run,['/bin/busybox','umount',args[-1]],check=True)
+    mount('-t','proc','proc',real)
+    mount('-o','bind',fake,'/proc')
+    return fake
+
+
 def fifo_readers(cmd,path,env,stdin=None):
     # A nonblocking writer can open only after an unexpected reader arrives.
     # Release any such reader, including a lookup subprocess, and fail the case.

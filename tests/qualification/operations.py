@@ -690,10 +690,19 @@ def contracts(name,covered):
         progress = advance+' output.servicedWrite file-results.write_all_sys_bound'
         live = 'userspath.session userspath.filterSession '
         stamp = 'dumppath.layout dumppath.timestamp dumppath.native '
-        zone = 'zonepath.timezone zonepath.regularInput zonepath.dateZone '
+        zone = 'zonepath.timezone zonepath.configBytes zonepath.regularInput zonepath.dateZone '
         database = 'hostid.pin userspath.pinFile userspath.sessionInput userspath.size '
         pinned = 'catpath.source userspath.reopen userspath.replacement '
         confined = database+'userspath.loginRecords '
+        accounts = 'zonepath.configBytes zonepath.regularInput zonepath.accountInputs'
+        for command in (*users_cases.account_names,'who','pinky'):
+            group = 'rustbox-env' if command in ('chroot','who','pinky') else 'rustbox-fs'
+            request = {'who':'-T group lookup','pinky':'-l account lookup'}.get(command,'account lookup')
+            for route in ((),('rustbox-primitives',),(group,),('rustbox-primitives',group)):
+                first,*rest = (*route,command)
+                if first==name:
+                    yield ' '.join((*rest,request)),'Implicit account inputs',(
+                        ('open',accounts),('open',pinned+accounts),('open',accounts),('open',accounts))
         for route in users_cases.routes:
             entry,*args = route.split()
             scan = framing+'userspath.visit '
@@ -718,21 +727,22 @@ def contracts(name,covered):
                                 ('open',zone+clock+load+confined+report+checks+' file-results.write_all_sys_failure'),
                                 ('open',zone+load+confined+report+progress))
                         continue
+                    metadata = zone+'zonepath.accountInputs '
                     if applet=='who':
                         if label=='live sessions':
                             boot = stamp+scan+'userspath.who userspath.whoBoot userspath.whoFallback'
                             for source in ('-b live boot','-b named boot'):
                                 yield ' '.join((*rest,source)),'Session listings',(
-                                    ('open',boot),('open',zone+pinned),
-                                    ('open',zone+database+boot),('open',zone+database+advance))
+                                    ('open',boot),('open',metadata+pinned),
+                                    ('open',metadata+database+boot),('open',metadata+database+advance))
                         path += ' userspath.whoOperands userspath.whoTerminal userspath.whoArg'
                         if label=='am i':
                             yield ' '.join((*rest,'invalid operand pair')),'Session listings',(
                                 ('open','userspath.whoOperands'+parse),('open',''),
                                 ('open','userspath.whoOperands output.errorResult'),('open',wait))
                     yield ' '.join((*rest,label)),'Session listings',(
-                        ('open',stamp+'lognamepath.session '+path),('open',zone+pinned),
-                        ('open',zone+database+path),('open',zone+database+advance))
+                        ('open',stamp+'lognamepath.session '+path),('open',metadata+pinned),
+                        ('open',metadata+database+path),('open',metadata+database+advance))
             if name==entry:
                 prefix = ' '.join(args)+' ' if args else ''
                 yield from standard_options(prefix,'Session listings','userspath.options userspath.users'+parse,wait)

@@ -1485,9 +1485,9 @@ _96 = &mut _92; _95 = append_try_help(move _96, move _1) -> [return: bb69, unwin
 _99 = &_92; _98 = <alloc::vec::Vec<u8> as Deref>::deref(move _99) -> [return: bb70, unwind unreachable];
 _97 = emit_stderr(move _3, move _98) -> [return: bb71, unwind unreachable];
 _0 = const 125_i32; drop(_92) -> [return: bb240, unwind unreachable];
-_107 = const b"/etc/passwd" as &[u8] (PointerCoercion(Unsize, Implicit)); _106 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _107) -> [return: bb73, unwind unreachable];
+_107 = const b"/etc/passwd" as &[u8] (PointerCoercion(Unsize, Implicit)); _106 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _107) -> [return: bb73, unwind unreachable];
 _105 = core::result::Result::<alloc::vec::Vec<u8>, i32>::unwrap_or_default(move _106) -> [return: bb74, unwind unreachable];
-_110 = const b"/etc/group" as &[u8] (PointerCoercion(Unsize, Implicit)); _109 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _110) -> [return: bb75, unwind unreachable];
+_110 = const b"/etc/group" as &[u8] (PointerCoercion(Unsize, Implicit)); _109 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _110) -> [return: bb75, unwind unreachable];
 _108 = core::result::Result::<alloc::vec::Vec<u8>, i32>::unwrap_or_default(move _109) -> [return: bb76, unwind unreachable];
 _111 = discriminant(_15); switchInt(move _111) -> [1: bb77, 0: bb85, otherwise: bb3];
 _112 = copy ((_15 as Some).0: &[u8]); _115 = &_105; _114 = <alloc::vec::Vec<u8> as Deref>::deref(move _115) -> [return: bb78, unwind unreachable];

@@ -1,24 +1,7 @@
 """Exercise implicit time inputs in an offline guest with a private /etc."""
-from contextlib import contextmanager
 from pathlib import Path
 import hashlib,os,struct,subprocess,time
 import boundary
-
-
-@contextmanager
-def fixture(path):
-    saved = path.with_name(path.name+'.saved')
-    if os.path.lexists(saved):
-        raise ValueError(saved)
-    if os.path.lexists(path):
-        path.rename(saved)
-    try:
-        os.mkfifo(path)
-        yield path.stat().st_ino
-    finally:
-        path.unlink(missing_ok=True)
-        if os.path.lexists(saved):
-            saved.rename(path)
 
 
 def zone(offset):
@@ -29,7 +12,7 @@ def zone(offset):
 def check(stage,workspace,files,snapshot,record,env):
     tz = Path('/etc/localtime')
     local = {k:v for k,v in env.items() if k!='TZ'}
-    with workspace(), fixture(tz) as inode:
+    with workspace(), boundary.input_fixture(tz) as inode:
         files()
         os.utime('src',(946684800,946684800))
         before = snapshot()
@@ -65,7 +48,7 @@ def check(stage,workspace,files,snapshot,record,env):
                         continue
                     locale = Path('/usr/lib/locale/locale-archive')
                     locale.parent.mkdir(parents=True,exist_ok=True)
-                    with fixture(locale) as key:
+                    with boundary.input_fixture(locale) as key:
                         result = boundary.fifo_readers([*cmd[:-1],'+%p'],locale,dict(env,LC_ALL='en_US.UTF-8'),subprocess.DEVNULL)
                         report('locale',result==(0,b'AM\n',b'') and locale.is_fifo() and locale.stat().st_ino==key,result)
                     # A deliberate batch input still accepts a FIFO.

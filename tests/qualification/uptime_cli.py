@@ -1,7 +1,7 @@
 """Compare live uptime with CLOCK_BOOTTIME and explicit archives with BOOT_TIME."""
 from pathlib import Path
 from contextlib import ExitStack
-import hashlib,os,re,stat,struct,subprocess,tempfile,time
+import hashlib,os,re,stat,struct,subprocess,time
 import boundary
 from standard_cli import fail_call
 
@@ -111,17 +111,7 @@ def check(stage,workspace,files,snapshot,record,env):
 
 
 def load_cases(stack,cmd,env,arch,i,record,snapshot,before):
-    # Use a private loadavg without losing procfs descriptor links.
-    fixture = Path(stack.enter_context(tempfile.TemporaryDirectory()))
-    real,fake = fixture/'real',fixture/'proc'
-    real.mkdir()
-    (fake/'self').mkdir(parents=True)
-    (fake/'self/fd').symlink_to(real/'self/fd')
-    def mount(*args):
-        subprocess.run(['/bin/busybox','mount',*args],check=True)
-        stack.callback(subprocess.run,['/bin/busybox','umount',args[-1]],check=True)
-    mount('-t','proc','proc',real)
-    mount('-o','bind',fake,'/proc')
+    fake = boundary.private_proc(stack)
     load = fake/'loadavg'
     valid = b'0.00 1.50 23.45 2/3 14\n'
 

@@ -3169,12 +3169,12 @@ pub(crate) fn run_with_personality(
         now_sec: Sys::wall_time().map_or(0, |t| t.0),
         tz_rule,
         passwd_db: if format == LsFormat::Long && !numeric_ids && !omit_owner {
-            Sys::named_read(b"/etc/passwd").unwrap_or_default()
+            Sys::config_bytes(b"/etc/passwd").unwrap_or_default()
         } else {
             Vec::new()
         },
         group_db: if format == LsFormat::Long && !numeric_ids && !omit_group {
-            Sys::named_read(b"/etc/group").unwrap_or_default()
+            Sys::config_bytes(b"/etc/group").unwrap_or_default()
         } else {
             Vec::new()
         },

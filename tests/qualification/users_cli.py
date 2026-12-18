@@ -89,6 +89,41 @@ def check(stage,workspace,files,snapshot,record,env):
             def invoke(name):
                 return [*cmd[:-1],name] if i else [stage/name]
 
+            def implicit(label,request,path,out):
+                name,*args = request.split()
+                with boundary.input_fixture(path) as inode:
+                    got = boundary.fifo_readers([*invoke(name),*args],path,env,subprocess.DEVNULL)
+                    ok = path.is_fifo() and path.stat().st_ino==inode
+                report(label,ok and got==(0,out,b''),got)
+
+            passwd,group = Path('/etc/passwd'),Path('/etc/group')
+            implicit('passwd-short','pinky -f',passwd,b'')
+            unknown = b'Login name: '+b'amy'.ljust(28)+b'In real life:  ???\n'
+            implicit('passwd-long','pinky -lbhp amy',passwd,unknown)
+            with boundary.input_fixture(passwd,b'amy:x:7:8:First:/home/amy:/bin/sh\n'):
+                replacement = b'amy:x:7:8:Second:/home/amy:/bin/sh\n'
+                header = b'Login name: '+b'amy'.ljust(28)+b'In real life:  '
+                ok,got = boundary.pinned_replacement([*invoke('pinky'),'-lbhp','amy'],env,passwd,replacement,
+                        header+b'First\n\n',header+b'Second\n\n',stdin=subprocess.DEVNULL)
+            report('passwd-replace',ok,got)
+            implicit('tty-group','who -T',group,b'')
+            implicit('count-group','who -q',group,b'\n# users=0\n')
+            with ExitStack() as held:
+                stat = boundary.private_proc(held)/'stat'
+                implicit('count-stat','who -q',stat,b'\n# users=0\n')
+                implicit('boot-stat','who -b',stat,b'')
+                stat.write_bytes(b'cpu 1 2 3\nbtime 946684800\n')
+                test('boot-regular',None,b'         system boot  Jan  1 00:00\n',command=invoke('who'),args=['-b'])
+            # Explicit session input can still be a FIFO at an implicit path.
+            with boundary.input_fixture(group) as inode, boundary.deadline(cmd) as held:
+                task = held.enter_context(subprocess.Popen([*cmd,group],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+                held.callback(task.kill)
+                with group.open('wb') as w:
+                    w.write(row(b'peer'))
+                got = task.communicate()
+                ok = task.returncode==0 and got==(b'peer\n',b'') and group.stat().st_ino==inode
+            report('explicit-group',ok,got)
+
             expected = (1,b'',b'expected regular login database\n')
             # A default session database cannot rely on an external FIFO writer.
             for request in ('users','who','who -q','who -m','who am i','uptime','pinky'):
@@ -274,3 +309,38 @@ def check(stage,workspace,files,snapshot,record,env):
                     other = peer.returncode,peer.stdout,peer.stderr
                     ok = got==want and other==(0,b'next\n',b'')
                     record('users',f'{i}-{label}',ok and snapshot()==before,(got,want,other))
+
+
+def accounts(stage,workspace,files,snapshot,record,env):
+    # Use absent operands so that a lookup cannot change ownership or an ACL.
+    calls = ['ls -l missing','dir -l missing','vdir -l missing','getfacl missing',
+             'setfacl -m u:42:r-- missing','chacl -l missing','chown 0 missing','chgrp 0 missing',
+             'install -o 0 -g 0 missing dst','ginstall -o 0 -g 0 missing dst',
+             'chroot --userspec=unknown dir /missing']
+    with workspace():
+        files()
+        before = snapshot()
+        for call in calls:
+            name,*args = call.split()
+            group = 'rustbox-env' if name=='chroot' else 'rustbox-fs'
+            for i,route in enumerate(([name],['rustbox-primitives',name],[group,name],['rustbox-primitives',group,name])):
+                exe = stage/route[0]
+                cmd = [exe,*route[1:],*args]
+                print('ACCOUNTS',os.uname().machine,stage.parts[1],name,i,exe.name,
+                      hashlib.sha256(exe.resolve().read_bytes()).hexdigest())
+                # A special file should act like an unavailable name table.
+                ordinary = subprocess.run(cmd,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=5)
+                expected = ordinary.returncode,ordinary.stdout,ordinary.stderr
+                if name=='chroot':
+                    valid = expected==(125,b'',b'chroot: invalid user\n')
+                else:
+                    status = 2 if name in ('ls','dir','vdir') else 1
+                    valid = expected[:2]==(status,b'') and b'missing' in expected[2]
+                for label in ('passwd','group'):
+                    path = Path('/etc')/label
+                    original = path.read_bytes(),path.stat().st_ino
+                    with boundary.input_fixture(path) as inode:
+                        got = boundary.fifo_readers(cmd,path,env,subprocess.DEVNULL)
+                        same = path.is_fifo() and path.stat().st_ino==inode
+                    record(name,f'{i}-{label}',valid and got==expected and same and snapshot()==before and
+                           (path.read_bytes(),path.stat().st_ino)==original,got)

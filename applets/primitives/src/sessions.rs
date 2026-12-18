@@ -215,7 +215,7 @@ pub fn pinky(args: &[&[u8]]) -> Result<(), String> {
     let idle = !f(b'q');
     let long = opt.flags.iter().rev().find(|&&c| c == b'l' || c == b's') == Some(&b'l');
     let passwd = if full || long {
-        Sys::named_read(b"/etc/passwd").unwrap_or_default()
+        Sys::config_bytes(b"/etc/passwd").unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -411,7 +411,7 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
     let zone = local_zone(&sys);
     let now = Sys::wall_time().map_err(|_| "cannot read clock")?.0;
     let inferred_boot = if live {
-        Sys::named_read(b"/proc/stat").ok().and_then(|data| {
+        Sys::config_bytes(b"/proc/stat").ok().and_then(|data| {
             data.split(|&c| c == b'\n').find_map(|l| {
                 core::str::from_utf8(l.strip_prefix(b"btime ")?)
                     .ok()?
@@ -423,7 +423,7 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
         None
     };
     let devices = LoginDevices::pin();
-    let tty_gid = Sys::named_read(b"/etc/group")
+    let tty_gid = Sys::config_bytes(b"/etc/group")
         .ok()
         .and_then(|data| lookup_group_by_name(&data, b"tty"));
     let mut boot = None;

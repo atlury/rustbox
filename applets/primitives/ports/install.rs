@@ -377,7 +377,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     }
 
     let owner_uid = if let Some(ospec) = owner_spec {
-        let passwd = Sys::named_read(b"/etc/passwd").unwrap_or_default();
+        let passwd = Sys::config_bytes(b"/etc/passwd").unwrap_or_default();
         let Some(u) = lookup_passwd_by_name(&passwd, ospec)
             .map(|e| e.uid)
             .or_else(|| parse_u32_id(ospec))
@@ -391,7 +391,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
     };
 
     let group_gid = if let Some(gspec) = group_spec {
-        let group_db = Sys::named_read(b"/etc/group").unwrap_or_default();
+        let group_db = Sys::config_bytes(b"/etc/group").unwrap_or_default();
         let Some(g) = lookup_group_by_name(&group_db, gspec).or_else(|| parse_u32_id(gspec))
         else {
             emit_path_err(sys, program_name, b"invalid group ", gspec, None, locale);

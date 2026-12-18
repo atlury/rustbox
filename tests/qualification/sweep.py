@@ -34,7 +34,7 @@ def prepare(root,arch,binaries,pkgs,*,suite=None):
         shutil.copy(Path(__file__).with_name(script),root)
     flags = {'branches':'--sed-branch-input','compression':'--compression-operations','workers':'--codec-workers',
              'sync':'--sync-operations','yes':'--yes-operations','echo':'--echo-operations','decimal':'--decimal-operations','hexfloat':'--hexfloat-operations',
-             'hexargs':'--hexfloat-arguments','terminal':'--terminal-operations','cat':'--cat-operations','sum':'--sum-operations','tsort':'--tsort-operations','slots':'--map-slots','rev':'--rev-operations','hostid':'--hostid-operations','mcookie':'--mcookie-operations','users':'--users-operations','uptime':'--uptime-operations','zones':'--zone-inputs','utmpdump':'--utmpdump-operations','logname':'--logname-operations','sleep':'--sleep-operations','radix':'--radix-operations','codec':'--codec-options',
+             'hexargs':'--hexfloat-arguments','terminal':'--terminal-operations','cat':'--cat-operations','sum':'--sum-operations','tsort':'--tsort-operations','slots':'--map-slots','rev':'--rev-operations','hostid':'--hostid-operations','mcookie':'--mcookie-operations','accounts':'--account-inputs','users':'--users-operations','uptime':'--uptime-operations','zones':'--zone-inputs','utmpdump':'--utmpdump-operations','logname':'--logname-operations','sleep':'--sleep-operations','radix':'--radix-operations','codec':'--codec-options',
              'context':'--context-operations','printenv':'--printenv-operations','nproc':'--nproc-operations'}
     run = ('    python3 -u /effects.py /"$mode"/usr/bin '+flags[suite] if suite else
            '    python3 /dns.py /"$mode"/usr/bin /reference.json\n'
@@ -144,7 +144,7 @@ def integration(arch):
 build = inventory(stage)
 with ThreadPoolExecutor(2) as pool:
     results = dict(zip(arches,pool.map(direct,arches)))
-    for suite in ('branches','compression','workers','sync','yes','echo','decimal','hexfloat','hexargs','terminal','cat','sum','tsort','slots','rev','hostid','mcookie','users','uptime','zones','utmpdump','logname','sleep','radix','codec','context','printenv','nproc'):
+    for suite in ('branches','compression','workers','sync','yes','echo','decimal','hexfloat','hexargs','terminal','cat','sum','tsort','slots','rev','hostid','mcookie','accounts','users','uptime','zones','utmpdump','logname','sleep','radix','codec','context','printenv','nproc'):
         list(pool.map(supplemental,arches,[suite]*len(arches)))
     list(pool.map(integration,arches))
 for suite in ('archive','kernel'):

@@ -4264,7 +4264,7 @@ _37 = &mut _38; _36 = <Rev<core::slice::Iter<'_, u8>> as Iterator>::find::<{clos
 _35 = &_36; _34 = <core::option::Option<&u8> as PartialEq>::eq(move _35, const sessions::pinky::promoted[0]) -> [return: bb33, unwind unreachable];
 switchInt(copy _19) -> [0: bb34, otherwise: bb35];
 switchInt(copy _34) -> [0: bb38, otherwise: bb112];
-_44 = const b"/etc/passwd" as &[u8] (PointerCoercion(Unsize, Implicit)); _43 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _44) -> [return: bb36, unwind unreachable];
+_44 = const b"/etc/passwd" as &[u8] (PointerCoercion(Unsize, Implicit)); _43 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _44) -> [return: bb36, unwind unreachable];
 _42 = core::result::Result::<alloc::vec::Vec<u8>, i32>::unwrap_or_default(move _43) -> [return: bb37, unwind unreachable];
 switchInt(copy _34) -> [0: bb44, otherwise: bb39];
 _42 = alloc::vec::Vec::<u8>::new() -> [return: bb44, unwind unreachable];
@@ -4341,7 +4341,7 @@ goto -> bb109;
 drop(_2) -> [return: bb110, unwind unreachable];
 goto -> bb111;
 return;
-_44 = const b"/etc/passwd" as &[u8] (PointerCoercion(Unsize, Implicit)); _43 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _44) -> [return: bb113, unwind unreachable];
+_44 = const b"/etc/passwd" as &[u8] (PointerCoercion(Unsize, Implicit)); _43 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _44) -> [return: bb113, unwind unreachable];
 _42 = core::result::Result::<alloc::vec::Vec<u8>, i32>::unwrap_or_default(move _43) -> [return: bb114, unwind unreachable];
 goto -> bb39;
 
@@ -4549,13 +4549,13 @@ _71 = discriminant(_68); switchInt(move _71) -> [0: bb78, 1: bb79, otherwise: bb
 _183 = copy (((_68 as Continue).0: (i64, i64)).0: i64); _184 = copy (((_68 as Continue).0: (i64, i64)).1: i64); _67 = copy _183; switchInt(copy _181) -> [0: bb82, otherwise: bb81];
 _72 = copy ((_68 as Break).0: core::result::Result<core::convert::Infallible, &str>); _0 = <core::result::Result<(), alloc::string::String> as FromResidual<core::result::Result<Infallible, &str>>>::from_residual(move _72) -> [return: bb80, unwind unreachable];
 goto -> bb168;
-_76 = const b"/proc/stat" as &[u8] (PointerCoercion(Unsize, Implicit)); _75 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _76) -> [return: bb83, unwind unreachable];
+_76 = const b"/proc/stat" as &[u8] (PointerCoercion(Unsize, Implicit)); _75 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _76) -> [return: bb83, unwind unreachable];
 _73 = const core::option::Option::<i64>::None; goto -> bb86;
 _74 = core::result::Result::<alloc::vec::Vec<u8>, i32>::ok(move _75) -> [return: bb84, unwind unreachable];
-_73 = core::option::Option::<alloc::vec::Vec<u8>>::and_then::<i64, {closure@applets/primitives/src/sessions.rs:414:54: 414:60}>(move _74, const ZeroSized: {closure@applets/primitives/src/sessions.rs:414:54: 414:60}) -> [return: bb85, unwind unreachable];
+_73 = core::option::Option::<alloc::vec::Vec<u8>>::and_then::<i64, {closure@applets/primitives/src/sessions.rs:414:56: 414:62}>(move _74, const ZeroSized: {closure@applets/primitives/src/sessions.rs:414:56: 414:62}) -> [return: bb85, unwind unreachable];
 goto -> bb86;
 _77 = LoginDevices::pin() -> [return: bb87, unwind unreachable];
-_81 = const b"/etc/group" as &[u8] (PointerCoercion(Unsize, Implicit)); _80 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _81) -> [return: bb88, unwind unreachable];
+_81 = const b"/etc/group" as &[u8] (PointerCoercion(Unsize, Implicit)); _80 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::config_bytes(move _81) -> [return: bb88, unwind unreachable];
 _79 = core::result::Result::<alloc::vec::Vec<u8>, i32>::ok(move _80) -> [return: bb89, unwind unreachable];
 _78 = core::option::Option::<alloc::vec::Vec<u8>>::and_then::<u32, {closure@applets/primitives/src/sessions.rs:428:19: 428:25}>(move _79, const ZeroSized: {closure@applets/primitives/src/sessions.rs:428:19: 428:25}) -> [return: bb90, unwind unreachable];
 _82 = const core::option::Option::<i64>::None; _83 = alloc::vec::Vec::<sessions::Row>::new() -> [return: bb91, unwind unreachable];

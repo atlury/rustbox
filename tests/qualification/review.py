@@ -273,6 +273,7 @@ logname_cases.check(sweep,binaries)
 primitive_cases.check(sweep,binaries)
 primitive_cases.slots(sweep,binaries)
 users_cases.check(sweep,binaries)
+users_cases.check_accounts(sweep,binaries)
 users_cases.check_dump(sweep,binaries)
 users_cases.check_uptime(sweep,binaries)
 zone_cases.check(sweep,binaries)
@@ -540,6 +541,13 @@ for name,group in sorted(rows.items()):
     if name in ('users','who','uptime','pinky','logname','rustbox-env','rustbox-primitives'):
         regular.append('ignored login records with only ASCII whitespace in the user field')
         fault += ' + late session read failure before buffered output'
+    if name in users_cases.account_names or name in ('rustbox-fs','rustbox-env','rustbox-primitives'):
+        progress += ' + account lookups rejected passwd and group FIFOs without a writer'
+    if name in ('who','rustbox-env','rustbox-primitives'):
+        progress += ' + who avoided implicit group and boot-time FIFO waits'
+    if name in ('pinky','rustbox-env','rustbox-primitives'):
+        progress += ' + pinky avoided an implicit password database FIFO wait'
+        race += ' + pinky kept the pinned account record during path replacement'
     if name in zone_cases.names:
         progress += ' + skipped a localtime FIFO without a writer'
     if name in ('date','rustbox-env','rustbox-primitives'):

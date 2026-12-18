@@ -276,7 +276,7 @@ impl Sys {
         if path != b"/etc/localtime" {
             return Self::zone_file(path);
         }
-        super::read_contents(stream::Operand::explicit(path).open_regular()?)
+        Self::config_bytes(path)
     }
     pub fn touch_inputs(
         &mut self,
@@ -496,6 +496,10 @@ impl Sys {
         } else {
             Err(errno())
         }
+    }
+    /// Implicit configuration has no cooperating stream writer.
+    pub fn config_bytes(path: &[u8]) -> Result<Vec<u8>, i32> {
+        super::read_contents(stream::Operand::explicit(path).open_regular()?)
     }
 }
 pub(super) fn attr_bytes(
