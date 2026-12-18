@@ -1,0 +1,22 @@
+rustbox_primitives selectSession fn users::{closure#0}(_1: &mut {closure@applets/primitives/src/login.rs:108:23: 108:26}, _2: login::Record<'_>) -> () {
+_3 = copy (_2.6: &[u8]); _4 = copy (_2.4: i32); _6 = &_2; _5 = login::Record::<'_>::user_session(move _6) -> [return: bb1, unwind unreachable];
+switchInt(move _5) -> [0: bb13, otherwise: bb2];
+_18 = no_retag copy ((*_1).0: &bool); _7 = copy (*_18); switchInt(move _7) -> [0: bb6, otherwise: bb3];
+_8 = Le(copy _4, const 0_i32); switchInt(move _8) -> [0: bb4, otherwise: bb6];
+_9 = rustbox_sys::primitives::Sys::session_exists(move _4) -> [return: bb5, unwind unreachable];
+switchInt(move _9) -> [0: bb14, otherwise: bb6];
+_13 = core::slice::<impl [u8]>::iter(copy _3) -> [return: bb7, unwind unreachable];
+_12 = &mut _13; _11 = <core::slice::Iter<'_, u8> as Iterator>::rposition::<{closure@applets/primitives/src/login.rs:112:49: 112:53}>(move _12, const ZeroSized: {closure@applets/primitives/src/login.rs:112:49: 112:53}) -> [return: bb8, unwind unreachable];
+_10 = core::option::Option::<usize>::map_or::<usize, {closure@applets/primitives/src/login.rs:112:75: 112:78}>(move _11, const 0_usize, const ZeroSized: {closure@applets/primitives/src/login.rs:112:75: 112:78}) -> [return: bb9, unwind unreachable];
+_19 = no_retag copy ((*_1).1: &mut alloc::vec::Vec<alloc::vec::Vec<u8>>); _17 = RangeTo::<usize> { end: copy _10 }; _16 = <[u8] as Index<RangeTo<usize>>>::index(move _3, move _17) -> [return: bb10, unwind unreachable];
+_15 = alloc::slice::<impl [u8]>::to_vec(move _16) -> [return: bb11, unwind unreachable];
+_14 = alloc::vec::Vec::<alloc::vec::Vec<u8>>::push(move _19, move _15) -> [return: bb12, unwind unreachable];
+goto -> bb14;
+goto -> bb14;
+return;
+
+rustbox_primitives nonSpace fn users::{closure#0}::{closure#0}(_1: &mut {closure@applets/primitives/src/login.rs:112:49: 112:53}, _2: &u8) -> bool {
+_3 = copy (*_2); _0 = Ne(copy _3, const 32_u8); return;
+
+rustbox_primitives endIndex fn users::{closure#0}::{closure#1}(_1: {closure@applets/primitives/src/login.rs:112:75: 112:78}, _2: usize) -> usize {
+_0 = Add(copy _2, const 1_usize); return;

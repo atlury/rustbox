@@ -75,6 +75,9 @@ for fmt in 'base32 base32hex base64 base64url base16 base2lsbf base2msbf z85 bas
             for op in ('encode','decode'):
                 partial.add((entry,' '.join((*rest,fmt,op))))
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
+    name,*args = (prefix+'users').split()
+    for op in ('live sessions','named session file'):
+        partial.add((name,' '.join((*args,op))))
     name,*args = (prefix+'logname').split()
     partial.add((name,' '.join((*args,'terminal login fallback'))))
     name,*args = (prefix+'sleep').split()
@@ -109,7 +112,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=776 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=784 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=199 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -140,6 +143,8 @@ with TemporaryDirectory() as tmp:
     controls.extend(('processorspath',claim) for claim in (
         'confine lookup installed presentCount nproc sparse independent cpuInput quotaCount hierarchy '
         'positive cpuLimit minimum maximumMode threads rounding ancestors progress bounds cli strict digitStep saturated').split())
+    controls.extend(('userspath',claim) for claim in (
+        'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())
     controls.extend(('lognamepath',claim) for claim in (
         'session loginArg logname first retained isolated').split())
     controls.extend(('decimalpath',claim) for claim in (

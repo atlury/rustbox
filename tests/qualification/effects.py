@@ -73,6 +73,12 @@ if sys.argv[2:]==['--decimal-operations']:
     print('DECIMAL_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--users-operations']:
+    import users_cli
+    users_cli.check(stage,workspace,files,snapshot,record,env)
+    print('USERS_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--logname-operations']:
     import logname_cli
     logname_cli.check(stage,workspace,files,snapshot,record,env)

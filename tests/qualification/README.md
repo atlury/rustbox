@@ -304,7 +304,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 464 incomplete or misattributed reports.
+to check rejection of 482 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -348,8 +348,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn and suppresses each referenced
-proof on each architecture. The 296 distinct references on this candidate
-give 599 incomplete reviews. Every removal must prevent publication.
+proof on each architecture. The 306 distinct references on this candidate
+give 619 incomplete reviews. Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
 removing `components.ordered` still allowed the path decisions because
@@ -358,8 +358,8 @@ also masked by `syncpath.options`. Both errors reproduced on both
 architectures. The corrected reader rejected each removal with the
 unrelated proof left intact. On the previous 288 references, the 583
 controls passed and the 772 rows retained their original decisions.
-The two new exponent proofs and six terminal login proofs each add
-one control per architecture.
+The two exponent proofs, six terminal login proofs and ten session
+listing proofs each add one control per architecture.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -392,19 +392,57 @@ scoped inventories. The 30 processor and 39 echo contracts reached
 through three multicall names leave the other operations of those
 dispatchers open.
 
-The 283 partial rows cover four [staged outputs](#staged-outputs)
+The 291 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
 48 [parallel encodes](#compression-workers),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
-[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields) and
-four for [terminal login fallback](#terminal-login-fallback).
+[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
+four for [terminal login fallback](#terminal-login-fallback) and eight
+for [session listings](#session-listings).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 294 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
+
+### Session listings
+
+The [users checks](users_cli.py) run in the disposable guest with an
+unused `/var/run/utmp`. Invoke `--users-operations` for each installation.
+Exercise `users` directly, through `rustbox-env`, through
+`rustbox-primitives` and through both. The [reader](users_cases.py)
+requires 20 results per route and the corresponding executable digests.
+All 320 checks passed at `c4c4f964`.
+
+For live sessions an absent database is empty. A missing explicit file
+is an error. Use type 7 records with nonempty names. For the default
+file omit sessions whose positive PID is absent. With an explicit file
+retain those sessions even when naming the default path. Test a live
+parent, an impossible positive PID and nonpositive IDs. Check sorted
+bytes, duplicates, trailing space removal, embedded NUL, a full field,
+non-UTF-8 input and an option-like filename after `--`. Compare exact
+status, stdout, stderr, database contents and workspace. Check failures
+at the first write, a space, partway through a name and the newline.
+A file limit must leave exactly the accepted prefix.
+
+Feed one record and 57 bytes of a second through `/proc/self/fd/0`.
+Observe an empty input pipe and the reader waiting in `read` on fd 0.
+Require another listing to finish and both output pipes to remain empty.
+Completing the input must produce both names in order. Closing it early
+must report truncation with no listing. Separately block a live reader
+in `write`, replace the database and require a second reader to finish
+with the replacement contents. Drain the pipe for the original result
+or disconnect the reader and check the broken pipe error.
+
+Assume the same ABI as the [terminal tests](#terminal-login-fallback),
+stable PID observations, a finite stream, fair scheduling, procfs and
+serviced I/O. The [compiled checks](../release-mir/README.md#session-listings)
+cover selection, sequencing and individual output decisions. All four
+decisions remain open. Concurrent in-place edits, PID reuse, other
+probe failures, ambiguous blank names, allocation failures and general
+stream progress still need review.
 
 ### Terminal login fallback
 

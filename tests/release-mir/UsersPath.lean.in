@@ -1,0 +1,83 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | live | file | openDb | visit | sort | probe | trim | save
+  | name | space | newline | separator | iterate | error | done
+  deriving DecidableEq
+abbrev Trace := List Event
+def keep (byte : Nat) := byte != @pad@
+def endPos (index : Nat) := index + @step@
+def source (zero one : Bool) : Trace := @source@
+def choose (active live nonpositive existsNow : Bool) : Trace := @choose@
+def scan (opened present complete : Bool) : Trace := @scan@
+def send (more sent last ended : Bool) : Trace := @send@
+
+theorem nonSpace (b : Nat) : keep b = decide (b ≠ 32) := by
+  by_cases h : b = 32 <;> simp [keep,h]
+theorem endIndex (i : Nat) (h : i < 32) : endPos i = i+1 ∧ endPos i ≤ 32 := by
+  unfold endPos
+  omega
+
+theorem users : ∀ zero one, source zero one =
+    if zero then [.live,.openDb] else if one then [.file,.openDb] else [.error] := by decide
+
+theorem selectSession : ∀ active live nonpositive existsNow,
+    choose active live nonpositive existsNow =
+      if !active then [] else if live && !nonpositive then
+        if existsNow then [.probe,.trim,.save] else [.probe]
+      else [.trim,.save] := by decide
+
+theorem beforeOutput : ∀ opened present complete, scan opened present complete =
+    if !opened then [.error] else if !present then [.sort,.iterate] else
+    if complete then [.visit,.sort,.iterate] else [.visit,.error] := by decide
+
+theorem delivery : ∀ more sent last ended, send more sent last ended =
+    if !more then [.done] else if !sent then [.name,.error] else
+    [.name,if last then .newline else .space,.separator,if ended then .iterate else .error] := by decide
+
+structure Session where
+  active : Bool
+  nonpositive : Bool
+  existsNow : Bool
+  trimmed : List UInt8
+
+def selected (live : Bool) (r : Session) :=
+  (choose r.active live r.nonpositive r.existsNow).contains .save
+def eligible (live : Bool) (r : Session) :=
+  r.active && (!live || r.nonpositive || r.existsNow)
+def collected (live : Bool) (rows : List Session) :=
+  (rows.filter (selected live)).map Session.trimmed
+
+theorem listing (live : Bool) (rows : List Session) :
+    collected live rows = (rows.filter (eligible live)).map Session.trimmed := by
+  have same : selected live = eligible live := by
+    funext r
+    obtain ⟨a,n,e,_⟩ := r
+    cases a <;> cases n <;> cases e <;> cases live <;> rfl
+  rw [collected,same]
+
+theorem duplicates (live : Bool) (rows : List Session) (sorted : List (List UInt8))
+    (sortPerm : sorted.Perm (collected live rows)) (name : List UInt8) :
+    sorted.count name = ((rows.filter (eligible live)).map Session.trimmed).count name := by
+  rw [← listing]
+  exact sortPerm.count_eq name
+
+theorem independent (old fresh : List Session) :
+    (collected true old, collected true fresh) =
+    ((old.filter (eligible true)).map Session.trimmed,
+     (fresh.filter (eligible true)).map Session.trimmed) := by rw [listing,listing]
+
+-- One iteration consumes one element before re-entering the iterator.
+def drain : Nat → Trace
+  | 0 => send false true false true
+  | n+1 => send true true (n == 0) true ++ drain n
+
+theorem finiteOutput (n : Nat) :
+    (drain n).length = 4*n+1 ∧ (drain n).getLast? = some .done := by
+  induction n with
+  | zero => decide
+  | succ n ih =>
+    rw [drain, List.getLast?_append, ih.2, List.length_append, ih.1]
+    simp [delivery]
+    omega

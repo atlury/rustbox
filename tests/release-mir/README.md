@@ -2498,6 +2498,32 @@ cover the exposed flags, actual bytes, failure channels and interference.
 The proof assumes the caller's directory and terminal bindings remain
 stable as specified there.
 
+### Session listings
+
+The [users reader](users_path.py) checks the ConsoleTools entry and
+[three visitor graphs](UsersPath.mir.in). It projects the default and
+explicit file choices, PID probe conditions, trimming, collection,
+sort entry and one output iteration. The active record predicate comes
+from the [terminal login check](#terminal-login-fallback).
+
+The [ten theorems](UsersPath.lean.in) include preservation of duplicate
+counts under a permutation, independent lists for two input sequences
+and the length and final event of the output trace for a finite list
+with successful writes. A failed scan bypasses sorting and output.
+A failed name write bypasses the separator. Either write failure stops
+the loop. Each target rejects 20 individual changes, including skipping
+a PID probe, emitting after truncation and continuing after a failed
+separator.
+
+Assume correct field decoding, PID probe replies, reverse search,
+bounded slices, a sorted permutation, a faithful iterator and returning
+calls. The proof supplies already trimmed bytes to the list model.
+It checks the last non-space predicate and exclusive end calculation
+separately. The [installed checks](../qualification/README.md#session-listings)
+cover concrete sorting, split reads, blocked output and visible prefixes.
+The model starts from the rows each reader saw and makes no claim of
+an atomic filesystem snapshot.
+
 ### Terminal login fallback
 
 The [reader](logname_path.py) projects three ConsoleTools graphs for

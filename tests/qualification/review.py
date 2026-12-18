@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, logname_cases, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, users_cases, logname_cases, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -252,6 +252,7 @@ echo_cases.check(sweep,binaries)
 decimal_cases.check(sweep,binaries)
 hexfloat_cases.check(sweep,binaries)
 logname_cases.check(sweep,binaries)
+users_cases.check(sweep,binaries)
 sleep_cases.check(sweep,binaries)
 compression_cases.check(sweep,binaries)
 compression_cases.check_workers(sweep,binaries)
@@ -451,6 +452,11 @@ for name,group in sorted(rows.items()):
     if name in ('flock','rustbox-env','rustbox-primitives'):
         race += ' + contended decimal lock wait with a separate file description'
         progress += ' + lock acquired after an observed retry and peer release'
+    if name in ('users','rustbox-env','rustbox-primitives'):
+        regular.append('sorted live and named session listings with duplicates')
+        race += ' + users readers during fragmented input and replacement after the scan'
+        fault += ' + incomplete records and failed name, space and newline writes'
+        progress += ' + users resumed on input completion, EOF, output service or disconnect'
     if name in ('logname','rustbox-env','rustbox-primitives'):
         regular.append('first active session for the input terminal')
         race += ' + independent logname reader after database replacement during blocked output'

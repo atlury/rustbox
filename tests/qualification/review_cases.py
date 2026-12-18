@@ -138,6 +138,21 @@ with TemporaryDirectory() as tmp:
             check(root,'incomplete hexadecimal argument evidence '+arch)
         for item in root.iterdir():
             item.unlink()
+        log = arch+'-users.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('USERS '+arch+' compact 1 rustbox-env ','USERS '+arch+' full 3 rustbox-primitives ',
+                       'users 0-live pass','users 1-explicit pass','users 2-split pass',
+                       'users 3-truncate pass','users 2-middle pass','users 1-resume pass',
+                       'users 0-disconnect pass'):
+            if marker not in source:
+                sys.exit('missing session listing marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete session listing evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-logname.log'
         for item in sweep.iterdir():
             if item.name!=log:

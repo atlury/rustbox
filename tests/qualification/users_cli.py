@@ -1,0 +1,139 @@
+"""Live and named session databases in the disposable Linux guest."""
+from contextlib import ExitStack
+from pathlib import Path
+import fcntl, hashlib, os, resource, signal, subprocess, tempfile, termios, time
+import boundary
+
+
+def check(stage,workspace,files,snapshot,record,env):
+    arch = os.uname().machine
+    size = {'aarch64':400,'x86_64':384}[arch]
+    db = Path('/var/run/utmp')
+    db.parent.mkdir(parents=True,exist_ok=True)
+    if os.path.lexists(db):
+        raise ValueError('requires an unused guest session database')
+
+    def row(name=b'tess',kind=7,pid=0):
+        if len(name)>32:
+            raise ValueError(name)
+        block = bytearray(size)
+        block[:2] = kind.to_bytes(2,'little')
+        block[4:8] = pid.to_bytes(4,'little',signed=True)
+        block[44:44+len(name)] = name
+        return bytes(block)
+
+    def buffered(stream):
+        return int.from_bytes(fcntl.ioctl(stream,termios.FIONREAD,bytes(4)),'little')
+
+    sessions = (row(b'zed  ')+row(b'amy')+row(b'former',8)+row(b'')+row(b'amy')+
+                row(b'gone',pid=2147483647)+row(b'live',pid=os.getpid())+row(b'era',pid=-1))
+    short = b'truncated utmp record\n'
+    with workspace(), open('/dev/full','wb') as full:
+        files()
+        Path('-old').write_bytes(sessions)
+        Path('archive').write_bytes(row(b'next'))
+        before = snapshot()
+        for i,route in enumerate((['users'],['rustbox-env','users'],['rustbox-primitives','users'],
+                                  ['rustbox-primitives','rustbox-env','users'])):
+            exe = stage/route[0]
+            cmd = [exe,*route[1:]]
+            print('USERS',arch,stage.parts[1],i,exe.name,hashlib.sha256(exe.resolve().read_bytes()).hexdigest())
+
+            def test(label,data,output=b'',error=b'',args=(),**opts):
+                with ExitStack() as owned:
+                    if data is not None:
+                        with db.open('xb') as f:
+                            owned.callback(db.unlink)
+                            f.write(data)
+                        inode = db.stat().st_ino
+                    p = subprocess.run([*cmd,*args],env=env,timeout=5,stdin=subprocess.DEVNULL,
+                                       stdout=opts.pop('stdout',subprocess.PIPE),stderr=subprocess.PIPE,**opts)
+                    got = p.returncode,p.stdout or b'',p.stderr
+                    intact = (not db.exists() if data is None else
+                              db.stat().st_ino==inode and db.read_bytes()==data)
+                    want = int(bool(error)),output,error
+                    record('users',f'{i}-{label}',got==want and intact and snapshot()==before,(got,want))
+
+            test('missing',None)
+            test('named-missing',None,error=b'pin login database: Linux errno 2\n',args=[db])
+            test('extra',None,error=b'users: extra operand\n',args=['archive','archive'])
+            test('directory',None,error=b'expected a regular file, FIFO or null device\n',args=['dir'])
+            test('empty',b'')
+            test('inactive',row(kind=6)+row(b'')+row(kind=8))
+            test('live',sessions,b'amy amy era live zed\n')
+            test('explicit',sessions,b'amy amy era gone live zed\n',args=[db])
+            test('dash',None,b'amy amy era gone live zed\n',args=['--','-old'])
+            test('bytes',row(b'\xff')+row(b'a\0tail')+row(b'A')+row(b'x'*32),b'A a '+b'x'*32+b' \xff\n')
+            test('partial',row()[:-1],error=short)
+            test('late',sessions+b'x',error=short,args=[db])
+            test('sink',sessions,error=b'write: Linux errno 28\n',stdout=full)
+            for label,length in (('space',3),('middle',5),('newline',7)):
+                def limit():
+                    signal.signal(signal.SIGXFSZ,signal.SIG_IGN)
+                    resource.setrlimit(resource.RLIMIT_FSIZE,(length,length))
+
+                with tempfile.TemporaryFile() as prefix:
+                    test(label,row(b'zed')+row(b'amy'),error=b'write: Linux errno 27\n',
+                         stdout=prefix,preexec_fn=limit,args=[db])
+                    prefix.seek(0)
+                    if prefix.read()!=b'amy zed\n'[:length]:
+                        raise ValueError('wrong prefix before failed output')
+
+            for label in ('resume','disconnect'):
+                with boundary.deadline(cmd) as held:
+                    with db.open('xb') as f:
+                        held.callback(db.unlink)
+                        f.write(sessions)
+                    reader,writer,pad = boundary.filled(held)
+                    task = held.enter_context(subprocess.Popen(cmd,stdout=writer,stderr=subprocess.PIPE,
+                                                               env=env,restore_signals=False))
+                    held.callback(task.kill)
+                    writer.close()
+                    boundary.stalled(task,'users',1)
+                    with tempfile.NamedTemporaryFile(dir=db.parent,delete=False) as replacement:
+                        replacement.write(row(b'next'))
+                    os.replace(replacement.name,db)
+                    peer = subprocess.run(cmd,env=env,capture_output=True,timeout=4)
+                    if label=='resume':
+                        data = boundary.drain(reader,pad)
+                        want = 0,b'amy amy era live zed\n',b''
+                    else:
+                        reader.close()
+                        data = b''
+                        want = 1,b'',b'write: Linux errno 32\n'
+                    _,err = task.communicate(timeout=4)
+                    got = task.returncode,data,err
+                    other = peer.returncode,peer.stdout,peer.stderr
+                    ok = got==want and other==(0,b'next\n',b'') and db.read_bytes()==row(b'next')
+                    record('users',f'{i}-{label}',ok and snapshot()==before,(got,want,other))
+
+            for label in ('split','truncate'):
+                with boundary.deadline(cmd) as held:
+                    reader,writer = boundary.pipe(held)
+                    first = row(b'zed')+row(b'amy')[:57]
+                    if writer.write(first)!=len(first):
+                        raise ValueError('short fixture write')
+                    task = held.enter_context(subprocess.Popen([*cmd,'/proc/self/fd/0'],env=env,stdin=reader,
+                                                               stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+                    held.callback(task.kill)
+                    reader.close()
+                    call = '63' if arch=='aarch64' else '0'
+                    while buffered(writer) or not boundary.waiting(task.pid,call,0):
+                        if task.poll() is not None:
+                            raise ValueError((task.returncode,task.communicate()))
+                        time.sleep(.001)
+                    peer = subprocess.run([*cmd,'archive'],env=env,capture_output=True,timeout=4)
+                    if buffered(task.stdout) or buffered(task.stderr) or not boundary.waiting(task.pid,call,0):
+                        raise ValueError('reader emitted early or left its wait')
+                    if label=='split':
+                        if writer.write(row(b'amy')[57:])!=size-57:
+                            raise ValueError('short fixture completion')
+                        want = 0,b'amy zed\n',b''
+                    else:
+                        want = 1,b'',short
+                    writer.close()
+                    out,err = task.communicate(timeout=4)
+                    got = task.returncode,out,err
+                    other = peer.returncode,peer.stdout,peer.stderr
+                    ok = got==want and other==(0,b'next\n',b'')
+                    record('users',f'{i}-{label}',ok and snapshot()==before,(got,want,other))
