@@ -293,13 +293,30 @@ def contracts(name,covered):
                                 ('open',value),('open','output.scheduledReplies'),
                                 ('open',stream+' file-results.write_all_sys_failure'),
                                 ('open',stream+' output.servicedWrite file-results.write_all_sys_bound'))
-        if name=='nproc':
-            yield '--all with restricted affinity','Processor counts',(
+        for route in (('nproc',),('rustbox-env','nproc'),('rustbox-primitives','nproc'),
+                      ('rustbox-primitives','rustbox-env','nproc')):
+            if name!=route[0]:
+                continue
+            prefix = ''.join(word+' ' for word in route[1:])
+            yield prefix+'--all with restricted affinity','Processor counts',(
                 ('open','processorspath.confine processorspath.lookup processorspath.nproc '
                         'processorspath.presentCount processorspath.sparse processorspath.independent'),
                 ('open','processorspath.independent output.scheduledReplies'),
                 ('open','processorspath.installed processorspath.nproc file-results.write_all_sys_failure'),
                 ('open','processorspath.installed processorspath.presentCount output.servicedWrite'))
+            yield prefix+'available with cgroup v2 quotas','Processor counts',(
+                ('open','processorspath.lookup processorspath.quotaCount processorspath.hierarchy '
+                        'processorspath.cpuLimit processorspath.rounding processorspath.ancestors'),
+                ('open','processorspath.cpuInput processorspath.confine output.scheduledReplies'),
+                ('open','processorspath.positive processorspath.cpuLimit processorspath.cpuInput '
+                        'processorspath.quotaCount processorspath.nproc file-results.write_all_sys_failure'),
+                ('open','processorspath.progress processorspath.hierarchy output.servicedWrite'))
+            yield prefix+'OpenMP bounds and --ignore','Processor counts',(
+                ('open','processorspath.nproc processorspath.minimum processorspath.maximumMode '
+                        'processorspath.threads processorspath.bounds'),
+                ('open','processorspath.confine output.scheduledReplies'),
+                ('open','processorspath.threads processorspath.nproc file-results.write_all_sys_failure'),
+                ('open','processorspath.threads output.servicedWrite'))
         if name=='sed':
             yield 'undefined branch before input','Branch input',(
                 ('open','sedbranch.driver sedbranch.compile sedbranch.finish'),

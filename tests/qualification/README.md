@@ -170,12 +170,18 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `2833544c`, all four installations passed the direct checks and
+At `338a341e`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
-byte. The [toolchain replay](../toolchain/README.md#production-qualification)
+byte. Against `2833544c`, the sixteen changed hashes belonged to
+`rustbox-primitives`, `awk`, `m4` and `sed` in the four installations.
+The [toolchain replay](../toolchain/README.md#production-qualification)
 passed 561 cases per installation. The original archive comparison
-has 28 historical differences per installation. During parallel validation
+has 28 historical differences per installation. All 3,444 adjusted cases
+passed. The two archive campaigns ran one architecture at a time with
+unchanged deadlines. Neither recorded a new timeout.
+
+During parallel validation
 at `5dca0bb8`, compact x86_64 `linux_mktemp` reached the 20-second
 deadline with status 124.
 Repeating the unmodified x86_64 suite with the same binaries and
@@ -281,7 +287,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 259 incomplete or misattributed reports.
+to check rejection of 277 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -325,7 +331,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn and suppresses 193 proof results
-on each architecture. All 393 incomplete reviews must be rejected.
+on each architecture. All 417 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -345,19 +351,19 @@ on each architecture. All 393 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `2833544c` executable set, 107 contracts pass all four checks.
+On the `338a341e` executable set, 107 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
 [repeated output](#repeated-output) covers seven,
 [directory and terminal observations](#directory-and-terminal-observations)
 cover 18 and [environment output](#environment-output) covers ten.
-The 230 partial rows cover four [staged outputs](#staged-outputs)
+The 241 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
 48 [parallel encodes](#compression-workers), 88 [encoding operations](#encoding-pipes)
-and one [processor count](#processor-counts).
+and twelve [processor count operations](#processor-counts).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 296 names in 31 families with incomplete inventories.
@@ -379,29 +385,81 @@ samples the present CPU list before confinement. On these musl targets
 both previous sysconf queries reflected process affinity. Keeping the
 available and installed samples separate lets the [command](../../applets/primitives/ports/nproc.rs)
 select the right one. All 32 failures now pass. The
-[guest](nproc_cli.py) runs 136 checks per installation. The
+[guest](nproc_cli.py) runs 352 checks per installation. The
 [review](nproc_cases.py) requires their exact sequence, provider hashes,
 and completion for both profiles on each architecture.
+
+At `2833544c`, setting `OMP_NUM_THREADS=1` on two available CPUs
+incorrectly reduced the count to one. An unlimited leaf below a parent
+with `cpu.max` of `100000 100000` reported two CPUs. Invalid lists such
+as `7,0` supplied a minimum, and even a truncated quota with an OpenMP
+override produced a successful count. The expanded suite reproduced
+80 failures per installation. At `338a341e` all 1,408 checks pass,
+including those 320 failures. The twelve partial rows track three
+operations across direct, environment, primitives and nested invocation.
+
+Run `python3 tests/qualification/nproc_parsers.py` on a 64-bit host.
+It extracts four pure Rust functions and compares their results with
+Python integer, interval and grammar checks on 172,968 inputs per build.
+Both optimized builds pass, with overflow checks enabled and disabled.
+The cases include every byte as a suffix, short strings over a fixed
+alphabet and quota, range and list pairs around numeric limits.
+
+Run `python3 tests/qualification/nproc_hierarchy.py` to check the Rust
+quota walk with a scripted reader and affinity of nine. Both overflow
+configurations pass all 6,561 four-level combinations and 17 boundary
+cases. The reader checks the exact sequence of paths and read limits.
+It rejects both missing and unexpected reads. The deepest case visits
+2,037 files, with the first path occupying 4,094 bytes before its NUL.
+These checks assume already pinned file results. The two-CPU guests
+exercise actual procfs, cgroup v2 and descriptor reads.
 
 * **Correctness.** A complete Linux list consists of increasing disjoint
   nonnegative IDs or inclusive ranges, separated by commas and terminated
   by LF. Count only IDs in the list. For example, `0,2-4,19,24-26` describes eight CPUs. The installed
   sample bypasses the OpenMP settings. Subtract the requested exclusion
   count and return at least one when a valid count is available.
+
+  The default starts with the affinity count. Walk the unified cgroup
+  from leaf to visible root, taking the minimum of the current count
+  and each finite quota divided by its period, rounded up. A fractional
+  CPU permits a worker for the remainder. An unlimited child still has
+  its parent's ceiling. A positive `OMP_NUM_THREADS` minimum can raise
+  the resulting count. Apply `OMP_THREAD_LIMIT` last among these bounds,
+  so it wins a conflict. Then apply `--ignore`.
+
+  This follows the advertised minimum even when GNU behaves differently.
+  On a host with 18 available CPUs, GNU coreutils 9.12 reported 1 for
+  `OMP_NUM_THREADS=1`, 5 for `OMP_NUM_THREADS=5,xxx` and 1 for
+  `OMP_THREAD_LIMIT=1,3`. Rustbox keeps the available count in all
+  three situations. Accept one or more positive decimal u64 values
+  with surrounding ASCII whitespace in the minimum list and use the
+  first. Accept only a single positive maximum. Ignore an invalid
+  setting in its entirety to avoid applying a partial instruction.
 * **Races.** Each child has its own affinity and holds its own samples.
   A child restricted to CPU 0 reports one while a second caller restricted
   to CPU 1 waits for output and subsequently reports two with `--all`.
   This assumes independent streams and a stable CPU topology during the
-  sample. A snapshot need not describe a later hotplug event.
+  sample. A snapshot need not describe a later hotplug event. The guest
+  changes membership only for children and checks both quotas and the
+  caller's membership afterward. Each quota file is pinned separately.
+  There is no atomic snapshot across files.
 * **Faults.** Missing sysfs, malformed or truncated ranges, IDs above
   2,147,483,647 and reads over 65,536 bytes leave the installed count
   unknown. Reporting a made-up count could misconfigure a caller, so
   `--all` emits a diagnostic, no stdout and status 1. Ordinary queries
   still work. Tests use a private empty root and temporary file mounts
   in disposable guests. They verify restoration, workspace contents,
-  diagnostics and a failed write to `/dev/full`.
+  diagnostics and a failed write to `/dev/full`. Missing procfs or an
+  absent controller leaves the affinity count in effect. A hard error
+  opening a quota, a malformed `cpu.max` or reads beyond 4,096 bytes
+  invalidate the available count. The membership limit is 65,536 bytes.
+  An unavailable count fails with status 1 and no stdout even when
+  OpenMP specifies a minimum. This failure leaves `--all` independent.
 * **Deadlocks.** The parser consumes one byte per step and never iterates
-  through a numeric range. The pinned regular input and output require
+  through a numeric range. Each ancestor step removes at least one
+  path byte. Scanning stops at the mount root or a failed sample.
+  The pinned regular input and output require
   eventual service or error under fair scheduling. The tests confirm the
   blocked writer completes after draining and that its peer can finish
   first.
@@ -409,10 +467,13 @@ and completion for both profiles on each architecture.
 The [compiled checks](../release-mir/README.md#processor-counts) cover
 sample selection, interval arithmetic and output decisions. They assume
 a readable, stable sysfs with working descriptor reopening via procfs,
-sufficient memory and normal kernel reads. The full inventory and all
-four general guarantees remain open. They still need coverage of CPU
-quotas, the OpenMP minimum and limit rules, processor changes during
-sampling and combinations of option parsing with delivery failures.
+sufficient memory and normal kernel reads. The quota checks assume a
+stable unified mount at `/sys/fs/cgroup` with membership paths relative
+to that root, no embedded line breaks and visible ancestors. They assume
+a working affinity query. Legacy controllers, other mount layouts,
+hidden ancestors, migration, hotplug, changing quotas and combinations
+of option parsing with delivery failures remain open. The inventory
+and four general guarantees are incomplete.
 
 ### Environment output
 
