@@ -156,7 +156,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,749 | 3,737 |
+| Direct checks in [effects.py](effects.py) | 3,761 | 3,749 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | Extra lexical outputs replayed in four pairs each | 15 | 15 |
@@ -170,12 +170,17 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `83b729d7`, all four installations passed the direct checks and
+At `f67781bd`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
 byte. The [toolchain replay](../toolchain/README.md#production-qualification)
 passed 561 cases per installation. The original archive comparison
-still has 28 differences per installation.
+still has 28 differences per installation. In the first run under
+concurrent builds and proofs, compact x86_64 also reached the 20-second
+deadline for `compression_aliases`. The isolated x86_64 replay passed
+that script in both profiles with the same binaries and deadline.
+The timeout remains a separate observation. The replay cannot establish
+progress under arbitrary load.
 
 Every installed name must have a separate boundary case. These cover missing
 operands or files, malformed data, rejected actions and valid limits. Each
@@ -253,7 +258,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 66 incomplete or misattributed reports.
+to check rejection of 70 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -296,8 +301,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 79 proof results
-on each architecture. All 165 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 80 proof results
+on each architecture. All 167 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -317,12 +322,12 @@ on each architecture. All 165 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `83b729d7` executable set, 64 contracts pass all four checks.
+On the `f67781bd` executable set, 64 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers the other
-41. Eight partial rows cover [staged outputs](#staged-outputs) for
-`cp`, `mv`, `install` and `ginstall`, plus four [move operations](#move-identity)
-for non-directories, directories, mixed-mount regular files and exchange.
+41. Nine partial rows cover [staged outputs](#staged-outputs) for
+`cp`, `mv`, `install` and `ginstall`, plus five [move operations](#move-identity)
+for non-directories, directories, mixed-mount files and trees, and exchange.
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 301 names in 31 families with incomplete inventories.
@@ -523,20 +528,22 @@ the disposable guest. Repeat with `/compact/usr/bin`. The table gives
 failures per installation on both architectures and profiles. A dash
 means this campaign did not run that option on the older build.
 
-| Guest option | Cases | `3f360138` | `802e23f7` | `15d4529a` | `83b729d7` |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `--move-identity` | 12 | 8 | 0 | 0 | 0 |
-| `--move-entries` | 8 | 6 | 0 | 0 | 0 |
-| `--move-rebind` | 6 | 3 | 0 | 0 | 0 |
-| `--move-batches` | 5 | 5 | 5 | 1 | 0 |
-| `--move-exchange` | 6 | — | 4 | 0 | 0 |
-| `--move-mixed` | 4 | — | 4 | 4 | 0 |
-| `--move-peers` | 8 | — | 8 | 0 | 0 |
-| `--move-mixed-limits` | 6 | — | — | 6 | 4 |
-| `--move-mixed-rebind` | 6 | — | — | 3 | 0 |
+| Guest option | Cases | `3f360138` | `802e23f7` | `15d4529a` | `83b729d7` | `f67781bd` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `--move-identity` | 12 | 8 | 0 | 0 | 0 | 0 |
+| `--move-entries` | 8 | 6 | 0 | 0 | 0 | 0 |
+| `--move-rebind` | 6 | 3 | 0 | 0 | 0 | 0 |
+| `--move-batches` | 5 | 5 | 5 | 1 | 0 | 0 |
+| `--move-exchange` | 6 | — | 4 | 0 | 0 | 0 |
+| `--move-mixed` | 4 | — | 4 | 4 | 0 | 0 |
+| `--move-peers` | 8 | — | 8 | 0 | 0 | 0 |
+| `--move-mixed-limits` | 6 | — | — | 6 | 4 | 0 |
+| `--move-mixed-rebind` | 6 | — | — | 3 | 0 | 0 |
+| `--move-tree-batch` | 10 | — | — | — | 7 | 2 |
+| `--copy-link-metadata` | 6 | — | — | — | 6 | 6 |
 
-The direct sweep includes all 41 cases from the first six rows. The
-last three rows run separately on each installation.
+The direct sweep includes 53 cases. Run `--move-peers`,
+`--move-tree-batch` and `--copy-link-metadata` separately.
 
 The first six identity cases failed at `1176bd2e`. The expanded
 identity tests also failed eight times at `81627c36`. Check relative,
@@ -640,7 +647,7 @@ failed source each violate the invariant. Withholding completion after
 a failed write deadlocks. This model omits leaf replacements, failed
 cleanup and directory moves.
 
-**Write failure and remaining directory failure.** In the first case
+**Write failure and directory identity.** In the first case
 of each order in `--move-mixed-limits`, cap file size at one byte
 and ignore SIGXFSZ. Require a single write error for the foreign
 destination, status 1 and no stdout. Preserve the foreign source, the
@@ -650,11 +657,38 @@ reported a failed write for the local file.
 
 The other four cases mix a local directory and a foreign file. Perform
 and reverse a native rename to establish the expected state, including
-the child's hard link and the target parent's link count. In either
-order the default command returns success with different inode state.
-With `--no-copy` it refuses both sources. The mixed move policy covers
-only pinned regular files. All four directory failures per installation
-remain open and block qualification.
+the child's hard link and the target parent's link count. At `83b729d7`
+the default command returned success with different inode state in
+both orders. With `--no-copy` it refused both sources. At `f67781bd`
+the pinned local tree receives the destination entry creation and
+file access bits. Creation still requires a matching output slot.
+Both orders pass, including with `--no-copy`. The file size limit and
+prompt cases now run in the direct sweep.
+
+**Nested trees.** In `--move-tree-batch`, the local tree contains a
+hard-linked child under a subdirectory and a dangling link. Repeat the
+foreign write failure in both orders. During a directory overwrite
+prompt replace either or both parents, then accept or decline. Require
+the expected inode identities, intact peer entries and the original
+prompt, streams and status. At `83b729d7` both write cases and all
+three acceptances failed. All eight of these schedules now pass.
+The two remaining cases move a foreign tree containing two links to
+one regular file and a symlink. Both orders preserve the expected
+contents and hard links but emit two metadata errors on success.
+
+### Symlink metadata
+
+Run `--copy-link-metadata` in the same guests as the move table.
+Use a live and a dangling link with fixed nanosecond modification
+time and distinct owner and group. Require clean success, an unchanged
+referent and workspace, the same link text and metadata, and source
+removal only for a move. At both `83b729d7` and `f67781bd`, all six
+cases fail per installation. Both `cp -a` and
+`cp -P --preserve=ownership,timestamps` fail to set times, return 1
+and leave the destination absent. Cross-mount `mv` reports failed
+timestamps and ownership, returns 0 and removes the original link.
+The destination has the wrong ownership and modification time.
+These tests leave access time open because reading a link can update it.
 
 ### Directory-only removal
 
@@ -833,7 +867,7 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 14,972 direct checks,
+The two architectures and two profiles contribute 15,020 direct checks,
 including 9,088 writer pairs and 2,272 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the

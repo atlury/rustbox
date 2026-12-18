@@ -163,6 +163,10 @@ def contracts(name,covered):
                 ('open','movemount.forFiles movemount.otherMount movemount.mixedPin movemount.localFile'),
                 ('open',''),('open','movemount.moveOpen movemount.parentMount copynames.writeOrClose'),
                 ('open','movemount.nextParent movemount.prefixScan'))
+            yield 'directories on mixed mounts','Move identity',(
+                ('open','movemount.forFiles movemount.otherMount movemount.mixedPin movemount.localTree'),
+                ('open',''),('open','movemount.moveOpen movemount.parentMount'),
+                ('open','movemount.nextParent movemount.prefixScan'))
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))

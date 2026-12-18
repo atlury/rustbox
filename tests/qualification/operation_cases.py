@@ -55,11 +55,12 @@ for name,ordinary in {
 passed = {(n,'invalid arguments' if op=='invalid' else op) for n,op in passed}
 partial = {(name,'staged file output') for name in ('cp','mv','install','ginstall')}
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
-                                    'directory rename on one mount','regular files on mixed mounts','--exchange'))
+                                    'directory rename on one mount','regular files on mixed mounts',
+                                    'directories on mixed mounts','--exchange'))
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-{n for n,_ in passed}:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=373 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=374 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=64 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -93,7 +94,7 @@ with TemporaryDirectory() as tmp:
                     ('copyStream','cloneFailure','writeOrClose','copyOne','install','move','fallback'))
     controls.extend(('movemount',claim) for claim in
                     ('parentMount','prepare','forFiles','nextParent','prefixScan','sameMount','failedParent','otherMount',
-                     'mixedPin','localFile','moveOpen','treeRights','filter','move','setExchange','exchangeCall','bothDirections'))
+                     'mixedPin','localFile','localTree','moveOpen','treeRights','filter','move','setExchange','exchangeCall','bothDirections'))
     controls.extend(('linkparents',claim) for claim in
                     ('prepare','slotMiss','firstError','originalErrno','unmatched'))
     controls.extend(('standardpath',claim) for claim in (

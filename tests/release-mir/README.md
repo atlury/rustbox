@@ -565,8 +565,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,320 | 14,320 |
-| Blocks | 276,094 | 276,076 |
-| Blocks in bodies with local checks | 276,094 | 276,076 |
+| Blocks | 276,086 | 276,068 |
+| Blocks in bodies with local checks | 276,086 | 276,068 |
 | Acyclic bodies | 12,452 | 12,453 |
 | Cyclic bodies | 1,868 | 1,867 |
 | Acyclic without local checks | 0 | 0 |
@@ -623,8 +623,8 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,320 | 14,320 |
-| Block and flag combinations | 291,634 | 291,616 |
-| Explicit non-consuming uses including value returns | 234,357 | 234,169 |
+| Block and flag combinations | 291,626 | 291,608 |
+| Explicit non-consuming uses including value returns | 234,361 | 234,173 |
 | Consuming uses including whole drops | 225,926 | 225,916 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
 | Blocks in the 1,766-body subset | 69,726 | 69,713 |
@@ -2075,8 +2075,8 @@ shadow. The guest checked mode 0600 on shadow.
 
 ## Platform operations
 
-The [reader](sysplatform.py) checks 179 graphs, 7,451 ARM64 blocks and
-7,452 x86_64 blocks, with 69 x86_64 graph variants. Of 94 promoted
+The [reader](sysplatform.py) checks 179 graphs, 7,452 ARM64 blocks and
+7,453 x86_64 blocks, with 69 x86_64 graph variants. Of 94 promoted
 constants, one poll list differs on x86_64. The comparison substitutes
 that exact line once. The [claims](Platform.lean.in) include terminal
 settings, publication decisions, partition entry offsets, worker counts
@@ -2092,7 +2092,7 @@ exercise every filesystem or thread interleaving.
 
 ## File and environment bindings
 
-The [reader](filebindings.py) checks 145 graphs, 3,784 blocks and 61
+The [reader](filebindings.py) checks 145 graphs, 3,784 blocks and 59
 promoted constants with 63 x86_64 graph variants and two pointer signature
 changes. In the earlier 141-graph run, Lean rejected 141 altered [local claims](FileBindings.lean.in).
 The graph comparison distinguished 20,944 changes on ARM64 and 20,856
@@ -7209,7 +7209,7 @@ argument of the Linux syscall. The constant check binds the job to
 `Job::Move` and the ordinary rename filter to zero and
 `RENAME_NOREPLACE`.
 
-[Seventeen Lean theorems](MoveMount.lean.in) check the decisions. The
+[Eighteen Lean theorems](MoveMount.lean.in) check the decisions. The
 ordinary move scan starts with destination parents and consumes one
 parent per back edge. An arbitrary finite prefix of equal mount IDs
 preserves the first ID. Exhaustion
@@ -7230,16 +7230,21 @@ For a mixed batch, the first ID belongs to the shared destination.
 The non-directory projection requires a regular file, a saved ID and
 a matching ID on that file's own pin. A failed lookup aborts preparation.
 Adding 16,386 to the read bit gives the same read, write and truncate
-mask as at the destination. The move filter emits the writable open
+mask as at the destination. For a local directory the reader also
+requires the 8,128 entry creation bits. The additional 24,514 bits
+together with existing read and parent rights give the destination
+mask of 32,766. A foreign pin receives neither addition.
+The move filter emits the writable open
 flags only for exclusive creation. Reopening through the descriptor
 directory uses the read-only flags even when copying is enabled.
 These checks cover the selected arguments and branches. They assume
 a sealed filter, no inherited writable source descriptor, the open flag
 ABI and an unchanged binding between the pin and the entry being moved.
 
-Each target rejected 60 changed decisions. These include reading source
+Each target rejected 66 changed decisions. These include reading source
 mounts first, using a different pin, ignoring a lookup error, losing
-the directory bit, ignoring exchange, permitting non-exclusive creation
+the directory bit, skipping local trees in mixed batches, ignoring
+exchange, permitting non-exclusive creation
 and enabling writable descriptor reopens.
 
 Assume the Linux ABI, valid pinned descriptors, returning calls,
@@ -7247,7 +7252,7 @@ reported file types and mount IDs, the decoded option number, iteration
 and job equality contracts. The recursive scan uses the projected step.
 These checks leave effective rights of overlapping rules, filesystem
 behavior and full command refinement open. See [move identity](../qualification/README.md#move-identity)
-for the release tests and remaining mixed-mount failures.
+for the release tests and remaining symlink metadata failures.
 
 ## Copy error destinations
 
@@ -7313,7 +7318,7 @@ unbounded interference. See the [guest observations](../qualification/README.md#
 
 The [reader](slot_reader.py) compares every basic block, closure and promoted constant in the seven path routines with [MIR patterns](Slots.mir.in). It expands the abbreviations on the pattern side, checks field order and substitutes the captured byte values, field projections and error numbers into [Lean definitions](Slots.lean.in). An unrecognized branch, instruction or call stops the check. The translation from each recognized graph to its Lean definition is trusted.
 
-The independent [contract](../../proofs/FileEffects.lean) builds a list of eligible directory and name pairs. The first pair must agree with the early returns in the three Rust loops. For a non-Move write, `writeUsesOutput` requires an actual matching output. The parent search records each directory attempted. Only a missing directory with parent creation enabled can trigger a retry. Neither the root nor the current directory can trigger another retry. The rank drops on each retry, so the number of attempts is at most the initial rank plus one. These results assume each pin operation returns. The pin now supplies
+The independent [contract](../../proofs/FileEffects.lean) builds a list of eligible directory and name pairs. The first pair must agree with the early returns in the three Rust loops. For every write, including moves, `writeUsesOutput` requires an actual matching output. The [file operation reader](file_ops.py) checks the move discriminant and the negated test passed to entry lookup for unlink and the source of rename. Those requests can use input slots on moves. The destination of rename always requires an output. The parent search records each directory attempted. Only a missing directory with parent creation enabled can trigger a retry. Neither the root nor the current directory can trigger another retry. The rank drops on each retry, so the number of attempts is at most the initial rank plus one. These results assume each pin operation returns. The pin now supplies
 the errno directly to the retry test and the failing return.
 
 For the `link` and `ln` jobs, [the reader](link_parents.py) projects the
@@ -7336,7 +7341,7 @@ The trusted boundary includes rustc, the Python MIR reader, standard Rust librar
 
 The filesystem model fixes responses for one operation. It assumes successful allocation, valid slice lengths, descriptor ownership and cleanup, prepared tables and Linux lookup results. `Slot::new` and selection from a supplied table are checked separately. The remaining `Files::prepare` logic, including anchors, descriptor duplication and collection of pins, remains outside the proof. The reader normalizes libc responses to success or an errno using the checked `raw` branch. It recognizes the exact `take` descriptor transfer. It trusts the target libc field layout, device encoding, metadata, descriptor name conversion, proc filesystem and syscall results. The reopening proof checks flags and results including reads from `/dev/null` and refusal to write to that device.
 
-For a stable regular destination, Linux must reject lookup, exclusive creation and rename with a trailing slash. Requests using the bare name remain unconstrained. Under these premises `regularDestinationRefused` proves both an error return and failure of every attempted mutation for create and rename. `noSlotNoMutation` proves both traces empty on a selection failure. `regularOutputSafe` handles either selection result for non-Move jobs when every matching output has the regular-destination property. Inferring unchanged contents requires that failed requests preserve state. Concurrent directory changes and complete cp, mv and install control flow remain outside this proof.
+For a stable regular destination, Linux must reject lookup, exclusive creation and rename with a trailing slash. Requests using the bare name remain unconstrained. Under these premises `regularDestinationRefused` proves both an error return and failure of every attempted mutation for create and rename. `noSlotNoMutation` proves both traces empty on a selection failure. `regularOutputSafe` handles either selection result for every job when every matching output has the regular-destination property. Inferring unchanged contents requires that failed requests preserve state. Concurrent directory changes and complete cp, mv and install control flow remain outside this proof.
 
 The generated proofs cover selected decision logic up to MIR. Proof of the reader, unsafe memory operations, syscall implementations, compiler lowering, complete application control flow and the resulting machine code remain open. The two inventory files measure the scope of this check only. They cannot establish a percentage of system behavior proved.
 
