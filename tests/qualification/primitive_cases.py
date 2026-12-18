@@ -36,9 +36,17 @@ rev_labels = ('empty files help help-sink version version-sink invalid unknown a
               'prefix resume disconnect').split()
 
 
+hostid_labels = [f'truncate-{n}' for n in range(4)]
+hostid_labels.extend('replace zeros ones end extra invalid unknown attached help help-sink version version-sink'.split())
+for order in ('pair','close-first','drain-first','nonblock'):
+    hostid_labels.extend((order,'diagnostic-'+order))
+hostid_labels.append('prefix')
+
+
 def check(sweep,binaries):
-    for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels)]:
-        wrapper = 'rustbox-hash' if name=='sum' else 'rustbox-text'
+    for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels),
+                              ('hostid',100,hostid_labels)]:
+        wrapper = {'sum':'rustbox-hash','hostid':'rustbox-env'}.get(name,'rustbox-text')
         routes = (name,'rustbox-primitives') if name=='rev' else (name,wrapper,'rustbox-primitives','rustbox-primitives')
         for arch in ('aarch64','x86_64'):
             expected = []

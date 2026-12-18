@@ -61,6 +61,12 @@ def files():
     os.link('dst','alias')
 
 
+if sys.argv[2:]==['--hostid-operations']:
+    import hostid_cli
+    hostid_cli.check(stage,workspace,snapshot,record,env)
+    print('HOSTID_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--rev-operations']:
     import rev_cli
     rev_cli.check(stage,workspace,snapshot,record,env)
