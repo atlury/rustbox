@@ -16,7 +16,7 @@ here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import output_path, port_paths, primitive_bytes, startup
-import boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
+import sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
 
@@ -30,7 +30,7 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -140,6 +140,10 @@ def contracts(name,covered):
                        'field subsets','repeated and mixed flags'):
                 yield decision(op,logic,output=True,ordinary=True)
     else:
+        if name=='sed':
+            yield 'undefined branch before input','Branch input',(
+                ('open','sedbranch.driver sedbranch.compile sedbranch.finish'),
+                ('open',''),('open','sedbranch.report sedbranch.unknownTarget'),('open',''))
         if name in ('cp','mv','install','ginstall'):
             caller = {'cp':'copynames.copyOne','mv':'copynames.move copynames.fallback',
                       'install':'copynames.install','ginstall':'copynames.install'}[name]
@@ -188,7 +192,7 @@ def write_reports(names,surfaces,covered):
         verified[arch] = set()
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
-                     'stagepair','copynames','linkmetadata','movemetadata','movemount'):
+                     'sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
             claims = re.findall(r"^'Checked\.(\w+)' ",log,re.M)

@@ -16,7 +16,7 @@ stage,proofs,compact,packages,guests,tools,dns,gnu,out = (Path(x).resolve() for 
 out.mkdir(parents=True)
 
 
-def prepare(root,arch,binaries,pkgs):
+def prepare(root,arch,binaries,pkgs,*,branches=False):
     fixture(pkgs,root.parent/'fixture',arch)
     root.mkdir()
     for d in ('dev','proc','sys','tmp','root'):
@@ -31,7 +31,10 @@ def prepare(root,arch,binaries,pkgs):
     shutil.copy(dns,root/'reference.json')
     for script in ('effects.py','boundary.py','booleans.py','lexical.py','standard_cli.py'):
         shutil.copy(Path(__file__).with_name(script),root)
-    (root/'init').write_text("""#!/bin/sh
+    run = ('    python3 -u /effects.py /"$mode"/usr/bin --sed-branch-input' if branches else
+           '    python3 /dns.py /"$mode"/usr/bin /reference.json\n'
+           '    python3 -u /effects.py /"$mode"/usr/bin')
+    (root/'init').write_text(f"""#!/bin/sh
 set -eu
 B=/bin/busybox
 trap 'echo WAVE_FAIL; exec $B sleep 200' EXIT
@@ -48,8 +51,7 @@ cd /tmp
 /full/usr/bin/ip link set lo up
 for mode in full compact; do
     echo BEGIN "$mode"
-    python3 /dns.py /"$mode"/usr/bin /reference.json
-    python3 -u /effects.py /"$mode"/usr/bin
+{run}
     echo END "$mode"
 done
 trap - EXIT
@@ -60,6 +62,14 @@ exec $B sleep 200
 
 def invoke(script,*args):
     subprocess.run([sys.executable,'tests/'+script+'.py',*args],check=True)
+
+
+def sed_branches(arch):
+    def setup(*args):
+        prepare(*args,branches=True)
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        boot(Path(tmp),arch,stage/arch/'full/usr/bin',packages/('virt-'+arch),
+             out/f'{arch}-branches.log',setup,lan=False,cpus=2)
 
 
 def direct(arch):
@@ -129,6 +139,7 @@ def integration(arch):
 build = inventory(stage)
 with ThreadPoolExecutor(2) as pool:
     results = dict(zip(arches,pool.map(direct,arches)))
+    list(pool.map(sed_branches,arches))
     list(pool.map(integration,arches))
 for suite in ('archive','kernel'):
     invoke('release-mir/'+suite+'_cases',stage,packages,out)

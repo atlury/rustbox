@@ -44,6 +44,16 @@ with TemporaryDirectory() as tmp:
             log.write_bytes(valid)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
+    log = 'aarch64-branches.log'
+    for item in sweep.iterdir():
+        if item.name!=log:
+            (root/item.name).symlink_to(item)
+    source = (sweep/log).read_text()
+    for item in ('defined-b pass','undefined-t-early pass','undefined-T-late pass'):
+        (root/log).write_text(source.replace('sed '+item,'sed other pass',1))
+        check(root,'missing branch case')
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
     log = 'aarch64-effects.log'
     for item in sweep.iterdir():
         if item.name not in (log,'effects.csv'):

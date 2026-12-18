@@ -1,7 +1,7 @@
 """Release contracts for sed and ed."""
 from pathlib import Path
 from abi import graph
-from values import bodies, check_lean, declarations
+from values import bodies, check_lean, declarations, instructions
 from sys_calls import check
 
 here = Path(__file__).parent
@@ -116,13 +116,62 @@ def validate(arch, files, out):
         dest.write_text((here/(stem+".lean.in")).read_text() +
                         "".join("#print axioms "+n+"\n" for n in proofs)+"end Checked\n")
         check_lean(dest,proofs)
+    branches = {}
     for src, mir in ((path,text), (app,interpreter)):
         for pos, sig, body in bodies(mir):
             if sig in pending:
                 name, expected, in_app = pending.pop(sig)
                 check((src == app) == in_app, sig)
                 check(graph(body) == expected, sig)
+                if name in ('driver','compile','finish','report'):
+                    check(name not in branches, name)
+                    branches[name] = instructions(body)
                 hits[src.name, mir.count("\n",0,pos)+1, sig] = "sed_script", name
     check(not pending, "script coverage")
+    (callback,) = [instructions(body) for _,sig,body in bodies(interpreter)
+                   if sig.startswith('fn run::{closure#4}::{closure#0}(')]
+    check(callback == [['_3 = move (_1.0: rustbox_sedes::script::Parser);',
+                        '_0 = rustbox_sedes::script::Parser::finish(move _3, move _2) '
+                        '-> [return: bb1, unwind unreachable];'],['return;']], 'sed finish callback')
+    branch_projection(arch,out,branches,{k:v for k,v in hits.items() if v[1] in branches})
     print(arch,len(hits),"script contracts")
     return hits
+
+
+def branch_projection(arch, out, code, hits):
+    """Follow the first unresolved jump on the ordinary, non-editing path."""
+    from launch_path import project, verify
+
+    def extract(c):
+        driver,compile_script,finish,report = (c[k] for k in ('driver','compile','finish','report'))
+        # The enclosing graph checks bind the callbacks. Model and_then on
+        # successful parsing and map_err on a failed finish.
+        return dict(
+            entry=project(driver,{329:0},{},329,{426:'[.compileScript]',330:'[.other]'}),
+            prepare=project(compile_script,{},{
+                2:'parse' if '::parse_all(' in compile_script[2][-1] else 'other',
+                3:'finishScript' if '::and_then::' in compile_script[3][-1] else 'other',
+                4:'handleError' if '::map_err::' in compile_script[4][-1] else 'other'},
+                2,{5:'[]'}),
+            resolve=project(finish,{12:'empty',18:'found'},{
+                17:'search' if '::find::' in finish[17][-1] else 'other',
+                27:'missing' if 'ParseError::MissingLabel(' in finish[27][0] else 'other'},
+                10,{28:'[.useTarget]'}),
+            reject=project(report,{0:1},{
+                9:'stderr' if 'write_fd(const 2_i32, move _6)' in report[9][-1] else 'other'},
+                0,{2:'[.other]',3:'[.other]',
+                   12:'[.exitFour]' if 'exit(const 4_i32)' in report[12][-1] else '[.other]'}))
+
+    missing = 'resolve false false = [.search,.missing]'
+    failure = 'reject = [.stderr,.exitFour]'
+    verify(arch,out,'SedBranch',code,hits,extract,'driver',(
+        ('driver',329,'0: bb426','0: bb330','entry = [.compileScript]'),
+        ('compile',3,'::and_then::','::map::','prepare = [.parse,.finishScript,.handleError]'),
+        ('compile',4,'::map_err::','::map::','prepare = [.parse,.finishScript,.handleError]'),
+        ('finish',12,'bb14','bb13',missing),
+        ('finish',18,'bb19','bb20',missing),
+        ('finish',18,'bb20','bb19','resolve false true = [.search,.useTarget]'),
+        ('finish',(27,0),'MissingLabel','Bad',missing),
+        ('report',0,'1: bb4','1: bb3',failure),
+        ('report',9,'2_i32','1_i32',failure),
+        ('report',12,'4_i32','0_i32',failure)))

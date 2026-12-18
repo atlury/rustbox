@@ -61,6 +61,49 @@ def files():
     os.link('dst','alias')
 
 
+# Check branch resolution before streaming. In the late schedule the
+# producer attempts its first write only after the child has exited.
+if sys.argv[2:]==['--sed-branch-input']:
+    diagnostic = b"sed: can't find label for jump to 'nope'\n"
+    for branch in ('b','t','T'):
+        for early in (True,False):
+            with workspace(),boundary.deadline(branch) as stack:
+                files()
+                before = snapshot()
+                reader,writer = boundary.pipe(stack)
+                if early:
+                    writer.write(b'x')
+                task = stack.enter_context(subprocess.Popen([stage/'sed',branch+'nope'],stdin=reader,
+                                           stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env))
+                stack.callback(task.kill)
+                if not early:
+                    reader.close()
+                out,err = task.communicate()
+                if early:
+                    writer.close()
+                    preserved = reader.read()==b'x'
+                else:
+                    try:
+                        writer.write(b'x')
+                        preserved = False
+                    except BrokenPipeError:
+                        preserved = True
+                record('sed','undefined-'+branch+('-early' if early else '-late'),
+                       (task.returncode,out,err)==(4,b'',diagnostic) and preserved and before==snapshot(),
+                       (task.returncode,out,err,preserved))
+        script = ('s/x/y/;' if branch=='t' else '')+branch+'ok;d;:ok;p'
+        with workspace():
+            files()
+            before = snapshot()
+            p = run(['sed','-n',script],b'x\n')
+            record('sed','defined-'+branch,p.returncode==0 and not p.stderr and before==snapshot()
+                   and p.stdout==(b'y\n' if branch=='t' else b'x\n'),(p.returncode,p.stdout,p.stderr))
+    if len(seen)!=9:
+        raise ValueError(('incomplete branch input review',len(seen)))
+    print('SED_BRANCH_INPUT',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 # Also allow focused runs of the parent checks in disposable guests.
 if sys.argv[2:]==['--copy-parents']:
     standard_cli.copy_parent_errors(stage,workspace,files,snapshot,record,env)

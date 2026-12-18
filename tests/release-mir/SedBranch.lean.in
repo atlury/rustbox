@@ -1,0 +1,25 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+inductive Event where
+  | compileScript | parse | finishScript | handleError | search | useTarget
+  | missing | stderr | exitFour | other
+  deriving DecidableEq
+
+def entry : List Event := @entry@
+def prepare : List Event := @prepare@
+def resolve (empty found : Bool) : List Event := @resolve@
+def reject : List Event := @reject@
+
+theorem driver : entry = [.compileScript] := by decide
+theorem compile : prepare = [.parse,.finishScript,.handleError] := by decide
+theorem finish : ∀ empty found : Bool, resolve empty found =
+    if empty then [.useTarget] else if found then [.search,.useTarget]
+    else [.search,.missing] := by decide
+theorem report : reject = [.stderr,.exitFour] := by decide
+
+-- Successful parsing of the first nonempty jump with no matching label.
+-- The diagnostic write can fail. Either returning result is dropped.
+theorem unknownTarget : entry ++ prepare ++ resolve false false ++ reject =
+    [.compileScript,.parse,.finishScript,.handleError,.search,.missing,.stderr,.exitFour] := by decide

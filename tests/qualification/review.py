@@ -38,6 +38,16 @@ for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','Link
 # Cross-check the blocked and failing processes against each other and the sweep.
 observed, prefixes, passed = {},{},set()
 for arch in ('aarch64','x86_64'):
+    branches = (sweep/f'{arch}-branches.log').read_text().splitlines()
+    expected = []
+    for mode in ('full','compact'):
+        expected.append('BEGIN '+mode)
+        for op in ('b','t','T'):
+            expected.extend('EFFECT sed '+label+' pass' for label in
+                            ('undefined-'+op+'-early','undefined-'+op+'-late','defined-'+op))
+        expected.extend(('SED_BRANCH_INPUT 9 0','END '+mode))
+    if [line.rstrip() for line in branches if line.strip()]!=expected+['WAVE_PASS']:
+        sys.exit('missing branch case '+arch)
     removal = (sweep/arch/(arch+'-removalpath.log')).read_text()
     if 'sorryAx' in removal or any(removal.count(f"'Checked.{claim}' depends on axioms:")!=1
                                    for claim in ('rmStat','unlink','directoryOnly')):
@@ -346,9 +356,15 @@ for name,group in sorted(rows.items()):
         race += ' + one slot, two callers and replacement during diagnostic'
         fault += ' and denied directory writes'
         progress += ' + fair EntryRace model'
+    if name=='sed':
+        race += ' + unresolved branches before and after the first producer write'
+        fault += ' + diagnostic on stderr with status 4 and no input consumed'
+        progress += ' + unresolved branch exited with the input writer open'
     regular = sorted(k for k in cases - pairs if not k.startswith(('pair-','write-','close-first-','drain-first-','nonblock-','prefix-')))
     if name in lexical.usage:
         regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
+    if name=='sed':
+        regular.append('9 branch input checks')
     report.append((name,' '.join(profiles),'partial: '+' '.join(regular),race,fault,progress,
                    ' | '.join(positive),' | '.join(outcomes)))
 

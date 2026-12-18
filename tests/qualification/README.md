@@ -156,7 +156,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 
 | Per architecture | Full | Compact |
 | --- | ---: | ---: |
-| Direct checks in [effects.py](effects.py) | 3,771 | 3,759 |
+| Direct checks in [effects.py](effects.py) | 3,814 | 3,802 |
 | Boundary cases replayed in four pairs each | 351 | 350 |
 | Successful output cases replayed in four pairs each | 156 | 155 |
 | Extra lexical outputs replayed in four pairs each | 15 | 15 |
@@ -170,12 +170,22 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `f064c4f6`, all four installations passed the direct checks and
+At `e8e747e9`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
 byte. The [toolchain replay](../toolchain/README.md#production-qualification)
 passed 561 cases per installation. The original archive comparison
-still has 28 differences per installation. At `f67781bd`, during concurrent
+still has 28 differences per installation. During parallel validation
+at `5dca0bb8`, compact x86_64 `linux_mktemp` reached the 20-second
+deadline with status 124.
+Repeating the unmodified x86_64 suite with the same binaries and
+deadline passed that script in both profiles. The cause of the initial
+timeout remains open. At `e8e747e9` the first raw run reached the same
+deadline in `compression_aliases` on compact ARM64 and encountered a
+[producer error](#branch-input) on compact x86_64. Repeating both raw
+guest runs with the same binaries and deadlines restored the prior
+3,332 passes and 112 differences. The compression timeout remains an
+unexplained observation. At `f67781bd`, during concurrent
 builds and proofs, compact x86_64 also reached the 20-second
 deadline for `compression_aliases`. The isolated x86_64 replay passed
 that script in both profiles with the same binaries and deadline.
@@ -258,7 +268,7 @@ SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 75 incomplete or misattributed reports.
+to check rejection of 96 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -301,8 +311,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 85 proof results
-on each architecture. All 177 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 98 proof results
+on each architecture. All 203 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -322,16 +332,39 @@ on each architecture. All 177 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `f064c4f6` executable set, 64 contracts pass all four checks.
+On the `e8e747e9` executable set, 64 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers the other
-41. Nine partial rows cover [staged outputs](#staged-outputs) for
-`cp`, `mv`, `install` and `ginstall`, plus five [move operations](#move-identity)
-for non-directories, directories, mixed-mount files and trees, and exchange.
+41. The 12 partial rows cover four [staged outputs](#staged-outputs)
+for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
+for `cp` and `mv`, five [move operations](#move-identity) and
+[branch input](#branch-input) in `sed`.
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 301 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
+
+### Branch input
+
+The archived alternate `sed` test for an undefined label starts
+`sed bnope`, writes one byte and expects a nonzero exit. The helper
+panics if the write fails. In one compact x86_64 run the helper got
+EPIPE before it could check the child status. This is possible when
+`sed` rejects the script and closes its read end before the producer
+writes. Preserve the historical result and test both orders directly.
+
+The sweep runs `python3 /effects.py /full/usr/bin --sed-branch-input`
+and repeats with `/compact/usr/bin` in a separate two-CPU guest per
+architecture. For each of `b`, `t` and `T`, first preload one byte and
+leave the writer open. Require the byte to remain queued through exit.
+Then delay the first write until exit with no other reader. Require
+EPIPE in the producer. In both schedules the child must return 4 with
+one missing-label diagnostic on stderr, no stdout and an unchanged
+workspace. With a matching label, check the resulting line, empty
+stderr and status zero. All nine cases passed per installation at
+`e8e747e9`. The four dimensions stay open, including diagnostic failure,
+other input modes and arbitrary scheduling. See the
+[compiled branch checks](../release-mir/README.md#sed-branch-input).
 
 ### Help and version replays
 
@@ -516,11 +549,11 @@ In the disposable guest, run `python3 /effects.py /full/usr/bin` with
 each option below and repeat for `/compact/usr/bin`. Both targets
 produced the same failure counts per installation.
 
-| Option | Checks | `f67781bd` | `f064c4f6` |
-| --- | ---: | ---: | ---: |
-| `--move-metadata-fault` | 10 | 7 | 0 |
-| `--move-metadata-permissions` | 12 | 3 | 0 |
-| `--move-metadata-peer` | 4 | 2 | 0 |
+| Option | Checks | `f67781bd` | `f064c4f6` | `e8e747e9` |
+| --- | ---: | ---: | ---: | ---: |
+| `--move-metadata-fault` | 10 | 7 | 0 | 0 |
+| `--move-metadata-permissions` | 12 | 3 | 0 | 0 |
+| `--move-metadata-peer` | 4 | 2 | 0 | 0 |
 
 The first row runs in the direct sweep. The other two run separately.
 In the first six cases and all 12 permission cases restrict one guest
@@ -533,8 +566,8 @@ with the selected attribute and force a cross-device copy for `mv`.
 The previous `mv` continued after timestamp and ownership errors. Mode
 errors already stopped publication. All `cp` controls passed both builds.
 
-The other four direct cases require the current unsupported timestamp
-request on a live or dangling symlink to fail without changing the source
+The other four direct cases now inject EIO on the timestamp request
+for a live or dangling symlink. Require failure without changing the source
 or an existing destination. The independent [success tests](#symlink-metadata)
 still require a complete copy. The [compiled checks](../release-mir/README.md#move-metadata-errors)
 cover selected decisions from the metadata error through cleanup.
@@ -564,22 +597,24 @@ the disposable guest. Repeat with `/compact/usr/bin`. The table gives
 failures per installation on both architectures and profiles. A dash
 means this campaign did not run that option on the older build.
 
-| Guest option | Cases | `3f360138` | `802e23f7` | `15d4529a` | `83b729d7` | `f67781bd` | `f064c4f6` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `--move-identity` | 12 | 8 | 0 | 0 | 0 | 0 | 0 |
-| `--move-entries` | 8 | 6 | 0 | 0 | 0 | 0 | 0 |
-| `--move-rebind` | 6 | 3 | 0 | 0 | 0 | 0 | 0 |
-| `--move-batches` | 5 | 5 | 5 | 1 | 0 | 0 | 0 |
-| `--move-exchange` | 6 | — | 4 | 0 | 0 | 0 | 0 |
-| `--move-mixed` | 4 | — | 4 | 4 | 0 | 0 | 0 |
-| `--move-peers` | 8 | — | 8 | 0 | 0 | 0 | 0 |
-| `--move-mixed-limits` | 6 | — | — | 6 | 4 | 0 | 0 |
-| `--move-mixed-rebind` | 6 | — | — | 3 | 0 | 0 | 0 |
-| `--move-tree-batch` | 10 | — | — | — | 7 | 2 | 2 |
-| `--copy-link-metadata` | 6 | — | — | — | 6 | 6 | 6 |
+| Guest option | Cases | `3f360138` | `802e23f7` | `15d4529a` | `83b729d7` | `f67781bd` | `f064c4f6` | `e8e747e9` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `--move-identity` | 12 | 8 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `--move-entries` | 8 | 6 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `--move-rebind` | 6 | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `--move-batches` | 5 | 5 | 5 | 1 | 0 | 0 | 0 | 0 |
+| `--move-exchange` | 6 | — | 4 | 0 | 0 | 0 | 0 | 0 |
+| `--move-mixed` | 4 | — | 4 | 4 | 0 | 0 | 0 | 0 |
+| `--move-peers` | 8 | — | 8 | 0 | 0 | 0 | 0 | 0 |
+| `--move-mixed-limits` | 6 | — | — | 6 | 4 | 0 | 0 | 0 |
+| `--move-mixed-rebind` | 6 | — | — | 3 | 0 | 0 | 0 | 0 |
+| `--move-tree-batch` | 10 | — | — | — | 7 | 2 | 2 | 0 |
+| `--copy-link-metadata` | 6 | — | — | — | 6 | 6 | 6 | 0 |
+| `--transfer-policy` | 11 | — | — | — | — | — | 7 | 0 |
+| `--copy-link-attributes` | 16 | — | — | — | — | — | 14 | 0 |
 
-The direct sweep includes 53 cases. Run `--move-peers`,
-`--move-tree-batch` and `--copy-link-metadata` separately.
+The direct sweep includes 96 cases from this table. Run the eight
+`--move-peers` schedules separately.
 
 The first six identity cases failed at `1176bd2e`. The expanded
 identity tests also failed eight times at `81627c36`. Check relative,
@@ -711,7 +746,8 @@ three acceptances failed. All eight of these schedules now pass.
 The two remaining cases move a foreign tree containing two links to
 one regular file and a symlink. At `f67781bd` both orders returned
 success with two metadata errors. At `f064c4f6` both fail on the link
-timestamp. Partial directory contents can remain at the destination.
+timestamp. Both orders now pass. A failed recursive copy can still
+leave partial directory contents at the destination.
 
 ### Symlink metadata
 
@@ -728,7 +764,56 @@ The destination has the wrong ownership and modification time.
 At `f064c4f6` all six success cases still fail. Both commands return 1
 on the timestamp error. The four refusal cases above verify preservation
 of the original symlink and any prior destination.
-These tests leave access time open because reading a link can update it.
+At `5dca0bb8` and `e8e747e9` all six cases pass. The [compiled paths](../release-mir/README.md#link-metadata)
+use a single descriptor for the two changes. Reading the link can change its
+access time. A separate test measures that time before reading link text.
+
+**Access time.** Run `--copy-link-attributes` on both live and dangling
+links. Reset both nanosecond fields after taking the workspace snapshot.
+Read the result with `lstat` immediately after the command exits. The
+eight modes cover archive, explicit ownership and timestamps, each
+attribute separately, cancelling either after archive mode, plain
+`-P` and a cross-mount move. Check status, both streams, link text,
+owner, group, both times, the rest of the workspace and source removal
+only on move. For a time omitted by the request, check that the result
+differs from the fixed test value. At `5dca0bb8` all eight `cp` cases
+requesting timestamps failed despite clean success. Preparing the source
+followed the final link before sampling the timestamps. At `e8e747e9`
+preparation honors the decoded no-follow mode. All 16 cases pass.
+
+The separate `--copy-link-selection` replay has 16 cases. Test the
+default and `-P`, `-L`, `-H` modes, both orders of `-L` and `-P`, and
+both orders of `-a` and `-H`. A following copy must produce an independent
+regular file for a live link and diagnose a missing referent for a
+dangling one. A no-follow copy must produce an independent symlink with
+the same text in both cases. Check both streams, status and the rest
+of the workspace. All 16 pass per installation.
+
+The eleven `--transfer-policy` cases also run in the sweep. Pause at an
+overwrite prompt and read the child’s effective, permitted, inheritable
+and ambient masks. In the privileged fixture, expect effective and
+permitted masks of 9 for archive copy, explicit ownership and cross-mount
+move. Expect zero for plain copy, cancelled ownership preservation,
+local rename and `mv --no-copy`. Require empty inheritable and ambient
+sets, decline the prompt and check both operands and streams. The other
+four cases require a single ownership diagnostic and status 1 for
+`cp -a` and cross-mount `mv` on a live symlink. Inject EIO on
+`fchownat` and separately run as UID and GID 65534 without supplementary
+groups. The original symlink, its referent and the previous destination
+must survive. At `f064c4f6` the three preservation masks were empty and
+all four fault cases stopped at the wrong operation.
+
+[LinkMetadata](../../proofs/LinkMetadata.tla) checks 53 distinct states.
+One peer may replace a name after pinning. Both successful updates
+must apply to the original link. The model checks the prefix completed
+on a pin, timestamp or ownership failure and requires descriptor
+release before completion. Weak fairness, returning metadata and close
+operations, and a diagnostic pipe that eventually drains or closes
+suffice for progress. Reopening by name, updating the referent and
+ignoring ownership failure each violate the invariant. Waiting forever
+after disconnection deadlocks. The model ends before publication. It
+does not establish the initial identity, staging-name privacy, rollback
+or end-to-end progress.
 
 ### Directory-only removal
 
@@ -907,7 +992,7 @@ extra operands and their ordinary silent exits separately. Their information
 output is checked by prefix and replay. The [compiled checks](../release-mir/README.md#diagnostic-failure-decisions)
 cover the decision to print and the status, excluding exact banner text.
 
-The two architectures and two profiles contribute 15,060 direct checks,
+The two architectures and two profiles contribute 15,232 direct checks,
 including 9,088 writer pairs and 2,272 one-byte failures. The
 [write proofs](../release-mir/README.md#from-output-requests-to-process-status)
 bound attempts and cover errors after arbitrary proper prefixes in the

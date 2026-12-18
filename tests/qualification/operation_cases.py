@@ -54,6 +54,7 @@ for name,ordinary in {
     passed.update((name,op) for op in ['--help','--version','invalid arguments',*ordinary])
 passed = {(n,'invalid arguments' if op=='invalid' else op) for n,op in passed}
 partial = {(name,'staged file output') for name in ('cp','mv','install','ginstall')}
+partial.add(('sed','undefined branch before input'))
 partial.update((name,'preserve symlink ownership and times') for name in ('cp','mv'))
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
                                     'directory rename on one mount','regular files on mixed mounts',
@@ -61,7 +62,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-{n for n,_ in passed}:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=376 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=377 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=64 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -89,6 +90,7 @@ with TemporaryDirectory() as tmp:
                 ('identity','kernel'),('identity','field'),('accounts','byId'),
                 ('linktrace','link'),('linktrace','unlink'),('removalpath','unlink'),
                 ('removalpath','directoryOnly')]
+    controls.extend(('sedbranch',claim) for claim in ('driver','compile','finish','report','unknownTarget'))
     controls.extend(('stagepair',claim) for claim in
                     ('stagePair','lookupResult','publication','stageNames','pairFailure'))
     controls.extend(('copynames',claim) for claim in

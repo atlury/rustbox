@@ -193,13 +193,13 @@ The [eight Lean proofs](Startup.lean.in) cover the following behavior.
 * A descriptor probe other than EBADF never requests a replacement.
   A closed stdout gets an unwritable, close-on-exec slot so a later file
   cannot occupy it. The first failed reservation stops dispatch.
-* The 19 startup profiles agree with an independent table for inherited
+* The 20 startup profiles agree with an independent table for inherited
   descriptors, capability masks and limits. Intersection cannot add a
   capability bit. Clamping preserves ordered soft and hard limits.
   Given sorted distinct valid pipe descriptors and successful range
   closes, the intervals cover exactly the other descriptors above 2.
 
-The reader also walks 1,900 guard cases per architecture. Each profile
+The reader also walks 2,000 guard cases per architecture. Each profile
 gets 36 pairs of credential results and 64 combinations of setup outcomes
 with distinct nonzero user and group IDs. It checks call order and the
 returned result. Some outcomes are injected at callee boundaries. Lean
@@ -564,11 +564,11 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,320 | 14,320 |
-| Blocks | 276,086 | 276,068 |
-| Blocks in bodies with local checks | 276,086 | 276,068 |
-| Acyclic bodies | 12,452 | 12,453 |
-| Cyclic bodies | 1,868 | 1,867 |
+| Function bodies | 14,326 | 14,326 |
+| Blocks | 276,282 | 276,264 |
+| Blocks in bodies with local checks | 276,282 | 276,264 |
+| Acyclic bodies | 12,457 | 12,458 |
+| Cyclic bodies | 1,869 | 1,868 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
 
@@ -622,12 +622,12 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,320 | 14,320 |
-| Block and flag combinations | 291,626 | 291,608 |
-| Explicit non-consuming uses including value returns | 234,361 | 234,173 |
-| Consuming uses including whole drops | 225,926 | 225,916 |
+| Functions | 14,326 | 14,326 |
+| Block and flag combinations | 291,822 | 291,804 |
+| Explicit non-consuming uses including value returns | 234,515 | 234,326 |
+| Consuming uses including whole drops | 226,094 | 226,084 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,766-body subset | 69,726 | 69,713 |
+| Blocks in the 1,766-body subset | 69,777 | 69,764 |
 | Independently rejected mutations in that subset | 1,766 | 1,766 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
@@ -681,15 +681,15 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,632 bodies per target, `Flow.result` checks that the return place
+For 12,637 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
 orders right-hand operands before the store. A call writes its destination
 on the normal edge. The verifier rejects a read added before the first
-assignment and a move inserted before return. Of these bodies, 12,615
+assignment and a move inserted before return. Of these bodies, 12,620
 have an explicit assignment. The remaining 17 have no normal return
-instruction. The 1,688 unit or unit-like bodies are excluded.
+instruction. The 1,689 unit or unit-like bodies are excluded.
 
 Each graph starts with the result mode, followed by blocks recording
 rank, loop header, possible arrival without a live result, ordered
@@ -701,19 +701,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,421 ARM64 and 7,419 x86_64
+[The error reader](residual.py) checks all 7,428 ARM64 and 7,426 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,324 and 5,323 cases respectively. The remaining successful
+Continue in 5,326 and 5,325 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,810 bodies on each target there are 7,407
-conversions on ARM64 and 7,405 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,812 bodies on each target there are 7,414
+conversions on ARM64 and 7,412 on x86_64. Of these, 200 use constant Err
 and 603 use None on each target. The two extra payload transfers are in
 the ARM64 Huffman decoder. `ARCH-residual.tsv` records each block and its
 entry in the per-function union of cleanup paths in `ARCH-cleanup.graphs`.
@@ -7252,29 +7252,85 @@ reported file types and mount IDs, the decoded option number, iteration
 and job equality contracts. The recursive scan uses the projected step.
 These checks leave effective rights of overlapping rules, filesystem
 behavior and full command refinement open. See [move identity](../qualification/README.md#move-identity)
-for the release tests and remaining symlink metadata failures.
+for the release tests and remaining tree publication limits.
 
 ## Move metadata errors
 
 The [reader](move_metadata.py) checks the release wrapper for
 `finish_mv_attrs` and the metadata, fallback and move graphs.
-[Five Lean theorems](MoveMetadata.lean.in) check the preservation
+[Six Lean theorems](MoveMetadata.lean.in) check the preservation
 flags, timestamp failure and ownership EIO paths, propagation of the
 result for symlinks and regular files, and the failed copy branch
 without a backup. A failed copy bypasses the publication and source
 removal paths. It requests cleanup of the staging name if created
-and records failure. Both targets rejected 20 changed paths, including
+and records failure. Both targets rejected 28 changed paths, including
 the previous optional preservation flag, incorrect diagnostic and
 cleanup operands, and a branch to publication after failure.
 
 The projections take the syscall results and the presence of a staging
-file as inputs. The ownership error uses errno 5 on a newly created
-regular file and checks both effective-user branches. Assume returning
+file as inputs. A required ownership error now rejects the newly created
+file before any effective-user test. For a link with both attributes
+required, the sixth theorem follows the pin through time and owner
+updates. It checks the public diagnostic, rejection and drop path at
+each applicable failure and stops on success before extended attributes. Assume returning
 diagnostics, drops and cleanup calls. A cleanup request alone does not
 establish removal. Non-root ownership exceptions, extended attributes,
 failed backup restoration, directory rollback and complete caller
 refinement remain open. See [metadata failures](../qualification/README.md#metadata-failures)
 for the model, fault injections and peer schedules.
+
+## Sed branch input
+
+[The script reader](sed_script.py) projects four previously matched
+graphs and checks the parser finish callback. The
+[five theorems](SedBranch.lean.in) cover the non-editing compilation
+entry, parser and error-handler sequence, empty and named targets,
+and missing-label reporting. For a parsed nonempty jump whose reverse
+lookup fails, the projection returns a missing-label error. The handler
+requests stderr, drops the write result and requests exit 4. Ten
+modified paths failed on each target, including skipped lookup,
+misclassified matches, redirection to stdout and a success status.
+
+Assume the ordinary non-editing path, successful parsing through the
+first jump, the supplied lookup result, standard Result combinator
+behavior and returning allocation, formatting, writes and drops.
+The release fragments do not prove that every script reaches those
+paths, or that all diagnostics return. See the [two input schedules](../qualification/README.md#branch-input).
+
+## Link metadata
+
+[The reader](link_metadata.py) checks six release bodies and uses
+five caller graphs. [Seven theorems](LinkMetadata.lean.in) cover the
+following decisions on ARM64 and x86_64.
+
+* The decoded copy mode determines the source pin before copying.
+  No-follow mode leaves the final source link untouched during
+  preparation. Both following modes still follow command-line links.
+  Move requests a no-follow pin in every projected mode.
+* Copy and move request a no-follow output pin. A failed lookup, failed
+  metadata query or non-link type cannot yield a usable link handle in
+  the projected branches. Both updates use the pin and empty path with
+  flags 4352. The tuple projection preserves seconds and nanoseconds.
+* The syscall guard uses the architecture's timestamp and owner numbers
+  and flag offsets. The reader checks the reserved descriptor prefix
+  and sparse comparison pattern, then follows the emitted jump offsets
+  in the final block. After sparse rejection a low word mismatch
+  continues to the next rule. Matching the page requires both words,
+  a nonnegative descriptor above the reserved prefix and exact flags.
+* Given the decoded option and mount flags, copy without ownership,
+  move without copying and rename-only preparation request a capability
+  drop. A reported failure cannot proceed on those paths.
+
+Lean rejected 34 altered decisions on each target. These include
+following the final component, changing the time tuple, switching
+the owner argument, changing the reserved descriptor comparison,
+misrouting a guard jump and ignoring a failed capability drop.
+The proof assumes the Linux ABI, correct inode lookup, descriptor
+lifetime, valid pin lists, sorted iteration, an immutable empty path,
+working syscall dispatch and returning calls. The filter checks cover
+emission and the projected final block. General filter execution,
+staging-name isolation and publication after a replacement remain open.
+See the [guest and model checks](../qualification/README.md#symlink-metadata).
 
 ## Copy error destinations
 
