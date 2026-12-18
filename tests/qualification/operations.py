@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-import advertised, versions, terminal_cases, users_cases, logname_cases, compression_cases, radix_cases
+import advertised, versions, help_replay, terminal_cases, users_cases, logname_cases, compression_cases, radix_cases
 from installed_names import arches, inventory
 import lexical, standard_cli
 
@@ -16,7 +16,7 @@ here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
-import output_path, port_paths, primitive_bytes, startup
+import init_usage, output_path, port_paths, primitive_bytes, startup
 import terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
@@ -32,7 +32,7 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -390,6 +390,22 @@ def contracts(name,covered):
                 ('pass','output.versionEntry output.scheduledReplies'),
                 ('pass','output.versionResult file-results.write_all_init_failure'),
                 ('pass','output.servicedWrite file-results.write_all_init_bound'))
+            if name=='rust-init':
+                for op in ('--help','-h','help','missing command','unknown command',
+                           '--help extra','-h extra','help extra','--version extra'):
+                    reject = op=='unknown command' or op.endswith(' extra')
+                    path = 'initusage.run initusage.'+('validate' if reject else 'usage')
+                    delivery = 'output.formattedBytes output.bestEffort' if reject else 'output.helpResult'
+                    yield op,'Help and version replays',(
+                        ('pass',path+' '+delivery),('pass',path+' output.scheduledReplies'),
+                        ('pass',path+' '+delivery+' file-results.write_all_init_failure'),
+                        ('pass',path+' output.servicedWrite file-results.write_all_init_bound'))
+            else:
+                path = 'initusage.run initusage.'+{'crontab':'command','udhcpc':'dhcp'}.get(name,'helpers')
+                yield '--help','Help and version replays',(
+                    ('pass',path+' output.writeDelivery'),('pass',path+' output.scheduledReplies'),
+                    ('pass',path+' file-results.write_all_sys_failure output.bestEffort file-results.write_all_init_failure'),
+                    ('pass',path+' output.servicedWrite file-results.write_all_sys_bound file-results.write_all_init_bound'))
         if name in compression_cases.names or name in compression_cases.wrappers:
             aliases = compression_cases.names if name in compression_cases.wrappers else [name]
             for alias in aliases:
@@ -589,7 +605,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
+                     'initusage','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
@@ -635,12 +651,13 @@ def write_reports(names,surfaces,covered):
 
 
 if __name__=='__main__':
-    if len(sys.argv)!=8:
-        sys.exit('operations.py SWEEP MODELS STAGE PROOFS COMPACT VERSIONS NEW_DIRECTORY')
-    sweep,models,stage,proofs,compact,version_dir,dest = (Path(s).resolve() for s in sys.argv[1:])
+    if len(sys.argv)!=9:
+        sys.exit('operations.py SWEEP MODELS STAGE PROOFS COMPACT VERSIONS HELP NEW_DIRECTORY')
+    sweep,models,stage,proofs,compact,version_dir,help_dir,dest = (Path(s).resolve() for s in sys.argv[1:])
     dest.mkdir(parents=True)
     before = inventory(stage)
     versions.collect({a:(version_dir/(a+'.log')).read_text().splitlines() for a in arches},before)
+    help_replay.collect({a:(help_dir/(a+'.log')).read_text().splitlines() for a in arches},before)
     with (dest/'review.csv').open('w') as f:
         subprocess.run([sys.executable,here/'review.py',sweep,models,stage],stdout=f,check=True)
     families({name for _,_,name in before})

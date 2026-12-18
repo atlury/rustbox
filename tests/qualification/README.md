@@ -339,19 +339,19 @@ calls remain open.
 
 Run the [operation review](operations.py) with a fresh destination after
 the installed command sweep. Use the same full proof and compact build
-directories as the sweep. Run the [version replay](#help-and-version-replays)
+directories as the sweep. Run the [help and version replays](#help-and-version-replays)
 against this installation first. Supply Lean, the full compiler outputs,
 the checked copy-status prerequisite, and the source tree for those builds.
 
 ```sh
-python3 tests/qualification/operations.py "$out" "$models" "$stage" "$proofs" "$compact" "$versions" "$decisions"
+python3 tests/qualification/operations.py "$out" "$models" "$stage" "$proofs" "$compact" "$versions" "$help" "$decisions"
 python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes each terminal command
 advertisement and suppresses each referenced proof on each architecture.
-The 336 distinct references on this candidate give 692 incomplete reviews.
+The 346 distinct references on this candidate give 712 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -383,7 +383,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `71516f3d` executable set, 458 contracts pass all four checks.
+On the `71516f3d` executable set, 474 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -393,8 +393,8 @@ cover 76, [environment output](#environment-output) covers 40,
 [processor counts](#processor-counts) cover 40 and
 [echo output](#echo-output) covers 52. The [terminal commands](#terminal-commands)
 cover eight `clear`, six `reset` and 128 `stty` contracts.
-Eight [version contracts](#help-and-version-replays) cover `rust-init`
-and its seven aliases. Eighteen names have complete scoped inventories. Four multicall names account for 30 processor, 39 echo,
+The [init contracts](#help-and-version-replays) cover help and version
+on eight routes and eight additional invocations of `rust-init`. Eighteen names have complete scoped inventories. Four multicall names account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment
 and 21 repeated output contracts.
 Other operations of those dispatchers remain open.
@@ -1548,6 +1548,34 @@ full pipe. Check one-byte prefixes separately. This gives 4,936 paired
 schedules and 1,234 prefix checks. Require an unchanged working directory
 and match executable hashes before accepting either report. These checks
 cannot establish the accuracy of help text or general progress.
+
+**Init help and argument rejection outside PID 1.** Use the same scheduling
+and descriptor assumptions as for version output. Require finite valid
+arguments, successful allocation, independent sinks and returning startup
+calls. The seven helpers select their normal setup modes. Given successful
+setup, `--help` must print the [expected bytes](help_replay.py) on stdout
+and return 0 with empty stderr. A failed write leaves only the accepted
+prefix, requests the invoked name followed by `: write: Linux errno N`
+and LF on stderr and exits 1. The proof also checks that a setup error
+bypasses help. The guest checks inject write errors after setup.
+
+For `rust-init`, `--help`, `-h` and `help` require the complete usage on
+stderr for success. An empty command line prints the same text and exits 1.
+The single word `unknown` and each of the three help spellings or
+`--version` followed by `extra` must give the exact invalid-command
+diagnostic and exit 1. A failed stderr write leaves a prefix and status
+1 in all cases. Require empty stdout and an unchanged working directory.
+The [release paths](../release-mir/init_usage.py) have no administrative
+action or shared wait before return or exit on these inputs. The checked
+write bounds apply separately to each serviced stream. PID 1, other
+argument combinations and helper actions remain open.
+
+At `f594d01b`, changing the one-byte failure status from 1 to 2 on
+all four installations passed the checker for each helper in turn.
+At `8d99d641` the checker rejects all seven substitutions. The 27 damaged
+reports also exercise missing observations, wrong binaries and silent
+failures. The eight extra invocations add 32 calls, 128 paired schedules
+and 32 prefix checks to the all-name replay.
 
 At `d9644a94` the help checker rejected 12 damaged reports and exited
 nonzero for `rust-init` on all four installations. It returned zero after

@@ -487,6 +487,16 @@ claim, even when the mutated graph still translates.
   This assumes the checked Linux write loop, a clear stdout flag at entry,
   stable descriptors and returning calls. A reader that never drains a
   blocking pipe can keep the command waiting.
+* The [init usage reader](init_usage.py) reuses six release graphs from
+  `InitAdmin` and checks the basename closures and promoted literals.
+  [Lean](InitUsage.lean.in) checks dispatch, setup selection, help and
+  both validation paths for the [scoped calls](../qualification/README.md#help-and-version-replays).
+  Each helper returns its write result to a caller that attempts a
+  diagnostic and exits 1 on error. The six theorems per target use the
+  write guarantees above. Eighteen altered paths per target must fail,
+  including a wrong setup mode, acceptance of surplus arguments and
+  changing any of the three helper error exits to 2. Setup and writes
+  are modeled by their returned results.
 * For the 12 executables using enter_with_policy, returning setup and
   handler errors request the diagnostic plus one newline on descriptor 2.
   With any finite stream of replies, a completed diagnostic attempt

@@ -1,0 +1,50 @@
+import Std
+namespace Checked
+
+inductive Step where
+  | main | helper | cron | dhcp | version | setup | usage | check | action
+  | execute | ordinary | cpu | kernelLog
+  | write | diagnostic | refused | ok | exit (code : Nat)
+  deriving DecidableEq, Repr
+
+def dispatch (name : String) : List Step := @dispatch@
+def mode (name : String) : List Step := @mode@
+def cli (arg : String) (missing alone invalid : Bool) : List Step := @main@
+def send (failed : Bool) : List Step := @usage@
+def checkArg (arg : String) (single : Bool) : List Step := @validate@
+def refusal : List Step := [.check, .diagnostic, .exit 1]
+def helper (failed : Bool) : List Step := @helpers@
+def cron (failed : Bool) : List Step := @command@
+def client (failed : Bool) : List Step := @dhcp@
+def helperReply (failed : Bool) : List Step := @helperReply@
+def cronReply (failed : Bool) : List Step := @cronReply@
+def clientReply (failed : Bool) : List Step := @dhcpReply@
+
+def setupResult (failed : Bool) : List Step := [.setup, if failed then .refused else .write]
+def result (failed : Bool) : List Step := if failed then [.diagnostic, .exit 1] else [.ok]
+
+theorem run : dispatch "rust-init" = [.main] ∧ dispatch "crontab" = [.cron] ∧
+    dispatch "udhcpc" = [.dhcp] ∧
+    ["logger","syslogd","klogd","getty","agetty"].map dispatch = List.replicate 5 [.helper] := by
+  decide +kernel
+
+theorem usage : (∀ failed, send failed = [.write, if failed then .exit 1 else .ok]) ∧
+    cli "" true false true = [.usage, .exit 1] ∧
+    ["--help","-h","help"].map (fun arg => cli arg false true true) =
+      List.replicate 3 [.usage, .ok] := by decide +kernel
+
+theorem validate : checkArg "unknown" true = [.refused] ∧
+    cli "unknown" false true true = refusal ∧
+    ["--help","-h","help","--version"].map (fun arg =>
+      (checkArg arg false, cli arg false false true)) =
+      List.replicate 4 ([.refused], refusal) := by decide +kernel
+
+theorem helpers :
+    ["logger","syslogd","klogd","getty","agetty"].map mode =
+      [[.ordinary,.setup],[.cpu,.setup],[.kernelLog,.setup],[.execute,.setup],[.execute,.setup]] ∧
+    ∀ failed, helper failed = setupResult failed ∧
+    helperReply failed = result failed := by decide +kernel
+theorem command : ∀ failed, cron failed = setupResult failed ∧
+    cronReply failed = result failed := by decide +kernel
+theorem dhcp : ∀ failed, client failed = setupResult failed ∧
+    clientReply failed = result failed := by decide +kernel

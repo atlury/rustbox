@@ -96,7 +96,10 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
 complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset'}
-passed.update((name,'--version') for name in 'rust-init agetty getty crontab klogd logger syslogd udhcpc'.split())
+for name in 'rust-init agetty getty crontab klogd logger syslogd udhcpc'.split():
+    passed.update((name,op) for op in ('--version','--help'))
+passed.update(('rust-init',op) for op in ('help','-h','missing command','unknown command',
+                                       '--help extra','-h extra','help extra','--version extra'))
 for cmd,wrapper in (('pwd','rustbox-fs'),('tty','rustbox-env'),
                     ('printenv','rustbox-env'),('yes','rustbox-text')):
     for op in [op for name,op in passed if name==cmd]:
@@ -138,8 +141,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1053 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=458 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1069 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=474 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
