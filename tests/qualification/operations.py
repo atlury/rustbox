@@ -235,6 +235,34 @@ def checksums(name):
                 yield ' '.join((*args,op)),'Stream checksums',(('open',path),('open',''),('open',path),('open',''))
 
 
+def host_identifier(name):
+    parse = ('hostid.options optionsteps.options optionsteps.priority optionsteps.info '
+             'optionsteps.shortOption optionsteps.longOption')
+    source = 'hostid.pin hostid.source hostid.read hostid.fallback catpath.source'
+    wait = 'optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
+    for route in ('hostid','rustbox-env hostid','rustbox-primitives hostid','rustbox-primitives rustbox-env hostid'):
+        entry,_,args = route.partition(' ')
+        if entry!=name:
+            continue
+        prefix = args+' ' if args else ''
+        # Direct information requests are already counted by the shared replay.
+        for op in ('extra operand','invalid option','--help','--version'):
+            if not prefix and op.startswith('--'):
+                continue
+            reply = 'output.returnedWrite' if op.startswith('--') else 'output.errorResult'
+            yield prefix+op,'Host identifier',(
+                ('pass',parse+' '+reply),('pass',reply+' output.scheduledReplies'),
+                ('pass',parse+' '+reply+' file-results.write_all_sys_failure'),('pass',wait))
+        yield prefix+'identifier file','Host identifier',(
+            ('pass',parse+' '+source+' identity.four identity.littleEndian identity.hexLine hostid.output output.returnedWrite'),
+            ('pass',source+' identity.four output.scheduledReplies'),
+            ('pass',source+' hostid.output file-results.reader_read file-results.write_all_sys_failure output.errorResult'),
+            ('pass',wait+' hostid.progress'))
+        yield prefix+'address fallback','Host identifier',(
+            ('open','hostid.fallback identity.hosts identity.answers'),('open',''),
+            ('open','hostid.source hostid.fallback'),('open',''))
+
+
 def reversal(name):
     if name not in ('rev','rustbox-primitives'):
         return
@@ -528,6 +556,7 @@ def contracts(name,covered):
         yield from checksums(name)
         yield from graph_ordering(name)
         yield from reversal(name)
+        yield from host_identifier(name)
         for route in ('ptx','rustbox-text ptx','rustbox-primitives ptx','rustbox-primitives rustbox-text ptx',
                       'awk','gawk','bc','flex','m4','sed','shuf'):
             entry,*args = route.split()
@@ -552,13 +581,6 @@ def contracts(name,covered):
                         ('pass',path+' '+reply),('pass',reply+' output.scheduledReplies'),
                         ('pass',reply+' file-results.write_all_sys_failure'),
                         ('pass','optionsteps.remaining output.servicedWrite'))
-        for route in ('hostid','rustbox-env hostid','rustbox-primitives hostid','rustbox-primitives rustbox-env hostid'):
-            entry,_,args = route.partition(' ')
-            if entry==name:
-                claims = 'hostid.pin hostid.source hostid.read hostid.fallback'
-                yield (args+' identifier file').lstrip(),'Host identifier',(
-                    ('open',claims+' identity.four identity.hexLine'),('open',''),
-                    ('open',claims),('open','hostid.progress'))
         if name in help_replay.info_names:
             path = 'optionsteps.directInfo optionsteps.info output.returnedWrite'
             for op in ('--help','--version'):

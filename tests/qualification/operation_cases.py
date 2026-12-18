@@ -151,7 +151,9 @@ for prefix in ('','rustbox-hash ','rustbox-primitives ','rustbox-primitives rust
     for size in (224,256,384,512):
         partial.add(tuple((prefix+f'sha{size}sum SHA-2 length').split(' ',1)))
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
-    partial.add(tuple((prefix+'hostid identifier file').split(' ',1)))
+    for op in ('--help','--version','extra operand','invalid option','identifier file'):
+        passed.add(tuple((prefix+'hostid '+op).split(' ',1)))
+    partial.add(tuple((prefix+'hostid address fallback').split(' ',1)))
 for prefix in ('','rustbox-primitives '):
     for op in ('generate','extra operand','invalid option','--help','--version'):
         passed.add(tuple((prefix+'mcookie '+op).split(' ',1)))
@@ -174,8 +176,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1435 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=780 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1453 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=798 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:

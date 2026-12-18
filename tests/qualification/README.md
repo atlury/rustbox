@@ -332,7 +332,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 729 incomplete or misattributed reports.
+to check rejection of 747 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -378,7 +378,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 477 distinct references on this candidate give 1,046 incomplete reviews.
+The 482 distinct references on this candidate give 1,056 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -410,7 +410,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `f53011b3` executable set, 780 contracts across 104 names pass all four checks.
+On the `f53011b3` executable set, 798 contracts across 104 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -428,14 +428,16 @@ for 70 names. [Concatenation](#concatenation) adds 62 beyond those two.
 [Random identifiers](#random-identifiers) cover ten contracts.
 [Graph ordering](#graph-ordering) adds 30 beyond the two direct requests for `tsort`.
 [Record reversal](#record-reversal) adds 26 on two routes.
+[Host identifiers](#host-identifier) add 18 beyond the two direct information requests.
 Twenty-three names have complete scoped inventories. Five multicall names
 account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
-21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering, 13 record reversal and five random identifier contracts.
+21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering,
+13 record reversal, 15 host identifier and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
 The 368 partial rows cover 11 [map index checks](#map-indices),
-four [host identifier routes](#host-identifier),
+four [host identifier address fallbacks](#host-identifier),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
 four [staged outputs](#staged-outputs)
@@ -823,12 +825,35 @@ reopen on x86_64. At `1ebb1e7a`, all 64 faults return 1 with empty
 stdout and a diagnostic identifying the failing operation or premature
 EOF. All 64 ordinary controls pass on both revisions.
 
-The [implementation checks](../release-mir/HostId.lean.in) distinguish
-a missing optional input from an I/O error and check the branch into
-address resolution. Each successful read consumes part of the remaining
-four bytes. This assumes a stable regular file and serviced Linux I/O.
-Concurrent changes to the contents, resolver failures and DNS waits
-remain open. All four decisions are partial.
+At `f53011b3`, [25 more cases](hostid_cli.py) per route and installation
+passed twice with identical logs. Run `--hostid-operations` in the guest.
+The [reader](primitive_cases.py) checks all 400 observations per run.
+Five contracts per route cover the identifier file, extra operands,
+invalid options, help and version. Direct help and version are also
+part of the shared replay and count only once.
+
+* **Correctness.** Check the option terminator, abbreviated information
+  flags, invalid options and attached arguments. The [compiled checks](../release-mir/HostId.lean.in)
+  follow the option and file decisions. The [decoder and formatter](../release-mir/Identity.lean.in)
+  cover all four-byte values, including zero and the largest unsigned ID.
+* **Races.** Hold a Linux write lease until the reader tries to reopen
+  the pinned inode after checking its size. Replace the pathname and run
+  a peer before releasing the lease. The peer must print the new ID and
+  the original reader must print the old one.
+* **Faults.** At that same point, truncate to zero, one, two or three bytes.
+  Require status 1, a truncation diagnostic and no identifier. A failed
+  output after one byte leaves just the accepted prefix. Check failed
+  information writes and diagnostic delivery as well.
+* **Deadlocks.** A positive read consumes part of the remaining four
+  bytes. Stall independent callers on output or diagnostics, drain or
+  close their readers in either order and check nonblocking failure.
+
+Assume Linux descriptor and procfs semantics, independent streams, a
+stable regular file after pinning except for the truncations above,
+sufficient memory, fair scheduling, finite interruptions and eventual
+I/O completion or failure. Arbitrary in-place writes can mix versions.
+Missing or short files enter address lookup. All four decisions for
+that fallback remain open, including resolver failures and DNS waits.
 
 ### Stream checksums
 
