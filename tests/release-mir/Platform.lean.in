@@ -413,3 +413,17 @@ theorem lockDirectory (rc : Int) (h : rc ≠ 0) : (rc == 0) = false := by simp [
 theorem unixTime (s ns : Nat) (h : ns < 10^9) : (s*10^9+ns)/10^9 = s := by omega
 
 theorem wipe (n : Nat) : (List.replicate n (0:Nat)).length = n := by simp
+
+theorem cpuInput (size bound : Nat) (within : size ≤ bound) : size + (bound-size) = bound := by omega
+
+theorem positive (n d : Nat) (digit : d < 10) :
+    n ≤ (18446744073709551615-d)/10 ↔ n*10+d ≤ 18446744073709551615 := by omega
+
+theorem cpuLimit (q p : Nat) (hq : q > 0) :
+    1 + (q-1)/p ≤ q := by have := Nat.div_le_self (q-1) p; omega
+
+theorem hierarchy (root parent child : Nat) (path : root ≤ parent) (step : parent < child) :
+    parent-root < child-root := by omega
+
+theorem quotaCount (affinity parent leaf : Nat) :
+    min (min affinity leaf) parent = min affinity (min parent leaf) := by omega

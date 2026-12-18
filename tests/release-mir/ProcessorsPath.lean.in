@@ -4,6 +4,8 @@ namespace Checked
 inductive Op where
   | available | installed | save | ready | pin | openFile | unknown | drop | read | count
   | finish | multiply | add | digit | next | range | sum | reset | selectAll | ignore
+  | raw | stat | scan | walk | parse | combine | truncate | ascend | pop | unlimited | round
+  | advance | installedError | availableError | minimum | maximum | raise | cap
   | get | error | diag | fail | sub | floor | format | send | success | env
   deriving DecidableEq
 abbrev Trace := List Op
@@ -26,6 +28,22 @@ def codes : List Nat := @codes@
 def floor : Nat := @floor@
 def pick (all : Bool) := samples[all.toNat]?
 
+def pin (missing statErr regular openErr : Bool) : Trace := @pin@
+def membership (failed absent : Bool) : Trace := @membership@
+def select (partialLine unified : Bool) : Trace := @select@
+def visit (failed absent root invalid : Bool) : Trace := @visit@
+def ascend (longer slash : Bool) : Trace := @ascend@
+def limits : List Nat := @limits@
+def clamp (cpus quota : Nat) := @reduce@ cpus quota
+def parse (periodZero unlimited quotaZero : Bool) : Trace := @parse@
+def units (quota period : Nat) := @plus@ + (quota - @minus@) / period
+def decimal (digit overflow : Bool) : Trace := @decimal@
+def modes : List Bool := @modes@
+def consume (overflow : Bool) : Trace := @consume@
+def field (zero first : Bool) : Trace := @field@
+def separator (done allowList comma : Bool) : Trace := @separator@
+def bounded (available minimum maximum : Nat) := @upper@ (@lower@ @base@ minimum) maximum
+
 theorem confine : setup true = [.available,.installed,.save,.ready] ∧
     setup false = [.ready] ∧ samples = [.available,.installed] := by decide
 
@@ -43,10 +61,68 @@ theorem presentCount : maximum = 2147483647 ∧ increment = 1 ∧
     ∀ d o b, closeRange d o b = if !d then [.unknown] else [.range] ++
        (if o || b then [.unknown] else [.sum,.reset,.next]) := by decide
 
+theorem cpuInput : ∀ m s r o, pin m s r o = [.pin] ++ (if m then [.error] else
+    [.stat] ++ (if s || !r then [.error] else [.openFile,if o then .error else .read]) ++
+    [.drop]) := by decide
+
+theorem quotaCount : limits = [65536,4096] ∧
+    (∀ f a, membership f a = [.raw,.read,if f then (if a then .finish else .unknown) else .scan]) ∧
+    ∀ p u, select p u = [if p then .unknown else if u then .walk else .finish] := by decide
+
+theorem hierarchy : (∀ f a r i, visit f a r i = [.read] ++
+    (if f && !a then [.unknown] else (if f then [] else [.parse,.combine]) ++
+    (if r || i then [.finish] else [.truncate,.ascend]))) ∧
+    ∀ l s, ascend l s = if l then [.pop,if s then .read else .next] else [.read] := by decide
+
+theorem positive : ∀ d o, decimal d o = if d && !o then [.add,.next] else [.unknown] := by decide
+
+theorem cpuLimit : ∀ p u q, parse p u q =
+    [if p then .unknown else if u then .unlimited else if q then .unknown else .round] := by decide
+
+theorem minimum : modes[0]? = some true := by decide
+theorem maximumMode : modes[1]? = some false := by decide
+
+theorem threads : (∀ o, consume o = if o then [.unknown] else [.add,.next]) ∧
+    (∀ z f, field z f = if z then [.unknown] else if f then [.save,.next] else [.next]) ∧
+    ∀ d l c, separator d l c =
+      if d then [.finish] else if l && c then [.advance,.next] else [.unknown] := by decide
+
 theorem nproc : codes = [1,1,0] ∧ option = [.selectAll,.next] ∧ flag = true ∧ floor = 1 ∧
-    ∀ a e s f, run a e s f = [.get] ++ (if !a then [.env] else
-      if e then [.error,.diag,.fail] else
-      [if s then .sub else .floor,.format,.send,if f then .fail else .success]) := by decide
+    ∀ a e s f, run a e s f = [.get] ++
+      (if e then [if a then .installedError else .availableError,.diag,.fail] else
+       (if a then [] else [.minimum,.maximum,.raise,.cap]) ++
+       [if s then .sub else .floor,.format,.send,if f then .fail else .success]) := by decide
+
+theorem rounding (q p n : Nat) (hq : 0 < q) (hp : 0 < p) :
+    units q p ≤ n ↔ q ≤ n*p := by
+  have h := Nat.div_lt_iff_lt_mul hp (x := q-1) (y := n)
+  unfold units
+  omega
+
+theorem ancestors (start : Nat) (limits : List Nat) :
+    limits.foldl clamp start ≤ start ∧ ∀ q ∈ limits, limits.foldl clamp start ≤ q := by
+  induction limits generalizing start with
+  | nil => simp
+  | cons head tail ih =>
+    have h := ih (clamp start head)
+    simp only [List.foldl_cons,List.mem_cons,clamp] at *
+    constructor
+    · omega
+    · intro q hq
+      rcases hq with eq | mem
+      · omega
+      · exact h.2 q mem
+
+theorem progress (root path popped : Nat) (more : root < path)
+    (moved : 0 < popped) (safe : popped ≤ path-root) :
+    root ≤ path-popped ∧ path-popped-root < path-root := by omega
+
+theorem bounds (a lo hi ignore : Nat) (ha : a > 0) (hh : hi > 0) :
+    let n := bounded a lo hi
+    (if ignore < n then n-ignore else floor) = max (min (max a lo) hi - ignore) 1 ∧
+    (lo ≤ a → a ≤ hi → n = a) ∧ 1 ≤ n ∧ n ≤ hi ∧ (hi ≤ lo → n = hi) := by
+  simp only [bounded,floor]
+  by_cases h : ignore < min (max a lo) hi <;> simp only [h, ite_true, ite_false] <;> omega
 
 def extend (previous lo hi : Nat) := previous + (hi + increment - lo)
 

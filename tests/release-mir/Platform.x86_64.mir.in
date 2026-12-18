@@ -1240,7 +1240,7 @@ _26 = move _25; goto -> bb22;
 _28 = &mut _26; _27 = <core::slice::Iter<'_, &[u8]> as Iterator>::next(move _28) -> [return: bb23, unwind unreachable];
 _29 = discriminant(_27); switchInt(move _29) -> [0: bb25, 1: bb24, otherwise: bb5];
 _30 = copy ((_27 as Some).0: &&[u8]); _177 = no_retag copy (*_30); _33 = rewrite::output_name(move _177) -> [return: bb26, unwind unreachable];
-_75 = CStr::as_ptr(const Slice { alloc_id: alloc738, meta: 10 }: &CStr) -> [return: bb56, unwind unreachable];
+_75 = CStr::as_ptr(const Slice { alloc_id: alloc750, meta: 10 }: &CStr) -> [return: bb56, unwind unreachable];
 _32 = <Result<(&[u8], alloc::ffi::CString), alloc::string::String> as Try>::branch(move _33) -> [return: bb27, unwind unreachable];
 _34 = discriminant(_32); switchInt(move _34) -> [0: bb28, 1: bb29, otherwise: bb5];
 _185 = move (((_32 as Continue).0: (&[u8], alloc::ffi::CString)).0: &[u8]); _186 = move (((_32 as Continue).0: (&[u8], alloc::ffi::CString)).1: alloc::ffi::CString); _31 = copy _186; _38 = pin_directory(move _185) -> [return: bb31, unwind unreachable];
@@ -3640,7 +3640,7 @@ _2 = openat(move _3, move _4, const 4784258_i32, const 384_u32) -> [return: bb2,
 _5 = Lt(copy _2, const 0_i32); switchInt(move _5) -> [0: bb9, otherwise: bb3];
 _6 = errno() -> [return: bb4, unwind unreachable];
 switchInt(copy _6) -> [95: bb5, otherwise: bb8];
-_8 = CStr::as_ptr(const Slice { alloc_id: alloc969, meta: 5 }: &CStr) -> [return: bb6, unwind unreachable];
+_8 = CStr::as_ptr(const Slice { alloc_id: alloc981, meta: 5 }: &CStr) -> [return: bb6, unwind unreachable];
 _7 = syscall(const 319_i64, move _8, const 1_u32) -> [return: bb7, unwind unreachable];
 _2 = move _7 as i32 (IntToInt); goto -> bb10;
 goto -> bb9;
@@ -4245,7 +4245,7 @@ _16 = Option::<u16>::map_or::<i32, {closure@crates/rustbox-sys/src/stream/storag
 _21 = &_9; _20 = StackCStr::<32>::as_ptr(move _21) -> [return: bb14, unwind unreachable];
 
 rustbox_sys loopFree fn loop_free() -> Result<u32, alloc::string::String> {
-_2 = CStr::as_ptr(const Slice { alloc_id: alloc1034, meta: 18 }: &CStr) -> [return: bb1, unwind unreachable];
+_2 = CStr::as_ptr(const Slice { alloc_id: alloc1046, meta: 18 }: &CStr) -> [return: bb1, unwind unreachable];
 _1 = open64(move _2, const 655362_i32) -> [return: bb2, unwind unreachable];
 _3 = Lt(copy _1, const 0_i32); switchInt(move _3) -> [0: bb5, otherwise: bb3];
 _4 = failure(const "open loop control") -> [return: bb4, unwind unreachable];
@@ -4944,7 +4944,7 @@ _40 = move ((_36 as Break).0: core::result::Result<core::convert::Infallible, al
 goto -> bb138;
 _42 = <Result<alloc::ffi::CString, alloc::string::String> as Try>::branch(move _43) -> [return: bb42, unwind unreachable];
 _44 = discriminant(_42); switchInt(move _44) -> [0: bb43, 1: bb44, otherwise: bb3];
-_46 = move ((_42 as Continue).0: alloc::ffi::CString); _41 = move _46; _48 = CStr::as_ptr(const Slice { alloc_id: alloc1111, meta: 14 }: &CStr) -> [return: bb46, unwind unreachable];
+_46 = move ((_42 as Continue).0: alloc::ffi::CString); _41 = move _46; _48 = CStr::as_ptr(const Slice { alloc_id: alloc1123, meta: 14 }: &CStr) -> [return: bb46, unwind unreachable];
 _45 = move ((_42 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<ArchiveSession, alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _45) -> [return: bb45, unwind unreachable];
 goto -> bb137;
 _47 = open64(move _48, const 2686976_i32) -> [return: bb47, unwind unreachable];
@@ -5193,3 +5193,30 @@ _0 = Result::<u64, alloc::string::String>::Err(move _13); goto -> bb12;
 _14 = copy (_9.20: u64); _0 = Result::<u64, alloc::string::String>::Ok(move _14); goto -> bb13;
 goto -> bb13;
 return;
+
+rustbox_sys cpuInput fn cpu_input(_1: &[u8], _2: usize) -> Result<alloc::vec::Vec<u8>, i32> {
+_4 = pin_file(move _1) -> [return: bb1, unwind unreachable];
+_5 = discriminant(_4); switchInt(move _5) -> [0: bb4, 1: bb3, otherwise: bb2];
+unreachable;
+_7 = copy ((_4 as Err).0: i32); _0 = Result::<alloc::vec::Vec<u8>, i32>::Err(copy _7); goto -> bb20;
+_6 = move ((_4 as Ok).0: Fd); _3 = move _6; _9 = copy (_3.0: i32); _8 = stat(move _9) -> [return: bb5, unwind unreachable];
+_10 = discriminant(_8); switchInt(move _10) -> [0: bb6, 1: bb7, otherwise: bb2];
+_18 = copy (((_8 as Ok).0: libc::stat).0: u64); _19 = copy (((_8 as Ok).0: libc::stat).1: u64); _20 = copy (((_8 as Ok).0: libc::stat).2: u64); _21 = copy (((_8 as Ok).0: libc::stat).3: u32); _22 = copy (((_8 as Ok).0: libc::stat).4: u32); _23 = copy (((_8 as Ok).0: libc::stat).5: u32); _24 = copy (((_8 as Ok).0: libc::stat).6: core::mem::MaybeUninit<i32>); _25 = copy (((_8 as Ok).0: libc::stat).7: u64); _26 = copy (((_8 as Ok).0: libc::stat).8: i64); _27 = copy (((_8 as Ok).0: libc::stat).9: i64); _28 = copy (((_8 as Ok).0: libc::stat).10: i64); _29 = copy (((_8 as Ok).0: libc::stat).11: i64); _30 = copy (((_8 as Ok).0: libc::stat).12: i64); _31 = copy (((_8 as Ok).0: libc::stat).13: i64); _32 = copy (((_8 as Ok).0: libc::stat).14: i64); _33 = copy (((_8 as Ok).0: libc::stat).15: i64); _34 = copy (((_8 as Ok).0: libc::stat).16: i64); _35 = copy (((_8 as Ok).0: libc::stat).17: core::mem::MaybeUninit<[i64; 3]>); drop(_8) -> [return: bb9, unwind unreachable];
+drop(_8) -> [return: bb8, unwind unreachable];
+_0 = Result::<alloc::vec::Vec<u8>, i32>::Err(const 5_i32); goto -> bb19;
+_11 = BitAnd(copy _21, const 61440_u32); switchInt(copy _11) -> [32768: bb11, otherwise: bb10];
+_0 = Result::<alloc::vec::Vec<u8>, i32>::Err(const 22_i32); goto -> bb18;
+_14 = &_3; _13 = stream::reopen(move _14) -> [return: bb12, unwind unreachable];
+_15 = discriminant(_13); switchInt(move _15) -> [0: bb13, 1: bb24, otherwise: bb2];
+_12 = move ((_13 as Ok).0: stream::Reader); _16 = discriminant(_13); switchInt(move _16) -> [0: bb15, 1: bb22, otherwise: bb2];
+_0 = Result::<alloc::vec::Vec<u8>, i32>::Err(const 5_i32); goto -> bb18;
+_0 = read_limited(move _12, move _2) -> [return: bb16, unwind unreachable];
+drop(_3) -> [return: bb17, unwind unreachable];
+goto -> bb21;
+goto -> bb19;
+drop(_3) -> [return: bb20, unwind unreachable];
+goto -> bb21;
+return;
+drop(_13) -> [return: bb15, unwind unreachable];
+drop(_13) -> [return: bb14, unwind unreachable];
+_17 = discriminant(_13); switchInt(move _17) -> [0: bb14, 1: bb23, otherwise: bb2];

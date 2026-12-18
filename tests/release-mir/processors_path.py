@@ -1,4 +1,4 @@
-"""Follow installation and affinity samples through the --all branch."""
+"""Follow processor samples, quota traversal and OpenMP bounds to output."""
 import re
 from abi import graph
 from compose import require
@@ -15,18 +15,36 @@ def extract(c):
         field, = re.findall(r'\.(\d+): \[usize; 2\]',line)
         return field
     def sample(pc):
-        call, = re.findall(r'= (available|installed)\(\)',s[pc][-1])
-        return call
+        call, = re.findall(r'= (quota_count|available|installed)\(\)',s[pc][-1])
+        return 'available' if call=='quota_count' else 'raw' if call=='available' else call
     def sampleSlot(key):
         return {'_93':sample(84),'_94':sample(85)}[key]
     require('promoted[3]' in s[82][-1],True)
     require('const b"/sys/devices/system/cpu/present"' in i[0][0],True)
     require('move _59)' in n[45][-1],True)
     require(n[45][1],'_59 = copy _11;')
-    require(n[76][0],'_0 = copy ((_91 as Err).0: i32);')
+    require(n[75][0],'_0 = copy ((_89 as Err).0: i32);')
     require('Add(copy _0, move _30)' in p[36][3],True)
     require('Sub(move _31, copy _24)' in p[36][2],True)
     require('const 10_u8' in p[26][0],True)
+    q,h,l,t = (c[k] for k in ('quotaCount','hierarchy','cpuLimit','threads'))
+    def method(code,pc):
+        op, = re.findall(r'as Ord>::(min|max)\(',code[pc][-1])
+        return op
+    def adjustment(index):
+        return re.search(r'const (\d+)_usize',l[25][index])[1]
+    def mode(key):
+        return re.search(r'const (true|false)',c[key][1][-1])[1]
+    require('const b"/proc/self/cgroup"' in q[1][0],True)
+    require('const b"/sys/fs/cgroup"' in h[5][-1],True)
+    require('const b"/cpu.max"' in h[37][1],True)
+    require('Div(move _30, copy _14)' in l[25][1],True)
+    require('Sub(copy _26,' in l[25][0] and 'Add(const' in l[25][2],True)
+    require('move _2, move _40' in h[45][-1],True)
+    require('const b"OMP_NUM_THREADS"' in n[56][1],True)
+    require('const b"OMP_THREAD_LIMIT"' in n[59][1],True)
+    base, = re.findall(r'::(?:max|min)\(move (_\d+), move _66',n[62][-1])
+    require('move _77, move _71' in n[63][-1],True)
     return dict(
         samples='['+','.join('.'+sampleSlot(k) for k in re.findall(r'move (_\d+)',s[86][0]))+']',
         slots='['+slot(s[86][0])+','+slot(c['lookup'][2][0])+']',
@@ -42,17 +60,50 @@ def extract(c):
                     {9:'unknown',26:'range',35:'unknown',36:'sum',37:'reset'},11,{2:'[.next]'}),
         option=project(n,{11:256},{21:'selectAll'},11,{37:'[.next]',20:'[.ignore]'}),
         flag=re.search(r'const (true|false)',n[21][0])[1],
-        run=project(n,{46:'all',47:('empty',0,1),54:'all',66:'subtract',75:'failed'},
-                    {45:'get',48:'error',50:'diag',52:'fail',67:'sub',68:'floor',71:'format',
-                     74:'send',76:'fail',77:'success'},45,{55:'[.env]'}),
-        codes='['+','.join(number(n,pc,'i32') for pc in (52,74,77))+']',
-        floor=number(n,68,'u64'))
+        pin=project(c['cpuInput'],{1:'missing',5:'statErr',9:('regular',32768,0),12:'openErr',13:0,24:1},
+                    {0:'pin',3:'error',4:'stat',8:'error',10:'error',11:'openFile',14:'error',
+                     15:'read',16:'drop',19:'drop'}),
+        membership=project(q,{2:'failed',4:('absent',2,0)},{0:'raw',1:'read',5:'unknown',6:'finish'},
+                           stops={7:'[.scan]'}),
+        select=project(q,{27:'partialLine',29:'unified'},{28:'unknown',30:'finish',31:'walk'},27),
+        visit=project(h,{40:'failed',41:('absent',2,0),48:'root',49:('invalid',0,1)},
+                      {39:'read',42:'unknown',44:'parse',45:'combine',51:'finish',52:'truncate'},
+                      39,{54:'[.ascend]'}),
+        ascend=project(h,{55:'longer',58:'slash'},{56:'pop'},55,{54:'[.next]',36:'[.read]'}),
+        limits='['+number(q,1,'usize')+','+number(h,39,'usize')+']',
+        reduce=method(h,45),
+        parse=project(l,{15:('periodZero',0,1),19:'unlimited',23:('quotaZero',0,1)},
+                      {16:'unknown',20:'unlimited',24:'unknown',25:'round'},15),
+        minus=adjustment(0),plus=adjustment(2),
+        decimal=project(c['positive'],{7:'digit',8:'overflow'},{9:'unknown',10:'unknown',11:'add'},
+                        7,{2:'[.next]'}),
+        modes='['+mode('minimum')+','+mode('maximumMode')+']',
+        consume=project(t,{14:'overflow'},{15:'unknown',16:'add'},14,{9:'[.next]'}),
+        field=project(t,{19:('zero',0,1),22:'first'},{20:'unknown',23:'save'},19,{26:'[.next]'}),
+        separator=project(t,{33:'done',35:'allowList',37:('comma',44,0)},
+                          {34:'finish',39:'unknown',40:'advance'},33,{1:'[.next]'}),
+        base={'_76':'available','_66':'minimum'}[base],lower=method(n,62),upper=method(n,63),
+        run=project(n,{46:('empty',0,1),47:'all',55:'all',65:'subtract',74:'failed'},
+                    {45:'get',48:'installedError',49:'availableError',52:'diag',54:'fail',
+                     56:'minimum',59:'maximum',62:'raise',63:'cap',66:'sub',67:'floor',70:'format',
+                     73:'send',75:'fail',76:'success'},45),
+        codes='['+','.join(number(n,pc,'i32') for pc in (54,73,76))+']',
+        floor=number(n,67,'u64'))
 
 
 def validate(arch,files,out):
     port, = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn nproc::run(' in p.read_text()]
-    c,hits = group([port],None,'Operands',1,__name__,{'nproc'}.__contains__)
-    keys = {'confine','installed','presentCount'}
+    c,hits = group([port],None,'Operands',2,__name__,{'nproc','threads'}.__contains__)
+    text = port.read_text()
+    for index,name in enumerate(('minimum','maximumMode')):
+        (pos,sig,body), = [b for b in bodies(text) if b[1].startswith('fn nproc::run::{closure#%d}('%index)]
+        require(graph(body),"""_4 = &_2; _3 = <alloc::vec::Vec<u8> as Deref>::deref(move _4) -> [return: bb1, unwind unreachable];
+_0 = parse_omp_threads(move _3, const %s) -> [return: bb2, unwind unreachable];
+drop(_2) -> [return: bb3, unwind unreachable];
+return;"""%('false' if index else 'true'))
+        c[name] = instructions(body)
+        hits[port.name,text.count('\n',0,pos)+1,sig] = __name__,name
+    keys = {'confine','installed','presentCount','cpuInput','positive','cpuLimit','hierarchy','quotaCount'}
     code,more = group(files,arch,'Platform',len(keys),__name__,keys.__contains__)
     c.update(code)
     hits.update(more)
@@ -71,6 +122,7 @@ _0 = copy ((*_1).18: [usize; 2])[_3]; return;""")
 changes = (
     ('confine',83,'bb84','bb87','setup true = [.available,.installed,.save,.ready]'),
     # The previous implementation returned the affinity count in both slots.
+    ('confine',84,'quota_count()','available()','pick false = some .available'),
     ('confine',85,'installed()','available()','pick true = some .installed'),
     ('confine',(86,0),'_94','_93','pick true = some .installed'),
     ('confine',(86,0),'_93','_94','pick false = some .available'),
@@ -89,10 +141,36 @@ changes = (
     ('presentCount',(36,0),'1_usize','0_usize','increment = 1'),
     ('nproc',11,'bb21','bb20','option = [.selectAll,.next]'),
     ('nproc',(21,0),'true','false','flag = true'),
-    ('nproc',47,'bb48','bb53','run true true false false = [.get,.error,.diag,.fail]'),
-    ('nproc',(52,0),'1_i32','0_i32','codes = [1,1,0]'),
-    ('nproc',54,'bb66','bb55','run true false true false = [.get,.sub,.format,.send,.success]'),
-    ('nproc',54,'bb55','bb66','run false false true false = [.get,.env]'),
-    ('nproc',66,'bb67','bb68','run true false true false = [.get,.sub,.format,.send,.success]'),
-    ('nproc',(68,0),'1_u64','0_u64','floor = 1'),
-    ('nproc',75,'bb76','bb77','run true false false true = [.get,.floor,.format,.send,.fail]'))
+    ('cpuInput',9,'bb10','bb11','pin false false false false = [.pin,.stat,.error,.drop]'),
+    ('cpuInput',12,'bb24','bb13','pin false false true true = [.pin,.stat,.openFile,.error,.drop]'),
+    ('quotaCount',4,'bb5','bb6','membership true false = [.raw,.read,.unknown]'),
+    ('quotaCount',27,'bb28','bb29','select true false = [.unknown]'),
+    ('quotaCount',29,'bb31','bb30','select false true = [.walk]'),
+    ('hierarchy',41,'bb42','bb48','visit true false true false = [.read,.unknown]'),
+    ('hierarchy',48,'bb49','bb51','visit false false false false = [.read,.parse,.combine,.truncate,.ascend]'),
+    ('hierarchy',55,'bb56','bb61','ascend true false = [.pop,.next]'),
+    ('hierarchy',58,'bb59','bb60','ascend true true = [.pop,.read]'),
+    ('hierarchy',45,'::min','::max','clamp 2 1 = 1'),
+    ('positive',8,'bb10','bb11','decimal true true = [.unknown]'),
+    ('cpuLimit',15,'bb16','bb17','parse true true false = [.unknown]'),
+    ('cpuLimit',23,'bb24','bb25','parse false false true = [.unknown]'),
+    ('cpuLimit',(25,0),'1_usize','0_usize','units 100000 100000 = 1'),
+    ('cpuLimit',(25,2),'1_usize','0_usize','units 100001 100000 = 2'),
+    ('minimum',1,'true','false','modes = [true,false]'),
+    ('maximumMode',1,'false','true','modes = [true,false]'),
+    ('threads',14,'bb15','bb16','consume true = [.unknown]'),
+    ('threads',19,'bb20','bb21','field true false = [.unknown]'),
+    ('threads',22,'bb24','bb23','field false false = [.next]'),
+    ('threads',35,'bb39','bb36','separator false false true = [.unknown]'),
+    ('threads',37,'bb40','bb38','separator false true true = [.advance,.next]'),
+    ('nproc',46,'bb47','bb55','run false true false false = [.get,.availableError,.diag,.fail]'),
+    ('nproc',47,'bb48','bb49','run true true false false = [.get,.installedError,.diag,.fail]'),
+    ('nproc',(54,0),'1_i32','0_i32','codes = [1,1,0]'),
+    ('nproc',55,'bb65','bb56','run true false true false = [.get,.sub,.format,.send,.success]'),
+    ('nproc',55,'bb56','bb65','run false false true false = [.get,.minimum,.maximum,.raise,.cap,.sub,.format,.send,.success]'),
+    ('nproc',62,'_76','_66','bounded 2 1 4 = 2'),
+    ('nproc',62,'::max','::min','bounded 2 1 4 = 2'),
+    ('nproc',63,'::min','::max','bounded 2 7 3 = 3'),
+    ('nproc',65,'bb66','bb67','run true false true false = [.get,.sub,.format,.send,.success]'),
+    ('nproc',(67,0),'1_u64','0_u64','floor = 1'),
+    ('nproc',74,'bb75','bb76','run true false false true = [.get,.floor,.format,.send,.fail]'))

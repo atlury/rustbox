@@ -14,6 +14,9 @@ rustbox_sys primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153
 rustbox_sys primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153:9>::confine::promoted[7] _1 = Access::Identity; _0 = &_1; return;
 rustbox_sys primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153:9>::confine::promoted[8] _1 = Access::Search; _0 = &_1; return;
 rustbox_sys configuration::promoted[0] _1 = const core::num::<impl i64>::BITS; _0 = &_1; return;
+rustbox_sys cpu_limit::promoted[0] _1 = const b"max"; _0 = &_1; return;
+rustbox_sys cpu_limit::promoted[1] _4 = const 10_u8; _3 = &_4; _2 = &(*_3); _1 = Option::<&u8>::Some(move _2); _0 = &_1; return;
+rustbox_sys hierarchy::promoted[0] _1 = Option::<u8>::Some(const 47_u8); _0 = &_1; return;
 rustbox_sys patch_files::promoted[0] _1 = const b"."; _0 = &_1; return;
 rustbox_sys patch_files::promoted[1] _1 = Change::Create; _0 = &_1; return;
 rustbox_sys patch_files::promoted[2] _1 = []; _0 = &_1; return;

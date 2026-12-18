@@ -156,7 +156,7 @@ def validate(arch,files,out):
     dest.write_text("import Std\nnamespace Checked\n"+"".join(theorem(k,v) for k,v in proofs.items())+
                     "".join("#print axioms "+k+"\n" for k in proofs)+"end Checked\n")
     check_lean(dest,proofs)
-    require(counts,Counter(bounds=3838 if arch=="aarch64" else 3831,nonzero=152,signed32=3,signed64=10))
+    require(counts,Counter(bounds=3840 if arch=="aarch64" else 3833,nonzero=152,signed32=3,signed64=10))
     bad = out/(arch+"-assertions-negative.lean")
     bad.write_text("import Std\n"+"\n".join(mutants)+"\n")
     run = subprocess.run(["lean",str(bad)],text=True,capture_output=True,timeout=60)
