@@ -3,8 +3,12 @@ namespace Checked
 
 inductive Step where
   | pin | check | size | openFile | read | next | fail | absent | ready | file | lookup
+  | parse | info | done | confine | format | write
   deriving DecidableEq
 
+def args (bad failed printed empty denied : Bool) : List Step := @options@
+def finish (denied : Bool) : List Step := @finish@
+def fd : Nat := @fd@
 def database (failed missing optional invalid : Bool) : List Step := @database@
 def prepare (failed present statError short openError : Bool) : List Step := @prepare@
 def chunk (failed eof : Bool) : List Step := @chunk@
@@ -14,6 +18,15 @@ theorem pin : ∀ failed missing optional invalid,
     database failed missing optional invalid =
       if failed then [.pin,if missing && optional then .absent else .fail]
       else [.pin,.check,if invalid then .fail else .ready] := by decide
+
+theorem options : ∀ bad failed printed empty denied,
+    args bad failed printed empty denied =
+      if bad then [.parse,.fail] else if failed then [.parse,.info,.fail] else
+      if printed then [.parse,.info,.done] else if !empty then [.parse,.info,.fail] else
+      [.parse,.info,.confine,if denied then .fail else .pin] := by decide
+
+theorem output : fd = 1 ∧ ∀ denied, finish denied =
+    if denied then [.confine,.fail] else [.confine,.format,.write,.done] := by decide
 
 theorem source : ∀ failed present statError short openError,
     prepare failed present statError short openError =

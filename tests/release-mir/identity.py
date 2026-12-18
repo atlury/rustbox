@@ -64,7 +64,7 @@ def validate(arch,files,out):
             if claim=="four":
                 host_id(arch,files,out,path,instructions(body))
             # Recheck inputs to the proof even if a general rule owns the body.
-            if claim=="nonzero" or not arm and claim in ("decoded","unsigned"):
+            if claim in ("nonzero","littleEndian") or not arm and claim in ("decoded","unsigned"):
                 continue
             hits[path.name,raw.count("\n",0,pos)+1,sig] = "identity",claim
     check(not entries and len(hits)==17+2*arm,entries.keys())
@@ -83,6 +83,12 @@ def host_id(arch,files,out,path,read):
     db,_ = group(files,None,'Platform',1,__name__,lambda key:key=='login')
     def extract(c):
         return dict(
+            options=project(c['hostid'],{2:'bad',8:'failed',9:'printed',14:'empty',19:'denied'},
+                            {0:'parse',4:'info',15:'confine'},0,
+                            {5:'[.fail]',10:'[.fail]',12:'[.done]',16:'[.fail]',21:'[.fail]',20:'[.pin]'}),
+            finish=project(c['hostid'],{30:'denied'},{28:'confine',66:'format',67:'write'},28,
+                           {32:'[.fail]',68:'[.done]'}),
+            fd=re.search(r'write_fd\(const (\d+)_i32',c['hostid'][67][-1])[1],
             database=project(c['login'],{1:'failed',3:('missing',2,5),5:'optional',8:'invalid'},
                              {0:'pin',6:'check'},0,{4:'[.fail]',9:'[.ready]',10:'[.fail]',12:'[.absent]'}),
             prepare=project(c['read'],{2:'failed',4:'present',10:'statError',14:'short',18:'openError'},
@@ -93,6 +99,13 @@ def host_id(arch,files,out,path,read):
             choose=project(c['hostid'],{24:'failed',25:'found'},{},24,
                            {26:'[.fail]',28:'[.file]',35:'[.lookup]'}))
     verify(arch,out,'HostId',dict(app,**db,read=read),{},extract,'pin',(
+        ('hostid',2,'1: bb5','1: bb4','args true false true true false = [.parse,.fail]'),
+        ('hostid',8,'1: bb10','1: bb9','args false true true true false = [.parse,.info,.fail]'),
+        ('hostid',9,'0: bb13','0: bb12','args false false false false false = [.parse,.info,.fail]'),
+        ('hostid',14,'0: bb16','0: bb15','args false false false false false = [.parse,.info,.fail]'),
+        ('hostid',19,'1: bb21','1: bb20','args false false false true true = [.parse,.info,.confine,.fail]'),
+        ('hostid',30,'1: bb32','1: bb31','finish true = [.confine,.fail]'),
+        ('hostid',67,'1_i32','2_i32','fd = 1'),
         ('login',3,'2: bb5','2: bb4','database true true true false = [.pin,.absent]'),
         ('login',3,'otherwise: bb4','otherwise: bb5','database true false true false = [.pin,.fail]'),
         ('login',5,'0: bb4','0: bb12','database true true false false = [.pin,.fail]'),

@@ -51,6 +51,17 @@ _8 = copy (*_9)[_10]; _14 = copy _2; _15 = Lt(copy _14, const 9_usize); assert(m
 _0[_14] = move _8; _2 = Add(copy _2, const 1_usize); goto -> bb1;
 return;
 
+littleEndian fn hostid_from_file(_1: &[u8]) -> Option<u32> {
+_3 = PtrMetadata(copy _1); _2 = Lt(copy _3, const @fileLength@_usize); switchInt(move _2) -> [0: bb2, otherwise: bb1];
+_0 = const Option::<u32>::None; goto -> bb8;
+_7 = Lt(const 0_usize, copy _3); assert(move _7, "index out of bounds: the length is {} but the index is {}", copy _3, const 0_usize) -> [success: bb3, unwind unreachable];
+_6 = copy (*_1)[@idx0@ of 1]; _9 = Lt(const 1_usize, copy _3); assert(move _9, "index out of bounds: the length is {} but the index is {}", copy _3, const 1_usize) -> [success: bb4, unwind unreachable];
+_8 = copy (*_1)[@idx1@ of 2]; _11 = Lt(const 2_usize, copy _3); assert(move _11, "index out of bounds: the length is {} but the index is {}", copy _3, const 2_usize) -> [success: bb5, unwind unreachable];
+_10 = copy (*_1)[@idx2@ of 3]; _13 = Lt(const 3_usize, copy _3); assert(move _13, "index out of bounds: the length is {} but the index is {}", copy _3, const 3_usize) -> [success: bb6, unwind unreachable];
+_12 = copy (*_1)[@idx3@ of 4]; _5 = [move _6, move _8, move _10, move _12]; _4 = core::num::<impl u32>::from_le_bytes(move _5) -> [return: bb7, unwind unreachable];
+_0 = Option::<u32>::Some(move _4); goto -> bb8;
+return;
+
 four fn read_id() -> core::result::Result<core::option::Option<u32>, alloc::string::String> {
 _4 = const b"/etc/hostid" as &[u8] (PointerCoercion(Unsize, Implicit)); _3 = database_input(move _4, const true, const "/etc/hostid") =>
 _2 = <core::result::Result<core::option::Option<rustbox_sys::stream::Operand>, alloc::string::String> as Try>::branch(move _3) =>

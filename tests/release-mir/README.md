@@ -7446,16 +7446,23 @@ that point fails the read. Replies after that point have no effect.
 This assumes each read respects the requested remaining length.
 The fallback closures select the first IPv4 address or A record in
 order. Each of the eight lowercase digits is proved equal to a base-16
-digit of the input, followed by a newline. System calls, address lookup
-and the byte decoder are separate contracts.
+digit of the input, followed by a newline. The decoder check matches the size guard,
+four loads and `u32::from_le_bytes` call. Lean checks that the projected
+indices give the little-endian sum below 2³² for arbitrary input bytes.
+Changing any one index or raising the minimum length to five failed
+the proof on each target. System calls and address lookup have separate
+contracts.
 
 The [file decision proofs](HostId.lean.in) follow the optional pin,
 size, open and read branches and the caller's fallback decision.
 A file error must propagate to the caller. The remaining byte count decreases
 toward zero on every positive reply within the requested length.
-Five theorems passed and ten altered paths were rejected on each target,
-including a failure sent to address lookup. The [guest regression](../qualification/README.md#host-identifier)
-covers both types of open failure, read errors and premature EOF.
+The option checks cover early returns and rejection of operands.
+The successful file branch must format the ID and return the result of
+writing to descriptor 1. Seven theorems passed and 17 altered paths
+were rejected on each target, including a failure sent to address lookup.
+The [guest checks](../qualification/README.md#host-identifier) cover
+open and read errors, pathname replacement and premature EOF.
 
 Before this change the reader rejected changes to each of 125 blocks across
 20 bodies. Lean rejected 14 altered claims. Existing rules already cover

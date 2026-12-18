@@ -39,6 +39,22 @@ theorem hostname (rc : Int) (err : Nat) (h : rc = -1 ∨ rc = 0) :
     (if rc < 0 then some err else none) = (if rc = 0 then none else some err) := by
   rcases h with rfl|rfl <;> rfl
 
+-- The checked call is u32::from_le_bytes on the projected array.
+def word (xs : Bytes) :=
+  if xs.length < @fileLength@ then none else
+  let byte (i : Nat) := (xs[i]?.getD 0).toNat
+  some (byte @idx0@ + 256 * (byte @idx1@ + 256 * (byte @idx2@ + 256 * byte @idx3@)))
+
+theorem littleEndian (a b c d : UInt8) (tail : Bytes) :
+    word (a::b::c::d::tail) = some (a.toNat + 256*b.toNat + 65536*c.toNat + 16777216*d.toNat) ∧
+    a.toNat + 256*b.toNat + 65536*c.toNat + 16777216*d.toNat < 2^32 := by
+  simp [word]
+  have := a.toNat_lt
+  have := b.toNat_lt
+  have := c.toNat_lt
+  have := d.toNat_lt
+  omega
+
 def alphabet : Bytes := @hex@
 def cell (n i : Nat) :=
   alphabet[((n >>> ((7-i)*@width@)) &&& @mask@)]?.getD 0
