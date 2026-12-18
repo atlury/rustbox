@@ -17,6 +17,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import output_path, port_paths, primitive_bytes, startup
+import hexfloat_path, duration_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -31,7 +32,7 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -71,6 +72,32 @@ def families(names):
     if result.keys()!=set(names):
         sys.exit('unaccounted family names '+str(sorted(result.keys()^set(names))))
     return result
+
+
+def hexadecimal_fractions(name):
+    parser = ' '.join('hexfloatpath.'+lemma for lemma in
+                      'parseExtended separator expScan scaleStep invariant leading capacity power'.split())
+    for applet,wrapper,caller in (
+            ('printf','rustbox-text','floatArg'), ('seq','rustbox-text','scanArg'),
+            ('m4',None,'format'), ('sleep','rustbox-env','pause sumDuration carry'),
+            ('timeout','rustbox-env','duration'), ('watch','rustbox-env','watch')):
+        routes = [(applet,)]
+        if wrapper:
+            routes.extend([(wrapper,applet),('rustbox-primitives',applet),
+                           ('rustbox-primitives',wrapper,applet)])
+        if wrapper=='rustbox-env':
+            caller += ' sleep localeTime fallback'
+            if applet=='watch':
+                caller += ' plainTime'
+        consumer = ' '.join('durationpath.'+lemma for lemma in caller.split())
+        faults,progress = consumer,'hexfloatpath.progress'
+        if applet=='sleep':
+            faults += ' durationpath.nanosleep'
+            progress += ' durationpath.finiteService'
+        for entry,*args in routes:
+            if entry==name:
+                yield ' '.join((*args,'hexadecimal fractions')),'Hexadecimal fractions',(
+                    ('open',parser+' '+consumer),('open',''),('open',faults),('open',progress))
 
 
 def echo_operations(prefix):
@@ -319,6 +346,7 @@ def contracts(name,covered):
                         ('open','compose.archivePaths compressionjob.exclusiveCommit compressionjob.links compressionjob.checkedIdentity'),
                         ('open','compressionjob.preserve compressionjob.durableBeforeUnlink'),
                         ('open','compressionjob.retire compressionjob.bounded'))
+        yield from hexadecimal_fractions(name)
         if name in radix_cases.entries:
             for applet,selectors in radix_cases.formats.items():
                 for route in ((applet,),('rustbox-encode',applet),('rustbox-primitives',applet),
@@ -416,6 +444,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
+                     'hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

@@ -74,6 +74,12 @@ for fmt in 'base32 base32hex base64 base64url base16 base2lsbf base2msbf z85 bas
             entry,*rest = (route+applet).split()
             for op in ('encode','decode'):
                 partial.add((entry,' '.join((*rest,fmt,op))))
+partial.add(('m4','hexadecimal fractions'))
+for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeout watch')]:
+    for command in commands.split():
+        for prefix in ('',group+' ','rustbox-primitives ','rustbox-primitives '+group+' '):
+            entry,*args = (prefix+command).split()
+            partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
 complete_names = {name for name,_ in passed} | {'nproc','echo'}
 for route in ('echo','rustbox-text echo','rustbox-primitives echo','rustbox-primitives rustbox-text echo'):
     name,*args = route.split()
@@ -96,7 +102,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=722 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=743 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=199 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -127,6 +133,11 @@ with TemporaryDirectory() as tmp:
     controls.extend(('processorspath',claim) for claim in (
         'confine lookup installed presentCount nproc sparse independent cpuInput quotaCount hierarchy '
         'positive cpuLimit minimum maximumMode threads rounding ancestors progress bounds cli strict digitStep saturated').split())
+    controls.extend(('hexfloatpath',claim) for claim in (
+        'parseExtended separator expScan scaleStep invariant leading capacity power progress').split())
+    controls.extend(('durationpath',claim) for claim in (
+        'floatArg scanArg format plainTime fallback sleep localeTime duration watch pause '
+        'sumDuration carry nanosleep finiteService').split())
     controls.extend(('echopath',claim) for claim in (
         'driver posix echoFlag flags echo scan controlsMap fallback hexDigit hexRun octDigit '
         'byteBound octalBound progress').split())

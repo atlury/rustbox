@@ -170,17 +170,19 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `44c7be76`, all four installations passed the direct checks and
+At `a0f71aa8`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
-byte. Against `338a341e`, only `rustbox-primitives` changed in each
-installation. The [codec option checks](#encoding-pipes) ran separately
-on those same binaries and are included in the regular sweep.
+byte. Against `44c7be76`, only `rustbox-primitives` and `m4` changed
+in each installation. Both consume the shared floating-point parser.
 The [toolchain replay](../toolchain/README.md#production-qualification)
 passed 561 cases per installation. The original archive comparison
-has 28 historical differences per installation. All 3,444 adjusted cases
-passed. The two archive campaigns ran one architecture at a time with
-unchanged deadlines. Neither recorded a new timeout.
+has 28 historical differences per installation. The first adjusted ARM64
+run recorded status 124 for `compression_aliases` in the full profile
+at the original 20-second deadline. The ARM64 repeat with unchanged
+binaries and deadline passed that script in both profiles. All 3,444
+adjusted checks passed on the completed runs. Retain the first timeout
+separately. The cause remains open.
 
 During parallel validation
 at `5dca0bb8`, compact x86_64 `linux_mktemp` reached the 20-second
@@ -288,7 +290,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 366 incomplete or misattributed reports.
+to check rejection of 386 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -331,8 +333,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 231 proof results
-on each architecture. All 469 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 254 proof results
+on each architecture. All 515 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -352,7 +354,7 @@ on each architecture. All 469 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `44c7be76` executable set, 199 contracts pass all four checks.
+On the `a0f71aa8` executable set, 199 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -365,16 +367,59 @@ scoped inventories. The 30 processor and 39 echo contracts reached
 through three multicall names leave the other operations of those
 dispatchers open.
 
-The 229 partial rows cover four [staged outputs](#staged-outputs)
+The 250 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
-48 [parallel encodes](#compression-workers) and
-88 [encoding operations](#encoding-pipes).
+48 [parallel encodes](#compression-workers),
+88 [encoding operations](#encoding-pipes) and 21 routes for
+[hexadecimal fractions](#hexadecimal-fractions).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 294 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
+
+### Hexadecimal fractions
+
+At `44c7be76`, the [shared parser](../../engines/primitive-core/src/extfloat80.rs)
+read `0x0.08` as one half. The first zero after the point takes a place
+even when it adds no significant bits. The correct value is 8/256.
+At `a0f71aa8` the position advances independently of the first nonzero
+digit. A discarded low digit still contributes to rounding.
+
+The [guest regression](hexfloat_cli.py) checks status, stdout, stderr
+and the unchanged working tree. On each old installation it found four
+wrong `printf` results, eight incorrect `seq` starts or steps, one wrong
+`m4` expansion, four `sleep` deadlines, four missed `timeout` expirations
+and eight wrong `watch` headers. Each primitive runs directly, through
+its group, through `rustbox-primitives` and through both dispatchers.
+The macro processor has one route. All 116 failures reproduced across the
+four installations. The [log reader](hexfloat_cases.py) requires all 41
+checks per installation to pass and binds the nine entry names to their
+two providers.
+
+The short timer input `0x0.0000008p10` denotes 1/32768 second. On the old
+source the duration parser returned exactly 512 seconds. The four-second
+guest deadline only limits the test. The expiration comparison assumes
+the guest schedules the timer before the 0.4-second child completes.
+The non-expiration control uses an immediate command and a five-second
+interval. The `watch` cases include its 100 ms minimum.
+
+Run `python3 tests/qualification/hexfloat_values.py` for a separate
+[exact rational comparison](hexfloat_values.py). Compare consumed bytes,
+range flags and binary64 bits on 13,293 signed inputs, including comma
+separators, subnormals, overflow and discarded digits. Check another
+4,875 exact durations with all suffixes. The old overflow-checked build
+had 1,145 conversion and 4,800 duration discrepancies. Both overflow
+modes passed on the fix.
+
+The [implementation review](../release-mir/README.md#hexadecimal-fractions)
+covers the scale transition and selected consumers. All four decisions
+stay open. General rounding, decimal conversion, invalid syntax, extreme
+lengths, interrupted waits, timer and child races, failed output and
+progress under resource pressure need further evidence. At `a0f71aa8`,
+forcing a wait to return EIO also revealed that `sleep` misidentifies it
+as a failed clock read.
 
 ### Echo output
 
