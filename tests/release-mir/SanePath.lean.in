@@ -2,8 +2,21 @@ import Std
 namespace Checked
 
 inductive Step where
-  | openTTY | read | error | sane | mark | next | update | ok
+  | openTTY | read | error | apply | mark | next | update | ok
+  | window | describe | rows | height | cols | width | append | resize | send
   deriving DecidableEq
+def query (failed : Bool) : List Step := @query@
+def display (failed : Bool) : List Step := @display@
+def commit (resizeErr modeErr writeErr : Bool) : List Step := @commit@
+
+inductive Edit where
+  | bitAnd (field mask : Nat) | bitOr (field mask : Nat) | cc (index value : Nat)
+  deriving DecidableEq
+def combinations : List (String × List Edit) := @combinations@
+def dec : List Edit := [.bitOr 3 0xa10, .bitAnd 0 0xfffff7ff, .cc 0 3, .cc 2 127, .cc 3 21]
+def raw : List Edit := [.bitAnd 0 0xffffc000, .bitAnd 1 0xfffffffe, .bitAnd 3 0xfffffff8, .cc 6 1, .cc 5 0]
+def cooked : List Edit := [.bitOr 0 0x526, .bitOr 1 1, .bitOr 3 3, .cc 4 4, .cc 11 0]
+
 def run (denied lost failed : Bool) : List Step := @route@
 def speed (x : BitVec 32) :=
   if x &&& @mask@ == 0 then x ||| ((x &&& @baud@) <<< (@shift@ : Nat)) else x
@@ -15,7 +28,19 @@ def localFlags (x : BitVec 32) : BitVec 32 := @localFlags@
 
 theorem stty : ∀ denied lost failed, run denied lost failed =
     if denied then [.openTTY,.error] else if lost then [.openTTY,.read,.error]
-    else [.openTTY,.read,.sane,.mark,.next,.update,if failed then .error else .ok] := by decide
+    else [.openTTY,.read,.apply,.mark,.next,.update,if failed then .error else .ok] := by decide
+
+theorem settings : combinations = [
+    ("decctlq", [.bitAnd 0 0xfffff7ff]), ("-decctlq", [.bitOr 0 0x800]), ("dec", dec),
+    ("raw", raw), ("-cooked", raw), ("-raw", cooked), ("cooked", cooked)] := by decide
+
+theorem windows : ∀ failed,
+    query failed = (if failed then [.window,.error] else [.window,.rows,.height,.cols,.width,.append,.next]) ∧
+    display failed = (if failed then [.window,.error] else [.window,.describe]) := by decide
+
+theorem updates : ∀ r m w, commit r m w =
+    if r then [.resize,.error] else if m then [.resize,.update,.error]
+    else [.resize,.update,.send,if w then .error else .ok] := by decide
 
 theorem termState (x : BitVec 32) : speed x =
     if x &&& 0x100f0000 == 0 then x ||| ((x &&& 0x100f) <<< (16 : Nat)) else x := by rfl

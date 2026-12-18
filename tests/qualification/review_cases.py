@@ -149,6 +149,10 @@ with TemporaryDirectory() as tmp:
                        'terminal 2-probe pass','terminal 3-read pass','terminal 2-set pass',
                        'terminal 4-sane pass','terminal 5-read pass','terminal 6-set pass','terminal 7-sane-high pass',
                        'terminal 2-locked pass','terminal 3-restored-close pass','terminal 2-refused-drain pass',
+                       'terminal 4-dec pass','terminal 5--cooked pass','terminal 6-order pass','terminal 7-sizes pass',
+                       'terminal 4-fail-all pass','terminal 5-fail-mixed pass','terminal 6-fail-window pass',
+                       'terminal 7-fail-mode pass','terminal 4-fail-output pass',
+                       'terminal 4--raw-read pass','terminal 7-decctlq-refused-close pass',
                        'terminal 4-pipe pass','terminal 5-locked pass','terminal 7-refused-close pass',
                        'terminal 0-invalid-signal pass','terminal 3-default-nonblock pass'):
             if marker not in source:

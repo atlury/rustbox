@@ -28,6 +28,68 @@ def sane(prior):
     return i,o,c|termios.CREAD,l,line,defaults+cc[17:]
 
 
+settings = ('dec','cooked','-raw','raw','-cooked','decctlq','-decctlq')
+
+
+def combinations(cmd,tty,env,full,result):
+    window = struct.Struct('=4H')
+    start = (24,80,640,480)
+    original = state(tty)
+    geometry = fcntl.ioctl(tty,termios.TIOCGWINSZ,bytes(window.size))
+    chars = bytes(range(90,109))
+    control = termios.CS8 | termios.CREAD | termios.B38400
+    speed = control | (termios.B38400 << 16)
+
+    def run(label,args,flags=(0,0,0),changed=(),cc=None,dimensions=start,out=b'',error=b'',fault=None,sink=False):
+        def pack(bits,c,keys):
+            return bits[0],bits[1],c,bits[2],0,keys
+        initial = pack(flags,control,chars)
+        fcntl.ioctl(tty,termios.TCSETS,attributes.pack(*initial))
+        fcntl.ioctl(tty,termios.TIOCSWINSZ,window.pack(*start))
+        try:
+            if state(tty)!=initial:
+                raise ValueError('unexpected initial mode')
+            p = subprocess.run(cmd+args,stdin=tty,stdout=full if sink else subprocess.PIPE,stderr=subprocess.PIPE,
+                               env=env,timeout=5,preexec_fn=fail_stdin_ioctl(fault) if fault else None)
+            actual = (p.returncode,p.stdout or b'',p.stderr,state(tty),
+                      window.unpack(fcntl.ioctl(tty,termios.TIOCGWINSZ,bytes(window.size))))
+        finally:
+            fcntl.ioctl(tty,termios.TCSETS,attributes.pack(*original))
+            fcntl.ioctl(tty,termios.TIOCSWINSZ,geometry)
+        want = pack(changed,speed,cc or chars) if changed else initial
+        result(label,actual,(int(bool(error)),out,error,want,dimensions))
+
+    # Expand the advertised combinations independently of the mode tables.
+    dec = bytearray(chars)
+    dec[0],dec[2],dec[3] = 3,127,21
+    run('dec',['dec'],(0x800,1,0),(0,1,0xa10),bytes(dec))
+    cooked = bytearray(chars)
+    cooked[4],cooked[11] = 4,0
+    raw = bytearray(chars)
+    raw[5],raw[6] = 0,1
+    for token in ('cooked','-raw'):
+        run(token,[token],changed=(0x526,1,3),cc=bytes(cooked))
+    for token in ('raw','-cooked'):
+        run(token,[token],(0x7fff,5,15),(0x4000,4,8),bytes(raw))
+    run('decctlq',['decctlq'],(0x800,0,0),(0,0,0))
+    run('-decctlq',['-decctlq'],changed=(0x800,0,0))
+    run('order',['intr','^A','dec','eof','^B','cooked','erase','^D'],changed=(0x526,1,0xa13),
+        cc=bytes([3,91,4,21,4])+chars[5:11]+bytes([0])+chars[12:])
+    run('sizes',['size','rows','33','size','cols','70','size','rows','0','columns','65535','size'],
+        dimensions=(0,65535,640,480),out=b'24 80\n33 80\n33 70\n0 65535\n')
+    run('queries',['size','speed','size'],out=b'24 80\n38400\n24 80\n')
+    io = b"stty: 'standard input': Input/output error\n"
+    for label,args in [('size',['size']),('mixed',['speed','echo','size']),('all',['--all'])]:
+        run('fail-'+label,args,error=io,fault=termios.TIOCGWINSZ)
+    for token in settings:
+        run(token+'-read',[token],error=io,fault=termios.TCGETS)
+    batch = ['rows','32','echo','size']
+    run('fail-window',batch,error=io,fault=termios.TIOCSWINSZ)
+    run('fail-mode',batch,error=io,fault=termios.TCSETSW,dimensions=(32,80,640,480))
+    run('fail-output',batch,changed=(0,0,8),dimensions=(32,80,640,480),
+        error=b'stty: write error: No space left on device\n',sink=True)
+
+
 def check(stage,workspace,files,snapshot,record,env):
     arch = os.uname().machine
     clear = b'\x1b[H\x1b[2J'
@@ -96,42 +158,48 @@ def check(stage,workspace,files,snapshot,record,env):
                         result(label,(p.returncode,p.stdout or b'',p.stderr,after),(*want,sane(prior)))
 
                 for refused in ([False,True] if name=='reset' else [True]):
-                    for close in (False,True):
-                        label = ('refused-' if refused else 'restored-')+('close' if close else 'drain')
-                        with boundary.deadline((cmd,label)) as held:
-                            initial = state(tty)
-                            held.callback(fcntl.ioctl,tty,termios.TCSETS,attributes.pack(*initial))
-                            terminal.setraw(tty)
-                            prior = state(tty)
-                            reader,writer,pad = boundary.filled(held)
-                            task = held.enter_context(subprocess.Popen(cmd,env=env,stdin=tty,restore_signals=False,
-                                stdout=subprocess.PIPE if refused else writer,
-                                stderr=writer if refused else subprocess.PIPE,
-                                preexec_fn=fail_stdin_ioctl(termios.TCSETSW) if refused else None))
-                            held.callback(task.kill)
-                            writer.close()
-                            boundary.stalled(task,name,2 if refused else 1)
-                            blocked = state(tty)
-                            # A later successful update must survive either outcome of the first write.
-                            peer = subprocess.run([stage/'stty','sane' if refused else '-echo'],env=env,
-                                                  stdin=tty,capture_output=True,timeout=4,check=True)
-                            expected = list(sane(prior))
-                            if not refused:
-                                expected[3] &= ~termios.ECHO
-                            changed = state(tty)
-                            if task.poll() is not None or peer.stdout or peer.stderr:
-                                raise ValueError((cmd,label,peer))
-                            if close:
-                                reader.close()
-                            data = b'' if close else boundary.drain(reader,pad)
-                            out,err = task.communicate()
-                            got = blocked,changed,state(tty),task.returncode,data,out or b'',err or b''
-                        message = b"stty: 'standard input': Input/output error\n" if refused else reply
-                        diag = b'write: Linux errno 32\n' if close and not refused else b''
-                        result(label,got,(prior if refused else sane(prior),tuple(expected),tuple(expected),
-                                          int(refused or close),b'' if close else message,b'',diag))
+                    blocked_update(cmd,reply,refused)
+
+            def blocked_update(command,reply,refused,prefix=''):
+                for close in (False,True):
+                    label = prefix+('refused-' if refused else 'restored-')+('close' if close else 'drain')
+                    with boundary.deadline((command,label)) as held:
+                        initial = state(tty)
+                        held.callback(fcntl.ioctl,tty,termios.TCSETS,attributes.pack(*initial))
+                        terminal.setraw(tty)
+                        prior = state(tty)
+                        reader,writer,pad = boundary.filled(held)
+                        task = held.enter_context(subprocess.Popen(command,env=env,stdin=tty,restore_signals=False,
+                            stdout=subprocess.PIPE if refused else writer,
+                            stderr=writer if refused else subprocess.PIPE,
+                            preexec_fn=fail_stdin_ioctl(termios.TCSETSW) if refused else None))
+                        held.callback(task.kill)
+                        writer.close()
+                        boundary.stalled(task,name,2 if refused else 1)
+                        blocked = state(tty)
+                        # A later successful update must survive either outcome of the first write.
+                        peer = subprocess.run([stage/'stty','sane' if refused else '-echo'],env=env,
+                                              stdin=tty,capture_output=True,timeout=4,check=True)
+                        expected = list(sane(prior))
+                        if not refused:
+                            expected[3] &= ~termios.ECHO
+                        changed = state(tty)
+                        if task.poll() is not None or peer.stdout or peer.stderr:
+                            raise ValueError((command,label,peer))
+                        if close:
+                            reader.close()
+                        data = b'' if close else boundary.drain(reader,pad)
+                        out,err = task.communicate()
+                        got = blocked,changed,state(tty),task.returncode,data,out or b'',err or b''
+                    message = b"stty: 'standard input': Input/output error\n" if refused else reply
+                    diag = b'write: Linux errno 32\n' if close and not refused else b''
+                    result(label,got,(prior if refused else sane(prior),tuple(expected),tuple(expected),
+                                      int(refused or close),b'' if close else message,b'',diag))
 
             if name=='stty':
+                combinations(cmd,tty,env,full,result)
+                for token in settings:
+                    blocked_update(cmd+[token],b'',True,token+'-')
                 cmd.append('sane')
                 p = subprocess.run(cmd,stdin=idle,env=env,capture_output=True,timeout=5)
                 result('pipe',(p.returncode,p.stdout,p.stderr),

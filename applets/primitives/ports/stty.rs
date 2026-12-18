@@ -65,7 +65,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "   min N         with -icanon, set N characters minimum for a completed read\n",
             "   ospeed N      set the output speed to N\n",
             "   rows N        tell the kernel that the terminal has N rows\n",
-            "   size          print the number of rows and columns according to the kernel\n",
+            "   size          print rows and columns including preceding settings\n",
             "   speed         print the terminal speed\n",
             "   time N        with -icanon, set read timeout of N tenths of a second\n\n",
             "Control settings:\n",
@@ -144,7 +144,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "   crt           same as echoe echoctl echoke\n",
             "   dec           same as echoe echoctl echoke -ixany intr ^c erase 0177\n",
             "                 kill ^u\n",
-            " * [-]decctlq    same as [-]ixany\n",
+            " * decctlq       same as -ixany\n",
+            " * -decctlq      same as ixany\n",
             "   ek            erase and kill characters to their default values\n",
             "   evenp         same as parenb -parodd cs7\n",
             "   -evenp        same as -parenb cs8\n",
@@ -515,10 +516,6 @@ fn apply_termios_noarg(st: &mut TermiosState, tok: &str) -> Result<Option<bool>,
         "dec" => {
             st.c_lflag |= ECHOE | ECHOCTL | ECHOKE;
             st.c_iflag &= !IXANY;
-            for &(_, i, value) in CC {
-                st.c_cc[i] = value;
-            }
-            st.c_cc[5] = 0;
             (st.c_cc[0], st.c_cc[2], st.c_cc[3]) = (3, 0x7f, 21);
         }
         "ek" => (st.c_cc[2], st.c_cc[3]) = (0x7f, 21),
@@ -551,7 +548,8 @@ fn apply_termios_noarg(st: &mut TermiosState, tok: &str) -> Result<Option<bool>,
             st.c_oflag = (st.c_oflag & !(OCRNL | ONLRET)) | ONLCR;
         }
         "raw" | "-cooked" => {
-            st.c_iflag = 0;
+            st.c_iflag &= !(IGNBRK | BRKINT | IGNPAR | PARMRK | INPCK | ISTRIP | INLCR
+                | IGNCR | ICRNL | IUCLC | IXON | IXANY | IXOFF | IMAXBEL);
             st.c_oflag &= !OPOST;
             st.c_lflag &= !(ISIG | ICANON | XCASE);
             (st.c_cc[6], st.c_cc[5]) = (1, 0);
@@ -560,6 +558,7 @@ fn apply_termios_noarg(st: &mut TermiosState, tok: &str) -> Result<Option<bool>,
             st.c_iflag |= BRKINT | IGNPAR | ISTRIP | ICRNL | IXON;
             st.c_oflag |= OPOST;
             st.c_lflag |= ISIG | ICANON;
+            (st.c_cc[4], st.c_cc[11]) = (4, 0);
         }
         "sane" => {
             for &(_, i, value) in CC {
@@ -691,15 +690,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     let mut out = Vec::new();
     if show_save {
         out = format_stty_save(&state);
-    } else if settings.as_slice() == [b"size".as_slice()] {
-        match tty.size() {
-            Ok((r, c)) => out = format!("{r} {c}\n").into_bytes(),
-            Err(errno) => return emit_dev_err(sys, errno),
-        }
-    } else if settings.as_slice() == [b"speed".as_slice()] {
-        out = speed_text(state.c_cflag, false).into_bytes();
     } else if settings.is_empty() || show_all {
-        out = describe(&state, show_all, tty.size().ok(), display_cols.unwrap_or(80));
+        let window = if show_all {
+            match tty.size() {
+                Ok(size) => Some(size),
+                Err(errno) => return emit_dev_err(sys, errno),
+            }
+        } else {
+            None
+        };
+        out = describe(&state, show_all, window, display_cols.unwrap_or(80));
     } else {
         let (mut mutated_termios, mut drain) = (false, true);
         let (mut new_rows, mut new_cols) = (None, None);
@@ -747,8 +747,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 continue;
             }
             if s == "size" {
-                let Ok((r, c)) = tty.size() else { return 1 };
-                out.extend(format!("{r} {c}\n").bytes());
+                let (r, c) = match tty.size() {
+                    Ok(size) => size,
+                    Err(errno) => return emit_dev_err(sys, errno),
+                };
+                out.extend(format!("{} {}\n", new_rows.unwrap_or(r), new_cols.unwrap_or(c)).bytes());
             } else if s == "speed" {
                 out.extend(speed_text(state.c_cflag, false).bytes());
             } else if let Ok(opt_drain) = apply_termios_noarg(&mut state, s) {

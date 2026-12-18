@@ -1,4 +1,4 @@
-"""One validated sane setting, from the emitted option tables to the terminal update."""
+"""Validated terminal settings and window queries through the release update paths."""
 import re
 from compose import require
 from launch_path import group, project, verify
@@ -15,11 +15,30 @@ def table(text,name,count):
     return [[row] for _,row in rows]
 
 
+def edits(t,pc):
+    # Follow each literal comparison to its true arm. Account for every
+    # assignment in the arm, including the field read by a masked update.
+    token,branch = re.search(r'const "([^"]+)"\) -> \[return: bb(\d+)',t[pc][-1]).groups()
+    target = int(re.search(r'otherwise: bb(\d+)',t[int(branch)][-1])[1])
+    block = t[target]
+    require(block[-1],'goto -> bb130;')
+    result = []
+    for stmt in block[:-1]:
+        bits = re.fullmatch(r'\(\(\*_1\)\.(\d): u32\) = Bit(And|Or)\(copy \(\(\*_1\)\.\1: u32\), const (\d+)_u32\);',stmt)
+        if bits:
+            field,op,value = bits.groups()
+            result.append(f'.bit{op} {field} {value}')
+        else:
+            index,value = re.fullmatch(r'\(\(\*_1\)\.5: \[u8; 32\]\)\[(\d+) of \d+\] = const (\d+)_u8;',stmt).groups()
+            result.append(f'.cc {index} {value}')
+    return '("'+token+'", ['+', '.join(result)+'])'
+
+
 def extract(c):
     t,s = c['termios'],c['stty']
     require('const "sane"' in t[73][-1] and 'otherwise: bb74' in t[75][-1],True)
-    require('stty::CC)' in t[74][-1] and 'stty::MODES)' in t[123][-1],True)
-    require('Ok(core::option::Option::<bool>::None)' in t[136][0],True)
+    require('stty::CC)' in t[74][-1] and 'stty::MODES)' in t[117][-1],True)
+    require('Ok(core::option::Option::<bool>::None)' in t[130][0],True)
     speed = c['termState']
     require('::raw_state(' in speed[0][-1] and '::from_residual(' in speed[5][-1],True)
     require('0: bb7, otherwise: bb8' in speed[4][-1] and 'BitOr(' in speed[7][3],True)
@@ -29,7 +48,7 @@ def extract(c):
     for row, in c['cc']:
         _,i,v = row.split(', const ')
         controls[int(i.split('_')[0])] = int(v.split('_')[0])
-    for assignment in t[123][:2]:
+    for assignment in t[117][:2]:
         i,v = re.search(r'\[(\d+) of \d+\] = const (\d+)_u8;',assignment).groups()
         controls[int(i)] = int(v)
     require(set(controls),set(range(17)))
@@ -55,17 +74,35 @@ def extract(c):
     # Unroll the one-element setting loop. The input is neither a saved
     # state, a two-argument setting, a display request nor a drain switch.
     require('Terminal::open(' in s[149][-1] and 'Terminal::state(' in s[153][-1],True)
-    require('_293 = const true;' in s[197] and '_183 = const true;' in s[287],True)
-    require('apply_termios_noarg(' in s[283][-1] and 'const 1_usize' in s[292][0],True)
-    require('Terminal::set(move _307, move _293, move _308)' in s[307][-1],True)
-    require('_0 = const 0_i32;' in s[324],True)
-    finish = project(s,{199:0,295:0,298:0,306:1,308:'failed',317:1},
-                     {307:'update',309:'error',324:'ok'},198)
-    setting = project(s,{199:1,202:0,207:0,261:0,276:0,284:0,285:0},
-                      {283:'sane',287:'mark',292:'next'},199,{198:finish})
-    route = project(s,{150:'denied',155:'lost',159:0,166:0,182:0,188:0,190:0},
-                    {149:'openTTY',152:'error',153:'read',156:'error'},149,{198:setting})
-    return dict(route=route,mask=inputMask,baud=baud,shift=shift,cc=str([controls[i] for i in range(17)]),
+    require('_269 = const true;' in s[178] and '_154 = const true;' in s[271],True)
+    require('apply_termios_noarg(' in s[267][-1] and 'const 1_usize' in s[276][0],True)
+    require('Terminal::set(move _283, move _269, move _284)' in s[291][-1],True)
+    require('_0 = const 0_i32;' in s[306],True)
+    finish = project(s,{180:0,279:0,282:0,290:1,292:'failed',299:1},
+                     {291:'update',293:'error',306:'ok'},179)
+    setting = project(s,{180:1,183:0,188:0,242:0,260:0,268:0,269:0},
+                      {267:'apply',271:'mark',276:'next'},180,{179:finish})
+    route = project(s,{150:'denied',155:'lost',159:0,164:0,166:0},
+                    {149:'openTTY',152:'error',153:'read',156:'error'},149,{179:setting})
+    combinations = '['+', '.join(edits(t,i) for i in (36,38,42,69,70,71,72))+']'
+
+    # Window queries use the same pending dimensions as resize. Project
+    # failures up to return, and a successful size token to the next setting.
+    require(all('Terminal::size(' in s[i][-1] for i in (168,243)),True)
+    require('Terminal::resize(' in s[284][-1] and 'write_stdout_checked(' in s[302][-1],True)
+    require(all('as Err' in s[i][0] and '_0 = ' in s[i][-1] for i in (170,245,286,293)),True)
+    sources = {s[i][0].split()[0]:label for i,label in ((213,'rows'),(215,'cols'))}
+    def dimension(i):
+        pending = sources[s[i][-2].split()[-1].rstrip(';')]
+        fallback = re.search(r'::unwrap_or\(move _\d+, move (_\d+)\)',s[i][-1])[1]
+        return pending+' '+{'_298':'height','_299':'width'}[fallback]
+    query = project(s,{242:1,244:'failed'},{243:'window',245:'error',246:dimension(246),
+                    248:dimension(248),256:'append'},241,{276:'[.next]'})
+    display = project(s,{167:1,169:'failed'},{168:'window',170:'error'},167,{175:'[.describe]'})
+    commit = project(s,{279:1,285:'resizeErr',290:1,292:'modeErr',299:0,303:'writeErr'},
+                     {284:'resize',286:'error',291:'update',293:'error',302:'send',304:'error',306:'ok'},279)
+    return dict(combinations=combinations,query=query,display=display,commit=commit,
+                route=route,mask=inputMask,baud=baud,shift=shift,cc=str([controls[i] for i in range(17)]),
                 **dict(zip(('input','output','control','localFlags'),flags)))
 
 
@@ -76,6 +113,8 @@ def validate(arch,files,out):
     c.update(speed)
     hits.update(extra)
     text = port.read_text()
+    literal = text.split('\nconst stty::run::promoted[4]:')[1].split('\n}',1)[0]
+    require('_1 = const "size";' in literal,True)
     section = text.split('\nconst CBAUD_MASK:')[1].split('\nconst MODES:')[0]
     c['bits'] = {k:int(v) for k,v in re.findall(r'const (\w+): u32 = const (\d+)_u32;',section)}
     c['cc'],c['modes'] = table(text,'CC',15),table(text,'MODES',72)
@@ -91,10 +130,19 @@ changes = (
     ('termState',(4,2),'269418496','0','speed 65551 = 65551'),
     ('stty',150,'bb152','bb153','run true false false = [.openTTY,.error]'),
     ('stty',155,'bb156','bb157','run false true false = [.openTTY,.read,.error]'),
-    ('stty',306,'bb307','bb312','run false false false = [.openTTY,.read,.sane,.mark,.next,.update,.ok]'),
-    ('stty',308,'bb309','bb311','run false false true = [.openTTY,.read,.sane,.mark,.next,.update,.error]'),
+    ('stty',290,'bb291','bb296','run false false false = [.openTTY,.read,.apply,.mark,.next,.update,.ok]'),
+    ('stty',292,'bb293','bb295','run false false true = [.openTTY,.read,.apply,.mark,.next,.update,.error]'),
+    ('termios',(43,3),'[2 of 3]','[1 of 2]','combinations[2]? = some ("dec", dec)'),
+    ('termios',(107,3),'4_u8','0_u8','combinations[6]? = some ("cooked", cooked)'),
+    ('termios',(108,0),'4294950912','0','combinations[3]? = some ("raw", raw)'),
+    ('termios',(37,0),'4294965247','2048','combinations[0]? = some ("decctlq", [.bitAnd 0 0xfffff7ff])'),
+    ('stty',169,'1: bb170','1: bb171','display true = [.window,.error]'),
+    ('stty',244,'1: bb245','1: bb246','query true = [.window,.error]'),
+    ('stty',(246,-2),'_155','_156','query false = [.window,.rows,.height,.cols,.width,.append,.next]'),
+    ('stty',285,'1: bb286','1: bb288','commit true false false = [.resize,.error]'),
+    ('stty',303,'1: bb304','1: bb305','commit false false true = [.resize,.update,.send,.error]'),
     ('cc',0,'3_u8','4_u8','cc.head? = some 3'),
-    ('termios',(123,1),'1_u8','0_u8','cc[6]? = some 1'),
+    ('termios',(117,1),'1_u8','0_u8','cc[6]? = some 1'),
     ('modes',10,'1_i8','0_i8','control 0 = 128'),
     ('modes',23,'-1_i8','0_i8','input 4096 = 8450'),
     ('modes',30,'-1_i8','0_i8','output 2 = 5'),
