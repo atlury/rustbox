@@ -99,7 +99,7 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             partial.add((entry,' '.join((*args,'decimal fields'))))
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
-complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat'}
+complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum'}
 passed.update((name,op) for name in operations.help_replay.info_names for op in ('--help','--version'))
 for name in 'rust-init agetty getty crontab klogd logger syslogd udhcpc'.split():
     passed.update((name,op) for op in ('--version','--help'))
@@ -142,6 +142,14 @@ for prefix in ('','rustbox-text ','rustbox-primitives ','rustbox-primitives rust
     for op in ('--help','--version','invalid arguments','stdin and -','named and mixed inputs',
                '-A','-b','-e','-E','-n','-s','-t','-T','-u','-v','combined flags and order'):
         passed.add(tuple((prefix+'cat '+op).split(' ',1)))
+for prefix in ('','rustbox-hash ','rustbox-primitives ','rustbox-primitives rustbox-hash '):
+    for op in ('--help','--version','invalid arguments','default','-r','-s','--sysv',
+               'flag order','named files','stdin and -'):
+        passed.add(tuple((prefix+'sum '+op).split(' ',1)))
+    for op in ('BSD length','System V length','CRC length','SHA-2 length'):
+        partial.add(tuple((prefix+'cksum '+op).split(' ',1)))
+    for size in (224,256,384,512):
+        partial.add(tuple((prefix+f'sha{size}sum SHA-2 length').split(' ',1)))
 partial.add(('sed','undefined branch before input'))
 partial.update((name,'preserve symlink ownership and times') for name in ('cp','mv'))
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
@@ -150,8 +158,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1288 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=676 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1357 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=714 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:

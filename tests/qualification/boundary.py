@@ -1,5 +1,6 @@
 """Extra failure or boundary case for every installed name in the Linux guest."""
 from contextlib import ExitStack, contextmanager
+from pathlib import Path
 import fcntl, os, resource, shlex, signal, stat, subprocess, tempfile, time
 
 
@@ -49,6 +50,34 @@ def filled(stack):
     if writer.write(pad)!=len(pad):
         raise RuntimeError('incomplete pipe fill')
     return reader,writer,pad
+
+
+def replace_input(cmd,env,label,args,initial,expected,peer_output):
+    """Replace the second input while the first result is blocked on stdout."""
+    with deadline(cmd) as owned:
+        later = Path('later')
+        later.write_bytes(initial)
+        owned.callback(later.unlink)
+        reader,writer,pad = filled(owned)
+        task = owned.enter_context(subprocess.Popen([*cmd,*args,later],env=env,
+            stdout=writer,stderr=subprocess.PIPE,restore_signals=False))
+        owned.callback(task.kill)
+        writer.close()
+        stalled(task,cmd[-1],1)
+        Path('replacement').write_bytes(b'new')
+        os.replace('replacement',later)
+        peer = subprocess.run([*cmd,later],capture_output=True,env=env,timeout=4)
+        if label=='resume':
+            body = drain(reader,pad)
+            want = 0,expected,b''
+        else:
+            reader.close()
+            body = b''
+            want = 1,b'',b'write: Linux errno 32\n'
+        _,err = task.communicate(timeout=4)
+        got = task.returncode,body,err
+        good = (peer.returncode,peer.stdout,peer.stderr)==(0,peer_output,b'') and later.read_bytes()==b'new'
+        return got==want and good,(got,want,peer)
 
 
 def drain(reader,pad):

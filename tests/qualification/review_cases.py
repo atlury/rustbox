@@ -178,6 +178,19 @@ with TemporaryDirectory() as tmp:
             check(root,'incomplete cat evidence '+arch)
         for item in root.iterdir():
             item.unlink()
+        log = arch+'-sum.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('SUM '+arch+' compact 1 rustbox-hash ','sum 0-wrap pass','sum 2-s-cksum pass',
+                       'sum 3-r-late pass','sum 1-s-prefix pass','sum 0-resume pass','sum 3-disconnect pass'):
+            if marker not in source:
+                sys.exit('missing sum marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete sum evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-users.log'
         for item in sweep.iterdir():
             if item.name!=log:

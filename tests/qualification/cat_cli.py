@@ -130,30 +130,9 @@ def check(stage,workspace,files,snapshot,record,env):
                 record('cat',f'{i}-late',got==want and snapshot()==before,got)
 
             for label in ('resume','disconnect'):
-                with boundary.deadline(cmd) as owned:
-                    later = Path('later')
-                    later.write_bytes(b'\ntail')
-                    owned.callback(later.unlink)
-                    reader,writer,pad = boundary.filled(owned)
-                    task = owned.enter_context(subprocess.Popen([*cmd,'-nE','left',later],env=env,
-                        stdout=writer,stderr=subprocess.PIPE,restore_signals=False))
-                    owned.callback(task.kill)
-                    writer.close()
-                    boundary.stalled(task,'cat',1)
-                    Path('replacement').write_bytes(b'new')
-                    os.replace('replacement',later)
-                    peer = subprocess.run([*cmd,later],capture_output=True,env=env,timeout=4)
-                    if label=='resume':
-                        body = boundary.drain(reader,pad)
-                        want = 0,render(sample[:4]+b'\ntail','nE'),b''
-                    else:
-                        reader.close()
-                        body = b''
-                        want = 1,b'',b'write: Linux errno 32\n'
-                    _,err = task.communicate(timeout=4)
-                    got = task.returncode,body,err
-                    good = (peer.returncode,peer.stdout,peer.stderr)==(0,b'new',b'') and later.read_bytes()==b'new'
-                record('cat',f'{i}-{label}',got==want and good and snapshot()==before,(got,want,peer))
+                good,detail = boundary.replace_input(cmd,env,label,['-nE','left'],b'\ntail',
+                    render(sample[:4]+b'\ntail','nE'),b'new')
+                record('cat',f'{i}-{label}',good and snapshot()==before,detail)
 
         # Digest of the sequence b'%6d\t\n' % n for n from 1 to 1,000,001.
         p = subprocess.run([stage/'cat','-n'],input=b'\n'*1000001,capture_output=True,env=env,timeout=20)

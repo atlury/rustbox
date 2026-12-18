@@ -85,6 +85,12 @@ if sys.argv[2:]==['--cat-operations']:
     print('CAT_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--sum-operations']:
+    import sum_cli
+    sum_cli.check(stage,workspace,files,snapshot,record,env)
+    print('SUM_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--users-operations']:
     import users_cli
     users_cli.check(stage,workspace,files,snapshot,record,env)

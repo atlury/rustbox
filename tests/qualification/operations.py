@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-import advertised, cat_cases, versions, help_replay, terminal_cases, users_cases, logname_cases, compression_cases, radix_cases
+import advertised, cat_cases, sum_cases, versions, help_replay, terminal_cases, users_cases, logname_cases, compression_cases, radix_cases
 from installed_names import arches, inventory
 import lexical, standard_cli
 
@@ -18,7 +18,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import cat_path, terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
+import sum_path, words, cat_path, terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -31,10 +31,14 @@ def implementation(arch,messages):
     subprocess.run([sys.executable,here.parent/'release-mir/installed.py',arch,base,compact/arch,*bins],check=True)
     files = sorted((base/'build'/(arch+'-unknown-linux-musl/release/deps')).glob('*.mir'))
     option_steps.validate(arch,files,work,messages)
+    with (base/(arch+'.tsv')).open() as table:
+        ctfe = {(r['mir'],int(r['line']),r['signature']) for r in csv.DictReader(table,delimiter='\t',quoting=csv.QUOTE_NONE)
+                if r['emission']=='ctfe'}
+    words.validate(arch,files,work,ctfe)
     for reader in (components,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (init_usage,cat_path,terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,cat_path,sum_path,terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -193,6 +197,39 @@ def processor_counts():
             ('pass',('standardpath.diagnose output.portDiagnostic file-results.write_all_sys_failure '+parsed+' '+paths+' '+writes).strip()),
             ('pass',('standardpath.scanProgress output.servicedWrite file-results.write_all_sys_bound '
                       'processorspath.cli '+paths).strip()))
+
+
+def checksums(name):
+    parse = 'optionsteps.options optionsteps.longOption optionsteps.shortOption optionsteps.priority optionsteps.info'
+    read = 'sumpath.pin sumpath.sum sumpath.checksum sumpath.byteCount sumpath.caller'
+    output = 'sumpath.output sumpath.failedInput'
+    faults = 'file-results.write_all_sys_failure output.errorResult'
+    progress = 'optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
+    for prefix in sum_cases.prefixes:
+        entry,*args = (prefix+'sum').split()
+        if entry==name:
+            route = ' '.join([*args,''])
+            for op in ('--help','--version','invalid arguments'):
+                if not args and op!='invalid arguments':
+                    continue
+                result = 'output.errorResult' if op=='invalid arguments' else 'output.returnedWrite'
+                yield route+op,'Stream checksums',(
+                    ('pass',parse+' '+result),('pass',result+' output.scheduledReplies'),
+                    ('pass',faults+' '+result),('pass',progress))
+            for op in ('default','-r','-s','--sysv','flag order','named files','stdin and -'):
+                logic = ' '.join((parse,read,output,'sumpath.blocks words.word_bsd_step words.word_sysv_fold'))
+                yield route+op,'Stream checksums',(
+                    ('pass',logic),('pass','sumpath.pin sumpath.sum output.scheduledReplies'),
+                    ('pass',' '.join((read,output,faults,'sumpath.message'))),
+                    ('pass',progress+' sumpath.progress sumpath.sum'))
+        for alias in ('cksum','sha224sum','sha256sum','sha384sum','sha512sum'):
+            entry,*args = (prefix+alias).split()
+            if entry!=name:
+                continue
+            for op in (('BSD length','System V length','CRC length','SHA-2 length') if alias=='cksum' else ('SHA-2 length',)):
+                path = 'sumpath.byteCount '+('sumpath.chunksRead' if op.startswith(('CRC','SHA')) else
+                                             'sumpath.checksum sumpath.errno')
+                yield ' '.join((*args,op)),'Stream checksums',(('open',path),('open',''),('open',path),('open',''))
 
 
 def concatenation(name):
@@ -422,6 +459,7 @@ def contracts(name,covered):
                 yield decision(op,logic,output=True,ordinary=True)
     else:
         yield from concatenation(name)
+        yield from checksums(name)
         if name in help_replay.info_names:
             path = 'optionsteps.directInfo optionsteps.info output.returnedWrite'
             for op in ('--help','--version'):
@@ -630,7 +668,7 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        if name!='cat':
+        if name not in ('cat','sum'):
             yield 'inventory open','Per-applet review',(('open',''),)*4
 
 
@@ -687,7 +725,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'initusage','catpath','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
+                     'initusage','catpath','sumpath','words','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
