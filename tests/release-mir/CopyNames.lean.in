@@ -39,5 +39,5 @@ theorem install : installPaths = [true] := by decide
 theorem stageBytes : bytePaths = [true] := by decide
 theorem move : movePaths = [true] := by decide
 theorem fallback : fallbackPaths = List.replicate 10 true := by decide
-theorem metadata : metadataPaths = List.replicate 13 true := by decide
+theorem metadata : metadataPaths = List.replicate 15 true := by decide
 theorem xattrs : xattrPaths = [true,true] := by decide

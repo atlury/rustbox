@@ -3,14 +3,15 @@ namespace Checked
 set_option autoImplicit false
 
 inductive Event where
-  | times | owner | report | reject | next | forward | cleanup | failed | publishCheck | removeCheck | other
+  | times | owner | report | reject | next | forward | cleanup | failed | publishCheck | removeCheck | other | pin | close
   deriving DecidableEq
 
 def enabledTimes : Bool := @times@
 def requiredTimes : Bool := @required@
 def request (enabled strict error : Bool) : List Event := @request@
 def enabledOwner : Bool := @owners@
-def chown (enabled strict error _root : Bool) : List Event := @ownership@
+def chown (enabled strict error : Bool) : List Event := @ownership@
+def updates (pinErr timeErr ownerErr : Bool) : List Event := @updates@
 def linkResult : List Event := @link@
 def fileResult : List Event := @regular@
 def decision (ready made : Bool) : List Event := @decision@
@@ -21,11 +22,18 @@ theorem metadata : ∀ error : Bool,
     request enabledTimes requiredTimes error =
       if error then [.times,.report,.reject] else [.times,.next] := by decide
 
-theorem ownership : ∀ error root : Bool,
-    chown enabledOwner requiredTimes error root =
+theorem ownership : ∀ error : Bool,
+    chown enabledOwner requiredTimes error =
       if error then [.owner,.report,.reject] else [.owner,.next] := by decide
 
 theorem fallback : linkResult = [.forward] ∧ fileResult = [.forward] := by decide
 
 theorem move : ∀ made : Bool, decision false made =
     if made then [.cleanup,.failed] else [.failed] := by decide
+
+theorem linkUpdates : ∀ pinErr timeErr ownerErr : Bool,
+    updates pinErr timeErr ownerErr =
+      if pinErr then [.pin,.report,.reject]
+      else if timeErr then [.pin,.times,.report,.reject,.close]
+      else if ownerErr then [.pin,.times,.owner,.report,.reject,.close]
+      else [.pin,.times,.owner,.next] := by decide

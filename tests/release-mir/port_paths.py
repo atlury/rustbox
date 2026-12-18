@@ -407,6 +407,7 @@ POLICIES = {
     "Signal": {"kill","pkill"}, "Network": {"nft"}, "ChangeRoot": {"chroot"},
     "Priority": {"renice"}, "BootRoot": {"switch_root"}, "FileCaps": {"setcap"},
     "Mount": {"pivot_root","blkdiscard"}, "DeviceNode": {"mknod","mdev"},
+    "Transfer": {"cp","mv"},
     "Ownership": {"install","ginstall","chown","chgrp"},
     "Execute": set("run-parts setsid setpriv time script capsh watch unshare nsenter taskset chrt ionice prlimit flock xargs env nohup timeout".split()),
 }

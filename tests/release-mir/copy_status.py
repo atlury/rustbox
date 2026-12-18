@@ -83,8 +83,8 @@ def observe(graph, bindings, arch, tool, fail, lookup, errno, no_target, slash):
         if name in TOOLS:
             pc, = [i for i, b in enumerate(code) if " = check_missing_operands(" in b[-1]]
             v.update(_1=tool, _12="sys", _13="locale", _16=[None, operands])
-            v.update({"cp": dict(_146=operands, _24=NONE, _25=no_target, _27=opts),
-                      "mv": dict(_98=operands, _30=NONE, _31=no_target, _29=False, _25=False,
+            v.update({"cp": dict(_156=operands, _24=NONE, _25=no_target, _27=opts),
+                      "mv": dict(_108=operands, _30=NONE, _31=no_target, _29=False, _25=False,
                                  _27=NONE, _88="none", _89="", _33=False),
                       "install": dict(_269=operands, _42=no_target, _41=NONE, _34=False,
                                       _164="", _176=[], _177=True)}[name])
@@ -268,8 +268,8 @@ def validate(arch, out):
     # Change the failure accumulator on cp's copy_one rejection, and
     # bypass the source-descriptor close on failed creation. These affect
     # independent observables, so each proof must fail by computation.
-    require(graph["cp"][323][0], "_250 = const false;")
-    graph["cp"][323][0] = "_250 = const true;"
+    require(graph["cp"][332][0], "_260 = const false;")
+    graph["cp"][332][0] = "_260 = const true;"
     require("::close_fd(" in graph["copy_reg_stream"][52][-1], True)
     graph["copy_reg_stream"][52] = ["goto -> bb53;"]
     bad = out/(arch+"-copy-status-negative.lean")

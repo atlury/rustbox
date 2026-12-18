@@ -28,7 +28,7 @@ rustbox_sys	attributes::<impl at crates/rustbox-sys/src/primitives/attributes.rs
 rustbox_sys	entries::<impl at crates/rustbox-sys/src/primitives/entries.rs:73:1: 73:9>::create_private_file	#try	-1
 rustbox_sys	primitives::<impl at crates/rustbox-sys/src/primitives.rs:77:1: 77:19>::or_insert_with	#result 0	arg2
 rustbox_sys	set_insert	#result 0	arg1
-rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:549:1: 549:20>::read_operand	#try	-1
+rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:552:1: 552:20>::read_operand	#try	-1
 zrip_encode	table::<impl at engines/zrip-encode/src/table.rs:25:1: 25:16>::clear_slots	#when true	arg1
 rust_init	supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::dispatch_control_request::{closure#0}	reply	%0
 rust_init	ip	Command::new	6
@@ -68,7 +68,7 @@ rustbox_sys	rewrite::<impl at crates/rustbox-sys/src/rewrite.rs:332:1: 332:17>::
 rustbox_sys	disks	Ok	%9
 rustbox_sys	samples	sandbox::for_samples	%5@1
 rustbox_sys	login_records	Ok	%4
-rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:549:1: 549:20>::read	Ok	%1.0
+rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:552:1: 552:20>::read	Ok	%1.0
 compcol	deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:137:1: 137:13>::transition_after_block	#store arg0.state	old
 rust_init	supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::release_fds_for_shutdown	#store arg0.ctl_server	old	crate::syscall::close_fd	0
 rustbox_awk_syntax	parser::<impl at engines/awk/src/parser.rs:21:1: 21:20>::peek	#store arg0.peeked	old
@@ -92,8 +92,8 @@ rustbox_primitive_core	blkid_superblocks::<impl at engines/primitive-core/src/bl
 rustbox_primitives	copy_one::{closure#2}	remove[1]	0	remove[0]	0
 rustbox_primitives	run_getconf	as_bytes	%8	info	%3	stream::confine	%11@1
 rustbox_sys	password::<impl at crates/rustbox-sys/src/primitives/password.rs:70:1: 70:9>::new_password::{closure#0}	Secret	-1
-rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:549:1: 549:20>::thin_input	#try[1]	-1
-rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:549:1: 549:20>::read_member	read_open	%1.0	#try	%1.1@0
+rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:552:1: 552:20>::thin_input	#try[1]	-1
+rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:552:1: 552:20>::read_member	read_open	%1.0	#try	%1.1@0
 compcol	deflate::decoder::<impl at engines/compcol/src/deflate/decoder.rs:408:1: 408:28>::raw_reset	#store arg0.dictionary	old	#store arg0.state	old
 compcol	engine::<impl at engines/compcol/src/lzma/engine.rs:371:1: 371:17>::reset_state_keep_pos	#store arg0.len_coder	old	#store arg0.rc	old	#store arg0.rep_len_coder	old
 compcol	engine::<impl at engines/compcol/src/lzma/engine.rs:371:1: 371:17>::reset_range_coder	#store arg0.rc	old

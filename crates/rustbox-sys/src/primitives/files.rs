@@ -22,6 +22,28 @@ pub enum Job {
     Insert,
     Unload,
 }
+/// An output slot resolved once without following the final symlink.
+/// Both updates use the same descriptor even if the name changes.
+pub struct OutputLink {
+    pin: Inode,
+}
+
+impl OutputLink {
+    pub fn times(&self, ts: [(i64, i64); 2]) -> Result<(), i32> {
+        let times = ts.map(|(tv_sec, tv_nsec)| libc::timespec { tv_sec, tv_nsec });
+        raw(unsafe {
+            libc::syscall(libc::SYS_utimensat, self.pin.0.0, super::attributes::empty_path(),
+                          times.as_ptr(), libc::AT_EMPTY_PATH | libc::AT_SYMLINK_NOFOLLOW) as i32
+        }).map(drop)
+    }
+    pub fn owner(&self, uid: u32, gid: u32) -> Result<(), i32> {
+        raw(unsafe {
+            libc::fchownat(self.pin.0.0, super::attributes::empty_path(), uid, gid,
+                           libc::AT_EMPTY_PATH | libc::AT_SYMLINK_NOFOLLOW)
+        }).map(drop)
+    }
+}
+
 struct Slot {
     path: Vec<u8>,
     base: Vec<u8>,
@@ -648,6 +670,16 @@ impl<'a> Files<'a> {
             Self::set_owner(&fd, u, g)?;
         }
         raw(unsafe { libc::fchmod(fd.0, mode) }).map(drop)
+    }
+    pub fn output_link(&self, p: &[u8]) -> Result<OutputLink, i32> {
+        if !matches!(self.job, Job::Copy | Job::Move) {
+            return Err(libc::EPERM);
+        }
+        let pin = self.inode(p, false, true)?;
+        if pin.metadata()?.st_mode & libc::S_IFMT != libc::S_IFLNK {
+            return Err(libc::EINVAL);
+        }
+        Ok(OutputLink { pin })
     }
     fn writable_meta(&self, p: &[u8]) -> Result<Fd, i32> {
         let inode = self.inode(p, false, true)?;

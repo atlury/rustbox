@@ -394,7 +394,7 @@ def projections(arch, code):
 def validate(arch, out):
     check_layouts(arch, out, ("rustbox_sys",), {
         "Startup": "Ordinary InheritCpu Execute Ownership Signal DeviceNode Module ChangeRoot BootRoot "
-                   "SwitchUser Hostname Mount Niceness Priority KernelLog Network FileCaps Dhcp Clock"})
+                   "SwitchUser Hostname Mount Niceness Priority KernelLog Network FileCaps Dhcp Clock Transfer"})
     check_layouts(arch, out, ("rust_init",), {"service::PendingAction": "None Restart RecheckConditions Remove Replace1"})
     code = read(arch, out)
     data = projections(arch, code)

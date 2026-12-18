@@ -62,7 +62,7 @@ def tlc(name):
     print(name, "TLC passed", match[1], "states", flush=True)
     flags = {"BackupRace":"NoReplace", "DeniedPeer":"NoRollback", "DirectoryOperand":"Recheck",
              "EntryRace":"Atomic", "MoveExchange":"Atomic", "MoveBatch":"RenameLocal", "FollowAppend":"Pinned",
-             "StagedReplace":"Staged", "StageFailure":"CleanupSibling"}
+             "StagedReplace":"Staged", "StageFailure":"CleanupSibling", "LinkMetadata":"Pinned"}
     if name in flags:
         flag = flags[name]
         cfg = (work / (name+".cfg")).read_text()
@@ -79,13 +79,15 @@ def tlc(name):
                         out / f"{name}.{tag}.log", expected=12)
             if "Invariant Preserved is violated" not in trace:
                 raise RuntimeError("missing "+name+" invariant failure "+flag)
-    if name == "StageFailure":
-        for tag,flag in [("Private","ReportOperand"),("Times","RequireTimes")]:
+    if name in ("StageFailure","LinkMetadata"):
+        variants = ([("Private","ReportOperand"),("Times","RequireTimes")] if name=="StageFailure"
+                    else [("Referent","NoFollow"),("Ownership","RequireOwner")])
+        for tag,flag in variants:
             (work / (tag+".cfg")).write_text(cfg.replace(flag+" = TRUE",flag+" = FALSE"))
             trace = run(work, [*command,"-config",tag+".cfg",name],
                         out / f"{name}.{tag}.log", expected=12)
             if "Invariant Preserved is violated" not in trace:
-                raise RuntimeError("missing StageFailure invariant failure "+flag)
+                raise RuntimeError(f"missing {name} invariant failure {flag}")
     if name == "DirectoryOperand":
         (work / "Guard.cfg").write_text(cfg.replace("Guard = TRUE","Guard = FALSE"))
         trace = run(work, [*command,"-config","Guard.cfg",name],
@@ -95,6 +97,7 @@ def tlc(name):
     waits = {"WriterProgress":[("Stuck","DrainBeforeJoin"), ("Held","UnlockOnExit"),
                               ("WouldBlock","ReturnOnWouldBlock")],
              "DirectoryOperand":[("Stuck","FinishError")],
+             "LinkMetadata":[("Stuck","ReturnOnClose")],
              "StageFailure":[("Stuck","ReturnOnClose")],
              "MoveBatch":[("Stuck","ReturnOnError")],
              "MoveExchange":[("Stuck","FinishClosed")],

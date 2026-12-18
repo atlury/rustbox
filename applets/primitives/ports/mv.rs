@@ -535,6 +535,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         backup_suffix = resolve_backup_suffix(suffix_arg, sys);
     }
 
+    if no_copy && let Err(e) = sys.drop_exec_caps() {
+        emit_stderr(sys, e.as_bytes());
+        return 1;
+    }
     let Ok((dst_is_dir, dst_arg)) = check_missing_operands(
         &parsed.operands,
         target_directory,

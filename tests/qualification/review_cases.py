@@ -25,14 +25,15 @@ def check(folder,reason=None,proofs=models):
 check(sweep)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
-    for name in ('MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+    for name in ('LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
         (root/name).symlink_to(models/name)
         for log in models.glob(name+'.*.log'):
-            if name in ('StageFailure','MoveExchange','MoveBatch'):
+            if name in ('LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
                 (root/log.name).write_bytes(log.read_bytes())
             else:
                 (root/log.name).symlink_to(log)
     for name,tags in [('StageFailure',('tlc','Private','Times','Replace','Stuck')),
+                      ('LinkMetadata',('tlc','Replace','Referent','Ownership','Stuck')),
                       ('MoveBatch',('tlc','Replace','Lost','Redirect','Stuck')),
                       ('MoveExchange',('tlc','Replace','Undo','Redirect','Stuck'))]:
         for tag in tags:
@@ -57,6 +58,16 @@ with TemporaryDirectory() as tmp:
             ('EFFECT ginstall stage-fd-5 pass','missing guest case'),
             ('EFFECT cp stage-rebind-accept pass','missing guest case'),
             ('EFFECT cp stage-clone-raw pass','missing guest case'),
+            ('EFFECT cp transfer-reset pass','missing guest case'),
+            ('EFFECT mv transfer-rename pass','missing guest case'),
+            ('EFFECT mv transfer-refuse pass','missing guest case'),
+            ('EFFECT cp link-owner-denied pass','missing guest case'),
+            ('EFFECT mv link-owner-eio pass','missing guest case'),
+            ('EFFECT mv link-meta-cross-mount-live pass','missing guest case'),
+            ('EFFECT cp link-meta-archive-dangling pass','missing guest case'),
+            ('EFFECT cp link-meta-preserve-live pass','missing guest case'),
+            ('EFFECT mv tree-batch-foreign-copy pass','missing guest case'),
+            ('EFFECT mv tree-batch-both-accept pass','missing guest case'),
             ('EFFECT cp metadata-eio-dir-file pass','missing guest case'),
             ('EFFECT mv metadata-eio-dst pass','missing guest case'),
             ('EFFECT mv metadata-refused-new-live pass','missing guest case'),

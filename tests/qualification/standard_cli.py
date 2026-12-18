@@ -960,8 +960,8 @@ def fail_metadata(operation="timestamps"):
     import ctypes as c
     import errno
     import struct
-    numbers = {'aarch64':dict(timestamps=88,ownership=55,mode=52),
-               'x86_64':dict(timestamps=280,ownership=93,mode=91)}
+    numbers = {'aarch64':dict(timestamps=88,ownership=55,mode=52,link_owner=54),
+               'x86_64':dict(timestamps=280,ownership=93,mode=91,link_owner=260)}
     nr = numbers[os.uname().machine][operation]
     # Inspect only the syscall number, reject this call and otherwise
     # leave the process's normal syscall policy in effect.
@@ -1003,8 +1003,7 @@ def move_metadata_fault(stage,workspace,files,snapshot,record,env,*,operation="t
     if operation!='timestamps':
         return
 
-    # The current no-follow backend refuses link timestamps. Keep its
-    # failure contract distinct from the separate preservation tests.
+    # Inject the same fault on a pinned link, without touching its referent.
     for dst in ('new','dst'):
         for live in (True,False):
             with workspace(),TemporaryDirectory(dir='/dev') as other:
@@ -1017,12 +1016,74 @@ def move_metadata_fault(stage,workspace,files,snapshot,record,env,*,operation="t
                     return (st.st_dev,st.st_ino,st.st_mode,st.st_nlink,st.st_uid,st.st_gid,
                             st.st_mtime_ns,os.readlink(src))
                 before,source = snapshot(),state()
-                task = subprocess.run([stage/'mv',src,dst],env=env,input=b'',capture_output=True,timeout=8)
+                task = subprocess.run([stage/'mv',src,dst],env=env,input=b'',capture_output=True,
+                                      timeout=8,preexec_fn=fail_metadata)
                 intact = snapshot()==before and src.is_symlink() and state()==source
-                msg = b"mv: preserving times for '"+dst.encode()+b"': Operation not supported\n"
+                msg = b"mv: preserving times for '"+dst.encode()+b"': Input/output error\n"
                 record('mv','metadata-refused-'+dst+('-live' if live else '-dangling'),
                        intact and task.returncode==1 and not task.stdout and task.stderr==msg,
                        (task.returncode,task.stdout,task.stderr,intact))
+
+
+def transfer_policy(stage,workspace,files,snapshot,record,env):
+    """Observe the child after preparation and inject link ownership faults."""
+    import boundary
+    from functools import partial
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    cases = [('cp',[],'plain',False,0),('cp',['-a'],'archive',False,9),
+             ('cp',['--preserve=ownership'],'owner',False,9),
+             ('cp',['-a','--no-preserve=ownership'],'reset',False,0),
+             ('mv',[],'rename',False,0),('mv',['--no-copy'],'refuse',True,0),
+             ('mv',[],'fallback',True,9)]
+    for name,args,label,foreign,mask in cases:
+        with workspace(),TemporaryDirectory(dir='/dev') as other,boundary.deadline(label) as stack:
+            files()
+            src = stage_source('mv' if foreign else 'cp',other)
+            before,old = snapshot(),source_state(src)
+            task = stack.enter_context(subprocess.Popen([stage/name,*args,'-i',src,'dir/file'],env=env,
+                                       stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+            stack.callback(task.kill)
+            prompt = f"{name}: overwrite 'dir/file'? ".encode()
+            if task.stderr.read(len(prompt))!=prompt:
+                raise ValueError((name,label,'missing overwrite prompt'))
+            status = Path(f'/proc/{task.pid}/status').read_text().splitlines()
+            fields = dict(line.split(':',1) for line in status)
+            caps = [int(fields[k],16) for k in ('CapEff','CapPrm','CapInh','CapAmb')]
+            out,err = task.communicate(b'n\n')
+            intact = before==snapshot() and src.exists() and source_state(src)==old
+            record(name,'transfer-'+label,
+                   intact and task.returncode==1 and not out and not err and caps==[mask,mask,0,0],
+                   (task.returncode,caps,out,err,intact))
+
+    def unprivileged():
+        os.setgroups([])
+        os.setgid(65534)
+        os.setuid(65534)
+
+    for name,args in [('cp',['-a']),('mv',[])]:
+        for restricted in (False,True):
+            with workspace(),TemporaryDirectory(dir='/dev') as other:
+                files()
+                os.chmod('.',0o777)
+                os.chmod(other,0o777)
+                os.chmod('dst',0o666)
+                src = Path(other if name=='mv' else '.')/'original'
+                os.symlink(Path('src').absolute(),src)
+                os.chown(src,123,456,follow_symlinks=False)
+                def link():
+                    st = src.lstat()
+                    return st.st_dev,st.st_ino,st.st_uid,st.st_gid,st.st_mtime_ns,os.readlink(src)
+                old,before = link(),snapshot()
+                p = subprocess.run([stage/name,*args,src,'dst'],env=env,input=b'',capture_output=True,
+                                   timeout=8,preexec_fn=unprivileged if restricted else partial(fail_metadata,'link_owner'))
+                msg = name.encode()+b": failed to preserve ownership for 'dst': "
+                msg += b'Operation not permitted\n' if restricted else b'Input/output error\n'
+                intact = before==snapshot() and src.is_symlink() and link()==old
+                record(name,'link-owner-'+('denied' if restricted else 'eio'),
+                       intact and p.returncode==1 and not p.stdout and p.stderr==msg,
+                       (p.returncode,p.stdout,p.stderr,intact))
 
 
 def copy_link_metadata(stage,workspace,files,snapshot,record,env):
@@ -1052,6 +1113,51 @@ def copy_link_metadata(stage,workspace,files,snapshot,record,env):
                 record(name,'link-meta-'+label+('-live' if live else '-dangling'),
                        ok and p.returncode==0 and not p.stdout and not p.stderr,
                        (p.returncode,intact,copied,p.stdout,p.stderr))
+
+
+def copy_link_attributes(stage,workspace,files,snapshot,record,env):
+    """Read times before the test itself can change the link access time."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    cases = [('cp',['-a'],'archive',True,True),
+             ('cp',['-P','--preserve=ownership,timestamps'],'both',True,True),
+             ('cp',['-P','--preserve=ownership'],'owner',True,False),
+             ('cp',['-P','--preserve=timestamps'],'times',False,True),
+             ('cp',['-a','--no-preserve=ownership'],'reset-owner',False,True),
+             ('cp',['-a','--no-preserve=timestamps'],'reset-times',True,False),
+             ('cp',['-P'],'neither',False,False),
+             ('mv',[],'cross-mount',True,True)]
+    for name,flags,label,ownership,timestamps in cases:
+        for live in (True,False):
+            with workspace(),TemporaryDirectory(dir='/dev') as other:
+                files()
+                target = Path('src' if live else 'missing').absolute()
+                src = Path(other if name=='mv' else '.')/'original'
+                os.symlink(target,src)
+                os.chown(src,123,456,follow_symlinks=False)
+                fixed = (984321001234567890,984321009876543210)
+                os.utime(src,ns=fixed,follow_symlinks=False)
+                expected = snapshot()
+                # snapshot calls readlink. Reset atime before either command.
+                os.utime(src,ns=fixed,follow_symlinks=False)
+                info = src.lstat()
+                p = subprocess.run([stage/name,*flags,src,'result'],input=b'',env=env,
+                                   capture_output=True,timeout=8)
+                try:
+                    st = os.lstat('result')
+                    actual = st.st_atime_ns,st.st_mtime_ns
+                except FileNotFoundError:
+                    actual = None
+                after = snapshot()
+                copied = after.pop('result',None)
+                ids = (info.st_uid,info.st_gid) if ownership else (os.geteuid(),os.getegid())
+                intact = after==expected and not list(Path(other).iterdir())
+                ok = (intact and copied is not None and copied[1:5]==(1,info.st_mode,*ids)
+                      and copied[6]==str(target) and actual is not None
+                      and all((got==want)==timestamps for got,want in zip(actual,fixed)))
+                record(name,'link-attrs-'+label+('-live' if live else '-dangling'),
+                       ok and p.returncode==0 and not p.stdout and not p.stderr,
+                       (p.returncode,intact,actual,copied,p.stdout,p.stderr))
 
 
 def move_tree_batch(stage,workspace,files,snapshot,record,env):

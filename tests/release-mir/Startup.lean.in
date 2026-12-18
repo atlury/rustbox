@@ -108,17 +108,17 @@ theorem start (pid : Nat) (n : Int) (null : Bool) (p : Probe) (o : OpenNull)
   cases (expected p o).2 <;> cases args.mapM id <;> rfl
 
 -- Discriminants are checked against the target declaration before replay.
-abbrev Mode := Fin 19
+abbrev Mode := Fin 20
 inductive Extra | inherit | pipes | close deriving DecidableEq
 abbrev Policy := Extra × Option Nat × Option Nat × Option Nat
 
 def policy (m : Mode) : Policy :=
   let extra := if m.val ∈ [@pass0@,@pass1@] then Extra.inherit else
-    if m.val ∈ [@named0@,@named1@] then Extra.pipes else Extra.close
+    if m.val ∈ [@named0@,@named1@,@named2@] then Extra.pipes else Extra.close
   let mask := match m.val with
     | 0 | 1 => some @clearMask@
     | 2 | 8 | 12 => none
-    | 3 => some @ownerMask@
+    | 3 | 19 => some @ownerMask@
     | 4 => some @signalMask@
     | 5 => some @nodeMask@
     | 6 => some @moduleMask@
@@ -151,7 +151,8 @@ def required : List Policy := [
   (.close, some (2^12), some (8*1024^3), some 120),
   (.close, some (2^31), some (8*1024^3), some 120),
   (.close, some (2^10+2^12), some (8*1024^3), some 120),
-  (.close, some (2^25), some (8*1024^3), some 120)]
+  (.close, some (2^25), some (8*1024^3), some 120),
+  (.pipes, some (2^0+2^3), some (8*1024^3), some 120)]
 
 set_option maxRecDepth 4096 in
 theorem initArgs : ∀ m : Mode, required[m.val]? = some (policy m) := by decide

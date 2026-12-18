@@ -1418,6 +1418,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         }
     }
 
+    if !opts.preserve_ownership && let Err(e) = sys.drop_exec_caps() {
+        emit_stderr(sys, e.as_bytes());
+        return 1;
+    }
     if opts.reflink == ReflinkMode::Auto && opts.sparse == SparseMode::Never {
         opts.reflink = ReflinkMode::Never;
     }

@@ -127,6 +127,22 @@ if sys.argv[2:]==['--move-metadata-fault']:
     sys.exit(int(failed!=0))
 
 
+if sys.argv[2:]==['--transfer-policy']:
+    standard_cli.transfer_policy(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=11:
+        raise ValueError(('incomplete transfer policy review',len(seen)))
+    print('TRANSFER_POLICY',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
+if sys.argv[2:]==['--copy-link-attributes']:
+    standard_cli.copy_link_attributes(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=16:
+        raise ValueError(('incomplete link attribute review',len(seen)))
+    print('COPY_LINK_ATTRIBUTES',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--copy-link-metadata']:
     standard_cli.copy_link_metadata(stage,workspace,files,snapshot,record,env)
     if len(seen)!=6:
@@ -724,6 +740,9 @@ standard_cli.stage_pairs(stage, workspace, files, snapshot, record, env, cross_p
 standard_cli.move_entries(stage, workspace, files, snapshot, record, env)
 standard_cli.move_entries(stage, workspace, files, snapshot, record, env, batches=True)
 standard_cli.move_mixed(stage, workspace, files, snapshot, record, env)
+standard_cli.transfer_policy(stage, workspace, files, snapshot, record, env)
+standard_cli.copy_link_metadata(stage, workspace, files, snapshot, record, env)
+standard_cli.move_tree_batch(stage, workspace, files, snapshot, record, env)
 standard_cli.move_metadata_fault(stage, workspace, files, snapshot, record, env)
 standard_cli.move_mixed_limits(stage, workspace, files, snapshot, record, env)
 standard_cli.move_rebind(stage, workspace, files, snapshot, record, env, mixed=True)

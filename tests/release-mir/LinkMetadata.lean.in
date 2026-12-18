@@ -1,0 +1,52 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+inductive Event where
+ | open | reject | check | accept | dropCaps | proceed | other
+ deriving DecidableEq
+
+def acquire (job : Nat) (openErr statErr : Bool) (kind : Nat) : List Event := @pin@
+def fileTime : Bool := @times@
+def fileOwner : Bool := @owner@
+def tupleOrder : Bool := @pair@
+def reservedCheck : Bool := @reserved@
+def syscallLayout : Bool := @syscalls@
+def emitGuard (job : Nat) : List Event := @emit@
+def copyCaps (owner failed : Bool) : List Event := @copy@
+def moveCaps (noCopy failed : Bool) : List Event := @move@
+def fileCaps (renameOnly failed : Bool) : List Event := @files@
+
+inductive Result where
+ | allow | deny | nextRule
+ deriving DecidableEq
+
+-- Upon entering the final syscall block after sparse descriptor rejection.
+def tailRule (low high negative inRange validFlags : Bool) : Result := @rule@
+
+theorem pin : ∀ openErr statErr : Bool,
+    acquire 0 openErr statErr 40960 =
+       (if openErr then [.open,.reject] else if statErr then [.open,.check,.reject]
+        else [.open,.check,.accept]) ∧
+    acquire 3 openErr statErr 32768 =
+       (if openErr then [.open,.reject] else [.open,.check,.reject]) ∧
+    acquire 3 openErr statErr 40960 = acquire 0 openErr statErr 40960 ∧
+    acquire 1 openErr statErr 40960 = [.reject] := by decide
+
+theorem times : fileTime = true := by decide
+theorem owner : fileOwner = true := by decide
+theorem pair : tupleOrder = true := by decide
+
+theorem guard : reservedCheck = true ∧ syscallLayout = true ∧
+    emitGuard 0 = [.check] ∧ emitGuard 3 = [.check] ∧ emitGuard 1 = [] ∧
+    ∀ low high negative inRange validFlags : Bool,
+      tailRule low high negative inRange validFlags =
+        if !low then .nextRule else
+        if high && !negative && inRange && validFlags then .allow else .deny := by decide
+
+theorem rights : ∀ failed : Bool,
+    copyCaps true failed = [.proceed] ∧ moveCaps false failed = [.proceed] ∧
+    fileCaps false failed = [.proceed] ∧
+    copyCaps false failed = (if failed then [.dropCaps,.reject] else [.dropCaps,.proceed]) ∧
+    moveCaps true failed = copyCaps false failed ∧
+    fileCaps true failed = copyCaps false failed := by decide

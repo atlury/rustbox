@@ -67,7 +67,7 @@ def guards(code):
              "prctl(const 38_i32, const 1_i32, const 0_i32, const 0_i32, const 0_i32)",
              "close_extra_fds(move _2)", "limit_caps(copy _1)",
              "limit_resources(move _1)", "reserve_stdio()")
-    for profile in range(19):
+    for profile in range(20):
         def run(u, g, mask):
             facts = {name: mask >> i & 1 for i, name in enumerate(calls)}
             facts[calls[-1]] ^= 1
@@ -136,5 +136,5 @@ def validate(arch, files, out):
                      +"".join("#print axioms "+n+"\n" for n in names)+"end Checked\n")
     check_lean(proof, names)
     regression(arch, files, out, source, fields)
-    print(arch, len(names), "startup theorems, 1900 guard cases and six mutations rejected")
+    print(arch, len(names), "startup theorems, 2000 guard cases and six mutations rejected")
     return hits

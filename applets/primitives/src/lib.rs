@@ -217,6 +217,7 @@ pub fn fs_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
         Ok((b"fsfreeze" | b"fstrim" | b"losetup" | b"swapon" | b"swapoff", args)) if !args.is_empty() => rustbox_sys::Startup::Mount,
         Ok((b"mount" | b"umount", args)) if !args.is_empty() => rustbox_sys::Startup::Mount,
         Ok((b"chown" | b"chgrp" | b"install", _)) => rustbox_sys::Startup::Ownership,
+        Ok((b"cp" | b"mv", _)) => rustbox_sys::Startup::Transfer,
         Ok((b"mknod", _)) => rustbox_sys::Startup::DeviceNode,
         _ => rustbox_sys::Startup::Ordinary,
     }

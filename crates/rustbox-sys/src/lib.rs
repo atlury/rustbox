@@ -46,6 +46,9 @@ pub enum Startup {
     FileCaps,
     Dhcp,
     Clock,
+    /// Copy and move retain named pipes. Drop ownership permissions on
+    /// paths that do not request preservation or can only rename.
+    Transfer,
 }
 
 pub fn init() -> Result<(), String> {
@@ -74,7 +77,7 @@ pub fn init_args(operation: Startup, args: &[&[u8]]) -> Result<(), String> {
     // Command wrappers pass caller-owned descriptors (including Make's jobserver)
     // through exec. Keep the descriptor boundary for a change of root.
     if !matches!(operation, Startup::Execute | Startup::Niceness) {
-        close_extra_fds(if matches!(operation, Startup::Ordinary | Startup::InheritCpu) { args } else { &[] })?;
+        close_extra_fds(if matches!(operation, Startup::Ordinary | Startup::InheritCpu | Startup::Transfer) { args } else { &[] })?;
     }
     sandbox::limit_caps(operation)?;
     if !matches!(operation, Startup::Execute | Startup::Niceness | Startup::ChangeRoot | Startup::BootRoot | Startup::SwitchUser) {

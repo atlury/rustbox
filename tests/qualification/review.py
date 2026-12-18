@@ -9,7 +9,7 @@ if len(sys.argv) not in (3,4):
     sys.exit('review.py SWEEP MODELS [STAGE]')
 sweep, proofs = map(Path, sys.argv[1:3])
 installed = inventory(Path(sys.argv[3]).resolve()) if len(sys.argv)==4 else None
-for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','StageFailure','MoveExchange','MoveBatch'):
+for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
     for suffix in ('.tla','.cfg'):
         src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
         if src.read_bytes() != (proofs/model/src.name).read_bytes():
@@ -20,6 +20,9 @@ for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','Stag
         logs['WouldBlock'] = 'Deadlock reached'
     else:
         logs['Replace'] = 'Invariant Preserved is violated'
+    if model=='LinkMetadata':
+        logs['Referent'] = 'Invariant Preserved is violated'
+        logs['Ownership'] = 'Invariant Preserved is violated'
     if model=='StageFailure':
         logs['Times'] = 'Invariant Preserved is violated'
         logs['Private'] = 'Invariant Preserved is violated'
@@ -40,7 +43,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3771),('compact',3759)]:
+    for mode,count in [('full',3798),('compact',3786)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -181,12 +184,21 @@ for name,group in sorted(rows.items()):
                          'stage-fd-4','stage-fd-5','stage-raw','stage-dots','stage-absolute','stage-symlink',
                          'stage-sibling' if name=='mv' else 'stage-directory'))
         if name in ('cp','mv'):
+            required.update(('link-owner-eio','link-owner-denied'))
+            labels = ('plain','archive','owner','reset') if name=='cp' else ('rename','refuse','fallback')
+            required.update('transfer-'+label for label in labels)
+            methods = ('archive','preserve') if name=='cp' else ('cross-mount',)
+            required.update('link-meta-'+method+'-'+kind for method in methods for kind in ('live','dangling'))
             required.update('metadata-eio-'+dst for dst in ('new','dst','dir-file'))
             required.update(('stage-rebind-accept','stage-rebind-decline'))
         else:
             required.add('stage-leading')
         required.update(('stage-open','stage-peer-close','stage-peer-drain'))
         if name=='mv':
+            required.update('tree-batch-'+order+'-'+kind for order in ('local','foreign')
+                            for kind in ('write','copy'))
+            required.update('tree-batch-'+where+'-'+action for where in ('source','target','both')
+                            for action in ('accept','decline'))
             required.update('metadata-refused-'+dst+'-'+kind for dst in ('new','dst')
                             for kind in ('live','dangling'))
             required.update('entry-'+label for label in ('tree','empty','exchange','mix','tree-mix'))
@@ -274,9 +286,11 @@ for name,group in sorted(rows.items()):
         race += ' + pinned destination parent and replacement during blocked diagnostic'
         fault += ' + destination lookup, descriptor limit and short write'
         if name in ('cp','mv'):
-            fault += ' + timestamp I/O error'
+            race += ' + link pin replacement model before publication'
+            progress += ' + fair LinkMetadata model'
+            fault += ' + timestamp and symlink owner failures, transfer permissions'
         if name=='mv':
-            fault += ' + refused symlink timestamps'
+            fault += ' + injected symlink timestamp failures'
         if name=='cp':
             fault += ' + forced clone failure'
         if name=='mv':

@@ -22,9 +22,9 @@ def extract(c):
     # Project the non-directory EXDEV branch. The fallback result is
     # overwritten only on rename failure, before deciding on source removal.
     mv = c["move"]
-    require(mv[364][0], "_435 = const false;")
-    require("::unlink(move _502, copy _414)" in mv[395][-1],True)
-    require("::unlink(move _463, move _432)" in mv[368][-1],True)
+    require(mv[373][0], "_445 = const false;")
+    require("::unlink(move _512, copy _424)" in mv[404][-1],True)
+    require("::unlink(move _473, move _442)" in mv[377][-1],True)
     # In copy_one, _525 holds the result of finish_attrs until an error
     # clears it. Preserve its value across joins instead of assuming success.
     cp = c["copyOne"]
@@ -50,10 +50,10 @@ def extract(c):
             {380:"clean",394:"clean",401:"clean",409:"reserve",414:"clean",
              419:"publish",424:"restore",427:"clean",433:"record"},
             371,{460:"[]",462:"[]",463:"[]",434:"[]"}),
-        "move":project(mv,{354:"ready",355:0,361:"renameErr",366:"ready",
-            367:"owned",370:"saved",375:0,388:"statErr",391:"same",392:0},
-            {360:"publish",368:"clean",372:"restore",387:"inspect",395:"remove"},
-            353,{416:"[]",397:"[]",398:"[]"}),
+        "move":project(mv,{363:"ready",364:0,370:"renameErr",375:"ready",
+            376:"owned",379:"saved",384:0,397:"statErr",400:"same",401:0},
+            {369:"publish",377:"clean",381:"restore",396:"inspect",404:"remove"},
+            362,{425:"[]",406:"[]",407:"[]"}),
         "tag":tag,
         "duplicate":project(c["justCreated"],{0:("directory",16384,0),3:"seen",5:"forced"},{8:"reject"}),
         "limit":byte(25,2), "step":byte(26,0), "zero":byte(27,0), "one":byte(30,-1),
@@ -64,7 +64,7 @@ def extract(c):
         "copyFlag":flag("backup",4,"_9"), "linkFlag":flag("linkOne",103,"_111"),
         "sysFlag":flag("syscall",15,"_4"),
         "failure":project(c["backup"],{1:1,5:"failed"},{8:"reject",9:"save"}),
-        "same":project(c["cp"],{229:"numbered"},{230:"reject"},229,{231:"[]"}),
+        "same":project(c["cp"],{238:"numbered"},{239:"reject"},238,{240:"[]"}),
     }
 
 
@@ -108,7 +108,7 @@ def validate(arch,files,out):
         ("stageBytes",6,"bb10","bb7","cleanOnError true false = []"),
         ("install",399,"bb400","bb406","installOps false false false false false true false false false false = [.clean]"),
         ("install",420,"bb421","bb432","installOps false false false false false false true false true true = [.reserve,.publish,.restore,.clean]"),
-        ("move",364,"bb367","bb375","moveOps true true true false false true = [.publish,.clean]"),
-        ("move",391,"bb393","bb392","moveOps true false true false false false = [.publish,.inspect]"),
-        ("cp",229,"bb230","bb231","sameFile true = [.reject]"),
+        ("move",373,"bb376","bb384","moveOps true true true false false true = [.publish,.clean]"),
+        ("move",400,"bb402","bb401","moveOps true false true false false false = [.publish,.inspect]"),
+        ("cp",238,"bb239","bb240","sameFile true = [.reject]"),
     ))

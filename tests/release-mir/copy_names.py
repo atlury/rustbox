@@ -32,7 +32,7 @@ def extract(c):
     require('_518 = copy _12;' in c['copyOne'][471],True)
     require(c['install'][370][0],'_459 = &_344;')
     require('_344 = target_path_for(' in c['install'][297][-1],True)
-    require(c['move'][346][:2],['_436 = copy _432;','_437 = copy _174;'])
+    require(c['move'][355][:2],['_446 = copy _442;','_447 = copy _184;'])
     require(c['fallback'][70][0].split(' = ')[1],c['fallback'][71][0].split(' = ')[1])
     return dict(
         opening=project(stream,{46:'fresh',47:'data',347:'failed',356:'failed'},
@@ -45,14 +45,14 @@ def extract(c):
         attrs=operands('copyOne',[360,455,476],4,['_2']),
         install=operands('install',[371],2,['_457','_458']),
         bytes=operands('stageBytes',[1],1,['_3','_4']),
-        move=operands('move',[353],1,['_436','_437']),
+        move=operands('move',[362],1,['_446','_447']),
         recurse=operands('fallback',[72],1,['_105','_107']),
         fallback=operands('fallback',[108],1,['_2','_3']),
         make=operands('fallback',[15,32,98,120],3,['_3']),
         finish=operands('fallback',[86,105,114,127],2,['_2','_3']),
-        metadata=operands('metadata',[4,25,67,80],3,['_4']),
-        change=operands('metadata',[15,28,61,77,91,98],1,['_3']),
-        forward=operands('metadata',[34,110,118],1,['_3','_4']),
+        metadata=operands('metadata',[5,15,77,90,125,128],3,['_4']),
+        change=operands('metadata',[27,40,71,87,101,108],1,['_3']),
+        forward=operands('metadata',[45,131,139],1,['_3','_4']),
         set=operands('xattrs',[39],1,['_2']),
         attrError=operands('xattrs',[51],3,['_3']))
 
@@ -87,10 +87,10 @@ def validate(arch,files,out):
         ('copyOne',474,'copy _2,','copy _12,','cpPaths = List.replicate 4 true'),
         ('install',371,'move _458','move _457','installPaths = [true]'),
         ('stageBytes',1,'move _4,','copy _3,','bytePaths = [true]'),
-        ('move',353,'move _437','copy _436','movePaths = [true]'),
+        ('move',362,'move _447','copy _446','movePaths = [true]'),
         ('fallback',108,'copy _3,','copy _2,','fallbackPaths = List.replicate 10 true'),
         ('fallback',98,'move _3,','move _2,','fallbackPaths = List.replicate 10 true'),
-        ('metadata',25,'copy _4,','copy _3,','metadataPaths = List.replicate 13 true'),
-        ('metadata',77,'move _3,','move _4,','metadataPaths = List.replicate 13 true'),
+        ('metadata',128,'copy _4,','copy _3,','metadataPaths = List.replicate 15 true'),
+        ('metadata',87,'move _3,','move _4,','metadataPaths = List.replicate 15 true'),
         ('xattrs',51,'copy _3,','copy _2,','xattrPaths = [true,true]'),
     ))

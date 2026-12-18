@@ -1334,16 +1334,24 @@ pub fn copy_attr_and_mode(
     let is_dir = (src_st.st_mode & 0o170000) == 0o040000;
     let mut ok = true;
 
+    let link = if is_symlink && (preserve_timestamps || preserve_ownership) {
+        match sys.output_link(dst) {
+            Ok(pin) => Some(pin),
+            Err(errno) => {
+                emit_path_err(sys, program_name, b"cannot inspect symbolic link ", display_dst, Some(errno), locale);
+                return false;
+            }
+        }
+    } else {
+        None
+    };
     if preserve_timestamps {
-        if let Err(errno) = sys.utimensat_path(
-            None,
-            Some(dst),
-            Some([
-                (src_st.st_atime, src_st.st_atime_nsec),
-                (src_st.st_mtime, src_st.st_mtime_nsec),
-            ]),
-            is_symlink,
-        ) {
+        let times = [(src_st.st_atime, src_st.st_atime_nsec), (src_st.st_mtime, src_st.st_mtime_nsec)];
+        let result = match &link {
+            Some(pin) => pin.times(times),
+            None => sys.utimensat_path(None, Some(dst), Some(times), false),
+        };
+        if let Err(errno) = result {
             emit_path_err(
                 sys,
                 program_name,
@@ -1366,10 +1374,12 @@ pub fn copy_attr_and_mode(
                 ds.st_uid != src_st.st_uid || ds.st_gid != src_st.st_gid
             });
         if need_chown {
-            if let Err(errno) =
-                sys.chown_path(dst, Some(src_st.st_uid), Some(src_st.st_gid), !is_symlink)
-            {
-                if sys.geteuid() == 0 || !matches!(errno, 1 | 13 | 22) {
+            let result = match &link {
+                Some(pin) => pin.owner(src_st.st_uid, src_st.st_gid),
+                None => sys.chown_path(dst, Some(src_st.st_uid), Some(src_st.st_gid), true),
+            };
+            if let Err(errno) = result {
+                if require_preserve || sys.geteuid() == 0 || !matches!(errno, 1 | 13 | 22) {
                     emit_path_err(
                         sys,
                         program_name,

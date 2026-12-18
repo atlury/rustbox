@@ -16,7 +16,7 @@ here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import output_path, port_paths, primitive_bytes, startup
-import boolean_messages, copy_names, move_metadata, move_mount, stage_path
+import boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
 
@@ -31,7 +31,7 @@ def implementation(arch):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     for reader in (standard_path,identity,accounts,link_trace,link_parents,removal_path,
-                   stage_path,copy_names,move_metadata,move_mount):
+                   stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
     # PortPaths includes unrelated copy theorems. Lean rechecks this
@@ -152,6 +152,11 @@ def contracts(name,covered):
                 ('open','stagepair.stageNames '+caller),
                 ('open','stagepair.stagePair stagepair.publication'),
                 ('open',faults),('open',''))
+        if name in ('cp','mv'):
+            yield 'preserve symlink ownership and times','Symlink metadata',(
+                ('open','linkmetadata.times linkmetadata.pair linkmetadata.owner'),
+                ('open','linkmetadata.pin linkmetadata.guard'),
+                ('open','linkmetadata.rights movemetadata.linkUpdates'),('open',''))
         if name=='mv':
             yield 'non-directory rename on one mount','Move identity',(
                 ('open','movemount.prepare movemount.forFiles movemount.sameMount movemount.otherMount'),
@@ -183,7 +188,7 @@ def write_reports(names,surfaces,covered):
         verified[arch] = set()
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
-                     'stagepair','copynames','movemetadata','movemount'):
+                     'stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
             claims = re.findall(r"^'Checked\.(\w+)' ",log,re.M)

@@ -252,6 +252,9 @@ pub(super) fn for_files(
             }
         }
     }
+    if rename_only {
+        limit_caps(super::Startup::Ordinary)?;
+    }
     const MAKE_NON_DIR: u64 = (1 << 6) | MAKE_REG | (0xf << 9);
     const MAKE_DIR: u64 = 1 << 7;
     const SWAP: u64 = REFER | REMOVE | MAKE_DIR | MAKE_NON_DIR;
@@ -1003,7 +1006,7 @@ fn filter(
                     }
                     None
                 }
-                Some(ExtraIo::Files(job, ..)) => {
+                Some(ExtraIo::Files(job, proc_fd, ..)) => {
                     allow_nrs.extend([
                         libc::SYS_getcwd as u32,
                         libc::SYS_getdents64 as u32,
@@ -1086,6 +1089,9 @@ fn filter(
                             libc::SYS_fremovexattr,
                         ] {
                             emit_fd_min(&mut code, nr, 3);
+                        }
+                        if matches!(job, Job::Copy | Job::Move) {
+                            emit_link_metadata(&mut code, input_pins, proc_fd)?;
                         }
                         emit_on_syscall(
                             &mut code,
@@ -1549,7 +1555,7 @@ pub(super) fn limit_caps(operation: super::Startup) -> Result<(), String> {
         super::Startup::Network => 1 << 12,
         super::Startup::KernelLog => 1 << 34,
         super::Startup::Ordinary | super::Startup::InheritCpu => 0,
-        super::Startup::Ownership => (1 << 0) | (1 << 3),
+        super::Startup::Ownership | super::Startup::Transfer => (1 << 0) | (1 << 3),
         super::Startup::Priority => 1 << 23,
         super::Startup::Signal => 1 << 5,
         super::Startup::BootRoot | super::Startup::Execute | super::Startup::Niceness => return Ok(()),
@@ -1597,4 +1603,66 @@ fn pinned_mount_id(pin: &Fd) -> Result<u64, String> {
         return Err("missing move operand mount ID".into());
     }
     Ok(st.stx_mnt_id)
+}
+
+// A link pin can occupy a hole below the highest preparation descriptor.
+// Exclude each live operand and /proc pin. Compress the dense prefix so
+// ordinary large batches do not pay two comparisons per pin per syscall.
+fn emit_link_metadata(
+    code: &mut Vec<sock_filter>,
+    pins: &[&Fd],
+    proc_fd: i32,
+) -> Result<(), String> {
+    let mut reserved = Vec::with_capacity(pins.len() + 1);
+    reserved.push(proc_fd as u32);
+    for pin in pins {
+        reserved.push(pin.0 as u32);
+    }
+    reserved.sort_unstable();
+    let mut first = 3;
+    for &fd in &reserved {
+        if fd == first {
+            first += 1;
+        }
+    }
+    let page = super::primitives::attributes::empty_path() as usize;
+    for (nr, flags) in [(libc::SYS_utimensat, 40), (libc::SYS_fchownat, 48)] {
+        let mut guard = Vec::new();
+        for &fd in &reserved {
+            if fd < first {
+                continue;
+            }
+            if guard.is_empty() {
+                guard.push(ins(BPF_LOAD, 0, 0, 16));
+            }
+            guard.extend([ins(BPF_EQUAL, 0, 1, fd), DENY]);
+            if guard.len() == 201 {
+                guard.push(ins(BPF_LOAD, 0, 0, 0));
+                emit_on_syscall(code, nr, &guard)?;
+                guard.clear();
+            }
+        }
+        if !guard.is_empty() {
+            guard.push(ins(BPF_LOAD, 0, 0, 0));
+            emit_on_syscall(code, nr, &guard)?;
+        }
+        // Check both halves of the immutable empty pathname and require
+        // no-follow, descriptor-only flags. A different low word falls
+        // through to the existing null-path time rule or default denial.
+        emit_on_syscall(code, nr, &[
+            ins(BPF_LOAD, 0, 0, 24),
+            ins(BPF_EQUAL, 0, 9, page as u32),
+            ins(BPF_LOAD, 0, 0, 28),
+            ins(BPF_EQUAL, 0, 6, (page >> 32) as u32),
+            ins(BPF_LOAD, 0, 0, 16),
+            ins(BPF_JGE, 4, 0, 0x80000000),
+            ins(BPF_JGE, 0, 3, first),
+            ins(BPF_LOAD, 0, 0, flags),
+            ins(BPF_EQUAL, 0, 1, (libc::AT_EMPTY_PATH | libc::AT_SYMLINK_NOFOLLOW) as u32),
+            ALLOW,
+            DENY,
+            ins(BPF_LOAD, 0, 0, 0),
+        ])?;
+    }
+    Ok(())
 }

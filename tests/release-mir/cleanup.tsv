@@ -48,7 +48,7 @@ rustbox_sys	named_reader	Operand
 rustbox_sys	storage::<impl at crates/rustbox-sys/src/stream/storage.rs:46:1: 46:16>::header	arg0
 rustbox_sys	storage::<impl at crates/rustbox-sys/src/stream/storage.rs:46:1: 46:16>::dos_id	arg0
 rustbox_sys	storage::<impl at crates/rustbox-sys/src/stream/storage.rs:46:1: 46:16>::primary_type	arg0
-rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:549:1: 549:20>::nested_name	Vec::new
+rustbox_sys	<impl at crates/rustbox-sys/src/lib.rs:552:1: 552:20>::nested_name	Vec::new
 rust_init	service::<impl at applets/rust-init/src/service.rs:77:1: 77:20>::start_run::{closure#6}	to_string	arg0
 rust_init	supervisor::<impl at applets/rust-init/src/supervisor.rs:152:1: 152:16>::apply_notify_events::{closure#1}	to_string	arg0
 rust_init	run_hooks::{closure#1}	to_string_lossy	path	arg0

@@ -90,5 +90,5 @@ rustbox_sys rooted_input::promoted[0] _1 = []; _0 = &_1; return;
 rustbox_sys archive_session::promoted[0] _1 = const b".."; _0 = &_1; return;
 rustbox_sys archive_session::promoted[1] _1 = const b"."; _0 = &_1; return;
 rustbox_sys archive_session::{closure#2}::promoted[0] _1 = const b".."; _0 = &_1; return;
-rustbox_sys <impl at crates/rustbox-sys/src/lib.rs:549:1: 549:20>::thin_input::{closure#1}::promoted[0] _1 = const b".."; _0 = &_1; return;
-rustbox_sys <impl at crates/rustbox-sys/src/lib.rs:549:1: 549:20>::member_name::promoted[0] _4 = const 47_u8; _3 = &_4; _2 = &(*_3); _1 = Option::<&u8>::Some(move _2); _0 = &_1; return;
+rustbox_sys <impl at crates/rustbox-sys/src/lib.rs:552:1: 552:20>::thin_input::{closure#1}::promoted[0] _1 = const b".."; _0 = &_1; return;
+rustbox_sys <impl at crates/rustbox-sys/src/lib.rs:552:1: 552:20>::member_name::promoted[0] _4 = const 47_u8; _3 = &_4; _2 = &(*_3); _1 = Option::<&u8>::Some(move _2); _0 = &_1; return;

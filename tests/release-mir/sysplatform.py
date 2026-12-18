@@ -45,7 +45,7 @@ def validate(arch, files, out):
              "available map mapArg failure statFd statRaw elfInput "
              "readSource inputFd eachElf pinDir rootedInput readBytes archive fdNum procFd fdPath member "
              "existing openInput write outputs lockDirectory unixTime wipe").split()
-    scope = ["<impl at crates/rustbox-sys/src/lib.rs:549:1: 549:20>"] + ("add_rule anonymous_pipe "
+    scope = ["<impl at crates/rustbox-sys/src/lib.rs:552:1: 552:20>"] + ("add_rule anonymous_pipe "
              "archive_session available build_allow_bst check_edit_script check_input_type "
              "close_extra_fds configuration configure_loop descriptor_names diff disk_target each "
              "each_elf edit_script edit_tree editor efi elf_input elf_reports emit_allow_tree "
