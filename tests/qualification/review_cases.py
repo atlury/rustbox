@@ -164,46 +164,29 @@ with TemporaryDirectory() as tmp:
             check(root,'incomplete terminal command evidence '+arch)
         for item in root.iterdir():
             item.unlink()
-        log = arch+'-cat.log'
-        for item in sweep.iterdir():
-            if item.name!=log:
-                (root/item.name).symlink_to(item)
-        source = (sweep/log).read_text()
-        for marker in ('CAT '+arch+' compact 1 rustbox-text ','cat 0-1023 pass','cat 3-47 pass',
+        for suite,markers in {
+            'cat': ('CAT '+arch+' compact 1 rustbox-text ','cat 0-1023 pass','cat 3-47 pass',
                        'cat 0-same pass','cat 2-late pass','cat 3-resume pass','cat 1-disconnect pass',
-                       'cat 2-visible-prefix pass','cat 1-pending-pair pass','cat carry pass'):
-            if marker not in source:
-                sys.exit('missing cat marker '+marker)
-            (root/log).write_text(source.replace(marker,marker+'X',1))
-            check(root,'incomplete cat evidence '+arch)
-        for item in root.iterdir():
-            item.unlink()
-        log = arch+'-sum.log'
-        for item in sweep.iterdir():
-            if item.name!=log:
-                (root/item.name).symlink_to(item)
-        source = (sweep/log).read_text()
-        for marker in ('SUM '+arch+' compact 1 rustbox-hash ','sum 0-wrap pass','sum 2-s-cksum pass',
-                       'sum 3-r-late pass','sum 1-s-prefix pass','sum 0-resume pass','sum 3-disconnect pass'):
-            if marker not in source:
-                sys.exit('missing sum marker '+marker)
-            (root/log).write_text(source.replace(marker,marker+'X',1))
-            check(root,'incomplete sum evidence '+arch)
-        for item in root.iterdir():
-            item.unlink()
-        log = arch+'-mcookie.log'
-        for item in sweep.iterdir():
-            if item.name!=log:
-                (root/item.name).symlink_to(item)
-        source = (sweep/log).read_text()
-        for marker in ('MCOOKIE compact rustbox-primitives ','mcookie 0-empty pass','mcookie 1-io pass',
-                       'mcookie 0-close-first pass','mcookie 1-prefix pass'):
-            if marker not in source:
-                sys.exit('missing mcookie marker '+marker)
-            (root/log).write_text(source.replace(marker,marker+'X',1))
-            check(root,'incomplete mcookie evidence '+arch)
-        for item in root.iterdir():
-            item.unlink()
+                       'cat 2-visible-prefix pass','cat 1-pending-pair pass','cat carry pass'),
+            'sum': ('SUM '+arch+' compact 1 rustbox-hash ','sum 0-wrap pass','sum 2-s-cksum pass',
+                       'sum 3-r-late pass','sum 1-s-prefix pass','sum 0-resume pass','sum 3-disconnect pass'),
+            'mcookie': ('MCOOKIE compact rustbox-primitives ','mcookie 0-empty pass','mcookie 1-io pass',
+                       'mcookie 0-close-first pass','mcookie 1-prefix pass'),
+            'tsort': ('TSORT '+arch+' compact 1 rustbox-text ','tsort 0-63 pass',
+                      'tsort 1-file pass','tsort 2-read pass','tsort 3-drain-first pass','tsort 0-prefix pass'),
+        }.items():
+            log = f'{arch}-{suite}.log'
+            for item in sweep.iterdir():
+                if item.name!=log:
+                    (root/item.name).symlink_to(item)
+            source = (sweep/log).read_text()
+            for marker in markers:
+                if marker not in source:
+                    sys.exit('missing '+suite+' marker '+marker)
+                (root/log).write_text(source.replace(marker,marker+'X',1))
+                check(root,f'incomplete {suite} evidence {arch}')
+            for item in root.iterdir():
+                item.unlink()
         log = arch+'-users.log'
         for item in sweep.iterdir():
             if item.name!=log:

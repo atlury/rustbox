@@ -324,7 +324,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 651 incomplete or misattributed reports.
+to check rejection of 663 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -370,7 +370,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 414 distinct references on this candidate give 919 incomplete reviews.
+The 416 distinct references on this candidate give 923 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -424,7 +424,8 @@ four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 envi
 21 repeated output, 48 concatenation, 30 checksum and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 357 partial rows cover four [host identifier routes](#host-identifier),
+The 361 partial rows cover four [graph ordering routes](#graph-ordering),
+four [host identifier routes](#host-identifier),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
 four [staged outputs](#staged-outputs)
@@ -438,9 +439,9 @@ for `cp` and `mv`, five [move operations](#move-identity),
 four for [terminal login fallback](#terminal-login-fallback) and 26
 for [session listings](#session-listings).
 All four dimensions remain open on each of these rows. Of the 289
-incomplete inventories in 31 families, 51 have partial rows and 169 have
-no reviewed operations. The remaining 69 names have passing rows and open
-inventories. Of those, 60 use the shared help and version parser, seven
+incomplete inventories in 31 families, 52 have partial rows and 169 have
+no reviewed operations. The remaining 68 names have passing rows and open
+inventories. Of those, 59 use the shared help and version parser, seven
 are init aliases and the other two are `rust-init` and `rustbox-fs`.
 Historical fixture results remain separate.
 
@@ -589,7 +590,7 @@ remain outside the scoped decisions.
 ### Concatenation
 
 Run [the cat suite](cat_cli.py) with `--cat-operations` in the disposable
-guest. The [reader](cat_cases.py) requires 1,349 cases per installation.
+guest. The [reader](primitive_cases.py) requires 1,349 cases per installation.
 All 5,396 passed at `4f1c1a91`. Test direct `cat`, `rustbox-text cat`,
 `rustbox-primitives cat` and `rustbox-primitives rustbox-text cat`.
 
@@ -651,6 +652,32 @@ Inputs remained unchanged. The unmodified installations exercise the
 million-line case separately. The 64 scoped contracts include the two
 direct information requests counted above.
 
+### Graph ordering
+
+Run `--tsort-operations` in the [guest](tsort_cli.py). At `1ebb1e7a` all
+1,216 checks passed across the four installations. The [reader](primitive_cases.py)
+requires 76 cases per route, directly, through `rustbox-text`, through
+`rustbox-primitives` and through both.
+
+* **Correctness.** Declare three names with self-pairs, including a
+  non-UTF-8 name. Exercise all 64 subsets of the six directed edges,
+  duplicating alternate edges. Require each reported cycle to use
+  existing edges and remove one copy of its closing edge. The output
+  must contain each node once and respect every remaining edge. Require
+  status 1 exactly when cycles were reported. Check empty input, explicit
+  stdin and a file with a leading dash across a 16 KiB read boundary.
+* **Races and progress.** Hold two independent writers under backpressure.
+  Resume one and disconnect the other in either order. Require the exact
+  output from the successful caller and an error from the other.
+* **Faults.** Check odd token counts, extra operands, a missing file,
+  read failure, full and nonblocking sinks and a write limited to one
+  byte. Check the directory snapshot after each case.
+
+The [local proof](../release-mir/OrderTools.lean.in) checks when decrementing
+a positive incoming count makes a node ready. It leaves the general
+queue invariant, cycle removal, progress on arbitrary graphs and resource
+limits open. All four decisions remain open on these routes.
+
 ### Random identifiers
 
 The [guest checks](effects.py) run `--mcookie-operations` on each
@@ -706,7 +733,7 @@ remain open. All four decisions are partial.
 ### Stream checksums
 
 Run `--sum-operations` with the [guest driver](effects.py). The
-[reader](sum_cases.py) requires 289 results per installation. All 1,156
+[reader](primitive_cases.py) requires 289 results per installation. All 1,156
 passed at `dd30826c`. Exercise `sum` directly, through `rustbox-hash`,
 through `rustbox-primitives` and through both. Each route covers the
 default, `-r`, `-s`, `--sysv`, flag order, named files, standard input

@@ -119,6 +119,12 @@ if sys.argv[2:]==['--cat-operations']:
     print('CAT_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--tsort-operations']:
+    import tsort_cli
+    tsort_cli.check(stage,workspace,files,snapshot,record,env)
+    print('TSORT_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--sum-operations']:
     import sum_cli
     sum_cli.check(stage,workspace,files,snapshot,record,env)

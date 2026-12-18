@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-import advertised, cat_cases, sum_cases, versions, help_replay, terminal_cases, users_cases, logname_cases, compression_cases, radix_cases
+import advertised, primitive_cases, versions, help_replay, terminal_cases, users_cases, logname_cases, compression_cases, radix_cases
 from installed_names import arches, inventory
 import lexical, standard_cli
 
@@ -18,7 +18,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
+import ordertools, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -40,7 +40,7 @@ def implementation(arch,messages):
     for reader in (components,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (init_usage,cat_path,sum_path,terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,ordertools,cat_path,sum_path,terminal_path,sane_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -207,7 +207,7 @@ def checksums(name):
     output = 'sumpath.output sumpath.failedInput'
     faults = 'file-results.write_all_sys_failure output.errorResult'
     progress = 'optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
-    for prefix in sum_cases.prefixes:
+    for prefix in primitive_cases.sum_prefixes:
         entry,*args = (prefix+'sum').split()
         if entry==name:
             route = ' '.join([*args,''])
@@ -243,7 +243,7 @@ def concatenation(name):
     read = 'catpath.plainMode catpath.readStep catpath.contents catpath.status'
     display = ('catpath.iteration catpath.catChunk catpath.nonempty catpath.lineEnd '
                'catpath.display catpath.lookahead catpath.splitCR')
-    for route in cat_cases.routes:
+    for route in primitive_cases.cat_routes:
         entry,*args = route.split()
         if entry!=name:
             continue
@@ -462,6 +462,13 @@ def contracts(name,covered):
     else:
         yield from concatenation(name)
         yield from checksums(name)
+        for route in ('tsort','rustbox-text tsort','rustbox-primitives tsort','rustbox-primitives rustbox-text tsort'):
+            entry,_,args = route.partition(' ')
+            if entry==name:
+                yield (args+' graph ordering').lstrip(),'Graph ordering',(
+                    ('open','ordertools.topo'),('open','output.scheduledReplies'),
+                    ('open','file-results.reader_read file-results.write_all_sys_failure'),
+                    ('open','output.servicedWrite'))
         if name in ('mcookie','rustbox-primitives'):
             prefix = '' if name=='mcookie' else 'mcookie '
             path = 'cookiepath.route cookiepath.options optionsteps.options optionsteps.priority'
@@ -753,7 +760,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'initusage','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
+                     'initusage','ordertools','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

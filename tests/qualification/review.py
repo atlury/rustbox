@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, cat_cases, sum_cases, terminal_cases, users_cases, logname_cases, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, primitive_cases, terminal_cases, users_cases, logname_cases, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -270,8 +270,7 @@ echo_cases.check(sweep,binaries)
 decimal_cases.check(sweep,binaries)
 hexfloat_cases.check(sweep,binaries)
 logname_cases.check(sweep,binaries)
-cat_cases.check(sweep,binaries)
-sum_cases.check(sweep,binaries)
+primitive_cases.check(sweep,binaries)
 users_cases.check(sweep,binaries)
 terminal_cases.check(sweep,binaries)
 sleep_cases.check(sweep,binaries)
@@ -495,6 +494,11 @@ for name,group in sorted(rows.items()):
     if name in ('hostid','rustbox-env','rustbox-primitives'):
         regular.append('hostid reads the first four bytes or falls back on a missing or short file')
         fault += ' + hostid reports file open and read failures without printing an identifier'
+    if name in ('tsort','rustbox-text','rustbox-primitives'):
+        regular.append('tsort respects surviving edges and reports actual cycles on three nodes')
+        race += ' + independent tsort writers under backpressure'
+        fault += ' + tsort rejects incomplete pairs, read errors and failed output'
+        progress += ' + blocked tsort resumes or exits on disconnect'
     if name in ('sum','rustbox-hash','rustbox-primitives'):
         regular.append('BSD and System V checksums, block boundaries and option order')
         race += ' + sum retains a pinned input across replacement'
