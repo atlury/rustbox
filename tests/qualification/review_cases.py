@@ -25,14 +25,15 @@ def check(folder,reason=None,proofs=models):
 check(sweep)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
-    for name in ('EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+    for name in ('ContextRead','EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
         (root/name).symlink_to(models/name)
         for log in models.glob(name+'.*.log'):
-            if name in ('EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+            if name in ('ContextRead','EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
                 (root/log.name).write_bytes(log.read_bytes())
             else:
                 (root/log.name).symlink_to(log)
-    for name,tags in [('EncodingPipe',('tlc','Stuck','Write')),
+    for name,tags in [('ContextRead',('tlc','Replace','Stuck')),
+                      ('EncodingPipe',('tlc','Stuck','Write')),
                       ('FlushBatch',('tlc','Pinned','ReleaseAll','Stuck')),
                       ('CodecBatch',('tlc','JoinAll','InOrder','Stuck')),
                       ('StageFailure',('tlc','Private','Times','Replace','Stuck')),
@@ -48,6 +49,22 @@ with TemporaryDirectory() as tmp:
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     for arch in ('aarch64','x86_64'):
+        log = arch+'-context.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('CONTEXT '+arch+' compact pwd rustbox-primitives ',
+                       'CONTEXT '+arch+' full tty rustbox-primitives ',
+                       'pwd 3-last-l pass','pwd 1-dot-end pass','pwd 2-before pass',
+                       'pwd deleted-L pass','pwd length4096 pass','pwd 0-limit1 pass',
+                       'tty 1-peer pass','tty 2-missing-silent pass','tty 3-missing-diag pass','tty 0-close pass'):
+            if marker not in source:
+                sys.exit('missing control marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete directory or terminal evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-radix.log'
         for item in sweep.iterdir():
             if item.name!=log:

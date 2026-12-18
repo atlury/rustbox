@@ -1,0 +1,126 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | posix | parse | next | run | diag | fail | help | version | send | useL | useP | again
+  | warn | lookup | cwd | line | env | root | check | statPath | statHere | keep | skip
+  | stop | done | trim | errno | double | resize | probe | name | save | restrict | metadata
+  | nul | copy | silent | usage | no | text
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def pStart (bad : Bool) : Trace := @pStart@
+def pHelp (more : Bool) : Trace := @pHelp@
+def pVersion (more : Bool) : Trace := @pVersion@
+def useL (more : Bool) : Trace := @useL@
+def useP (more : Bool) : Trace := @useP@
+def lFlag : Bool := @lFlag@
+def pFlag : Bool := @pFlag@
+def path (empty logical found bad : Bool) : Trace := @path@
+def pStatus : List Nat := @pStatus@
+def lf : Nat := @lf@
+def lookup (missing absolute dot badPath badHere dev ino : Bool) : Trace := @lookup@
+def fields : List Nat := @fields@
+def scan (more slash dot end2 slash2 dot2 more3 slash3 : Bool) : Trace := @dot@
+def offsets : List Nat := @offsets@
+def slash : Nat := @slash@
+def hit : Bool := @hit@
+def miss : Bool := @miss@
+def size : Nat := @size@
+def mul : Nat := @mul@
+def cut : Nat := @cut@
+def overflowCode : Nat := @overflow@
+def current (ok range overflow : Bool) : Trace := @current@
+def prepare (terminal isatty bad : Bool) : Trace := @prepare@
+def nameCall (ok : Bool) : Trace := @terminal@
+def fd : List Nat := @fd@
+def capacity : Nat := @capacity@
+def tStart (bad : Bool) : Trace := @tStart@
+def tHelp (more : Bool) : Trace := @tHelp@
+def tVersion (more : Bool) : Trace := @tVersion@
+def silent (more : Bool) : Trace := @silent@
+def silentFlag : Bool := @silentFlag@
+def initial : Bool := @initial@
+def report (extra silent isatty missing io : Bool) : Trace := @tty@
+def tStatus : List Nat := @tStatus@
+def negative : List Nat := @negative@
+
+theorem pwd : lf = 10 ∧ pStatus = [1,1,1,1,1,1] ∧ ∀ empty logical found bad,
+    path empty logical found bad =
+      (if empty then [] else [.warn]) ++ (if logical then [.lookup] else []) ++
+      (if logical && found then [.line,.send] else if bad then [.cwd,.diag,.fail]
+       else [.cwd,.line,.send]) := by decide
+
+theorem pwdOptions : lFlag = true ∧ pFlag = false ∧ ∀ b,
+    pStart b = (if b then [.posix,.parse,.diag,.fail] else [.posix,.parse,.next]) ∧
+    pHelp b = (if b then [.help,.send] else [.run]) ∧
+    pVersion b = (if b then [.version,.send] else [.run]) ∧
+    useL b = (if b then [.useL,.again] else [.run]) ∧
+    useP b = (if b then [.useP,.again] else [.run]) := by decide
+
+def selected (posix : Bool) (flags : List Bool) :=
+  flags.foldl (fun _ f => if f then lFlag else pFlag) posix
+
+theorem lastFlag (posix flag : Bool) (xs : List Bool) :
+    selected posix [] = posix ∧ selected posix (xs ++ [flag]) = flag := by
+  cases flag <;> simp [selected,List.foldl_append,lFlag,pFlag]
+
+theorem logical : fields = [0,0,1,1] ∧ ∀ m a d bad here dev ino,
+    (lookup m a d bad here dev ino).contains .keep =
+      (!m && a && !d && !bad && !here && dev && ino) := by decide
+
+theorem lookupOrder : ∀ m a d bad here dev ino,
+    lookup m a d bad here dev ino = [.env] ++
+      (if m then [.skip] else [.root] ++
+      (if !a then [.skip] else [.check] ++
+      (if d then [.skip] else [.statPath] ++
+      (if bad then [.skip] else [.statHere, if !here && dev && ino then .keep else .skip])))) := by decide
+
+-- A slash and a dot must be followed by a boundary, or by a second
+-- dot and a boundary. All other windows move forward by one byte.
+theorem dot : offsets = [1,1,2,3,1] ∧ slash = 47 ∧ hit = true ∧ miss = false ∧
+    ∀ m s d e s2 d2 m3 s3, scan m s d e s2 d2 m3 s3 =
+      if !m then [.done] else
+      if s && d && (e || s2 || (d2 && (!m3 || s3))) then [.stop] else [.again] := by decide
+
+theorem scanBound (i n : Nat) (more : i + 1 < n) (fits : n < 2^63) :
+    i < n ∧ i + 3 < 2^64 ∧ n - (i+1) < n - i := by omega
+
+theorem cwd : size = 256 ∧ mul = 2 ∧ cut = 1 ∧ overflowCode = 36 ∧ ∀ ok range overflow,
+    current ok range overflow =
+      if ok then [.cwd,.trim,.done] else if !range then [.cwd,.errno,.fail]
+      else if overflow then [.cwd,.errno,.double,.fail]
+      else [.cwd,.errno,.double,.resize,.again] := by decide
+
+-- SYS_getcwd counts the NUL. At the Linux maximum a too-long path
+-- returns a non-ERANGE error. No stable spelling across retries is needed.
+theorem retryBound (n : Nat) (positive : 0 < n) :
+    size * mul^4 = 4096 ∧ n - cut + 1 = n ∧
+    (n < 4096 → 4096 - n * mul < 4096 - n) := by
+  refine ⟨by decide,?_⟩
+  simp only [mul,cut]
+  omega
+
+theorem confine : ∀ t isatty bad, prepare t isatty bad =
+    if t then [.probe] ++ (if isatty then [.name,.save] else []) ++
+        [.restrict,if bad then .fail else .done]
+    else if bad then [.metadata,.fail] else [.metadata,.save,.done] := by decide
+
+theorem terminal : fd = [0,0,0,0] ∧ capacity = 4096 ∧ ∀ ok, nameCall ok =
+    if ok then [.name,.nul,.copy,.check] else [.name,.fail] := by decide
+
+theorem ttyOptions : initial = false ∧ silentFlag = true ∧ ∀ b,
+    tStart b = (if b then [.parse,.fail] else [.parse,.next]) ∧
+    tHelp b = (if b then [.help,.send] else [.run]) ∧
+    tVersion b = (if b then [.version,.send] else [.run]) ∧
+    silent b = (if b then [.silent,.again] else [.run]) := by decide
+
+theorem tty : tStatus = [2,3,3,2,0,1,3,4,3,1] ∧ negative = [110,111,116,32,97,32,116,116,121,10] ∧
+    ∀ extra quiet isatty missing io, report extra quiet isatty missing io =
+      if extra then [.diag,.usage] else if quiet then [.probe,if isatty then .done else .no]
+      else if !missing then [.lookup,.line,.send] else if isatty then [.lookup,.probe,.diag,.fail]
+      else [.lookup,.probe,.text,.send,if io then .fail else .no] := by decide
+
+theorem quietNameIndependent : ∀ ttyState missing io,
+    report false true ttyState missing io = report false true ttyState false false ∧
+    (report false true ttyState missing io).contains .send = false := by decide

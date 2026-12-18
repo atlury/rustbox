@@ -2413,6 +2413,33 @@ There is no guarantee of detecting truncation followed by regrowth
 between samples, or of delivering bytes concurrently rewritten during
 a read. A short positional read is an error.
 
+### Directory and terminal observations
+
+The [reader](context_path.py) checks seven release bodies in Utilities,
+Platform and SystemCalls. It projects the `pwd` and `tty` command loops,
+startup paths for metadata and terminal access, the terminal name result,
+logical directory validation, dot-component scanning and the Linux
+getcwd retry path. It checks the syscall number for each architecture,
+the terminal descriptor, the actual stat comparison slots in each layout,
+option decisions, return codes and output edges.
+
+The [14 theorems](ContextPath.lean.in) include the last-flag rule, fallback
+and diagnostic ordering, exact dot and dot-dot boundary tests, the decreasing
+scan remainder, the NUL adjustment and the increasing buffer sizes from
+256 to 4,096. Silent terminal status is independent of name lookup success.
+Each architecture rejects 52 changed decisions, including comparing the
+wrong stat field, ignoring terminal detection, retrying the wrong error,
+failing to advance the scan and returning the nonterminal code after a
+failed write.
+
+The projections depend on the matched compiler graphs, byte and option
+comparisons, standard iterator behavior, the Linux stat and syscall ABI,
+and the supplied results of the kernel and formatting calls. The shared
+parser and output checks and [installed schedules](../qualification/README.md#directory-and-terminal-observations)
+cover the exposed flags, actual bytes, failure channels and interference.
+The proof assumes the caller's directory and terminal bindings remain
+stable as specified there.
+
 ### Encoding pipes
 
 The [reader](radix_path.py) matches three compiled graphs in Utilities.

@@ -17,7 +17,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import output_path, port_paths, primitive_bytes, startup
-import radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
+import context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
 
@@ -31,7 +31,7 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -105,6 +105,40 @@ def contracts(name,covered):
             ('pass',parsing+' pathPart errorResult'),('pass','scheduledReplies errorResult'),
             ('pass','errorResult write_all_sys_failure attachedValue'),
             ('pass','remaining servicedWrite write_all_sys_bound'))
+    elif name in ('pwd','tty'):
+        scope = 'Directory and terminal observations'
+        parsed = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
+                  'contextpath.confine contextpath.'+name+'Options')
+        if name=='tty':
+            parsed += ' standardpath.parse contextpath.terminal'
+        command = 'contextpath.'+name
+        output = 'send emit portStreams'
+        faults = 'diagnose portDiagnostic portExit write_all_sys_failure'
+        progress = 'scanProgress servicedWrite write_all_sys_bound contextpath.confine'
+        for op in ('--help','--version','invalid arguments'):
+            stream = 'portExit' if op=='invalid arguments' else output
+            yield op,scope,(
+                ('pass',parsed+' '+command+' '+stream),
+                ('pass','scheduledReplies booleanIsolation '+parsed),
+                ('pass',faults+' '+parsed+' '+command+' '+stream),
+                ('pass',progress+' '+parsed))
+        if name=='pwd':
+            query = ('contextpath.lastFlag contextpath.logical contextpath.lookupOrder '
+                     'contextpath.dot contextpath.cwd')
+            advance = 'contextpath.scanBound contextpath.retryBound'
+            modes = ('default','--physical','--logical','last option','POSIX option order',
+                     'ignored operands','directory unavailable')
+        else:
+            query = 'contextpath.terminal contextpath.quietNameIndependent'
+            advance = 'contextpath.terminal contextpath.tty'
+            modes = ('terminal name','nonterminal','--silent','--quiet','name unavailable')
+        for op in modes:
+            evidence = command+' '+query
+            yield op,scope,(
+                ('pass',parsed+' '+evidence+' '+output),
+                ('pass','scheduledReplies booleanIsolation contextpath.confine '+evidence),
+                ('pass',faults+' '+output+' '+evidence),
+                ('pass',progress+' '+advance+' '+evidence))
     elif name=='yes':
         parse = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
                  'standardScan yespath.yes')
@@ -288,7 +322,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
+                     'contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
             claims = re.findall(r"^'Checked\.(\w+)' ",log,re.M)

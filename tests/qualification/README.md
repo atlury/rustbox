@@ -271,7 +271,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 187 incomplete or misattributed reports.
+to check rejection of 214 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -314,8 +314,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 160 proof results
-on each architecture. All 327 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 174 proof results
+on each architecture. All 355 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -335,11 +335,13 @@ on each architecture. All 327 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `f792f7dc` executable set, 79 contracts pass all four checks.
+On the `f792f7dc` executable set, 97 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
-41, [file synchronization](#file-synchronization) covers eight and
-[repeated output](#repeated-output) covers seven.
+41, [file synchronization](#file-synchronization) covers eight,
+[repeated output](#repeated-output) covers seven and
+[directory and terminal observations](#directory-and-terminal-observations)
+cover 18.
 The 229 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
@@ -347,8 +349,68 @@ for `cp` and `mv`, five [move operations](#move-identity),
 48 [parallel encodes](#compression-workers) and 88 [encoding operations](#encoding-pipes).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
-present. There are 299 names in 31 families with incomplete inventories.
+present. There are 297 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
+
+### Directory and terminal observations
+
+The [guest](context_cli.py) checks the following contracts on each full
+and compact ARM64 and x86_64 installation at `f792f7dc`. It invokes each
+name directly, through `rustbox-fs` or `rustbox-env`, through
+`rustbox-primitives`, and through both dispatchers. The [reader](context_cases.py)
+checks the ordered cases and the digest of each entry against the installed
+inventory. The 384 `pwd` and 304 `tty` results per installation include all
+nonempty long option prefixes, attached argument errors, short and repeated
+flags, help, version, invalid arguments, the option delimiter and POSIX order.
+For both commands the first information event ends option processing.
+
+| Applet | Correctness and status | Race contract | Fault contract | Progress contract |
+| --- | --- | --- | --- | --- |
+| `pwd` | Print the selected directory bytes and one newline. The last physical or logical flag wins. | The selected name identifies the process directory at observation time. Delivery can outlive that spelling. | Fall back to physical lookup on invalid or unavailable PWD. Return 1 for parse, physical lookup or output errors. | Finite argument and component scans, bounded buffer growth and serviced writes. |
+| `tty` | Print the terminal name with a newline and return 0. Without a terminal print `not a tty` with a newline and return 1. Both silent flags suppress ordinary output. | Terminal observations belong to the calling process. No input consumption or terminal settings change. | Return 2 for usage errors, 3 for failed output and 4 for an unavailable name on a terminal. Silent mode depends only on terminal presence. | A fixed sequence of descriptor queries with no input reads, followed by at most one result and one diagnostic attempt. |
+
+The ten `pwd` rows cover the three common command paths and seven
+directory behaviors. Default to physical unless POSIXLY_CORRECT selects
+logical. Accept absolute PWD bytes only when there is no single or double
+dot component and both followed metadata samples have identical device
+and inode numbers. Preserve valid symlink, slash, leading-dot and non-UTF-8
+spellings. Warn about ignored operands. A rename while that warning is
+blocked forces a fresh lookup. A rename after entry into the result write
+leaves the original reply intact and a peer sees the new path. Exercise
+an unlinked working directory and lengths just below and at 256, 512,
+1,024, 2,048 and 4,096 bytes. At 4,096 bytes Linux rejects the path because
+the terminating NUL also needs space.
+
+The eight `tty` rows cover the three common command paths, named and
+nonterminal input, `--silent` (including `-s`), `--quiet` and failed name
+lookup. Test a regular file, a pipe held open without input and Linux
+pseudo-terminals. A disposable root without procfs leaves the terminal
+descriptor usable while name resolution fails. Check ordinary and silent
+outcomes, including diagnostic loss. While one caller is in a blocked
+write, require independent results from a nonterminal peer and a second
+pseudo-terminal. Verify the resumed bytes against the original device.
+
+Use procfs to observe entry into the blocked syscall. The guest checks
+drain, close with SIGPIPE ignored, nonblocking refusal, full devices,
+simultaneous output and diagnostic failure, and file size limits of zero
+and one byte. A failed write must retain exactly the accepted prefix.
+The [two-caller model](../../proofs/ContextRead.tla) checks 1,378 states,
+one possible generation change, two fragments per result, one possible
+interruption per caller and a serviced or failed sink. Under weak fairness
+both callers finish. Resampling at delivery violates preservation and
+withholding completion after an error deadlocks. The [compiled paths](../release-mir/README.md#directory-and-terminal-observations)
+also check the branch decisions on both targets.
+
+Assume C locale, finite arguments, successful initialization and allocation,
+a cwd inside the process root, Linux device and inode identity within one
+mount view, stable descriptors, ordinary devpts and returning kernel calls.
+The cwd object stays fixed while its name can change. The logical lookup
+assumes a coherent path walk and no mount replacement or inode reuse
+between samples. The terminal binding stays fixed during acquisition.
+Assume fair scheduling, independent output streams, finite interruptions
+and eventual service or failure of writes. These decisions give no
+guarantee of a still-current spelling at delivery or of atomic output on
+shared sinks.
 
 ### Encoding pipes
 
