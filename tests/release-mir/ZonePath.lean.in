@@ -1,0 +1,34 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | take | useBytes | release
+  | stat | error | check | openFile | zoneRoot | pin | read | env | localFile | decode | utc
+  deriving DecidableEq
+
+def configMode : Bool := @config@
+def streamMode : Bool := @stream@
+def kind (config : Bool) : List Event := @kind@
+def admit (failed regular : Bool) : List Event := @regular@
+def zone (other failed : Bool) : List Event := @zone@
+def lifetime (env failed : Bool) : List Event := @lifetime@
+def date (env failed : Bool) : List Event := @date@
+def ports (env failed : Bool) : List Event := @ports@
+def common (env failed : Bool) : List Event := @common@
+
+theorem regularInput : ∀ failed regular, admit failed regular =
+    [.stat, if !failed && regular then .openFile else .error] := by decide
+
+theorem inputKind : ∀ config, kind config = [if config then .check else .openFile] := by decide
+theorem configReader : kind configMode = [.check] := by decide
+theorem streamReader : kind streamMode = [.openFile] := by decide
+
+theorem timezone : ∀ other failed, zone other failed =
+    if other then [.zoneRoot] else [.pin,.check,if failed then .error else .read] := by decide
+
+theorem dateZone : ∀ env failed, date env failed = ports env failed ∧
+    ports env failed = common env failed ∧ common env failed =
+    if env then [.env] else [.localFile,if failed then .utc else .decode] := by decide
+
+theorem releaseBytes : ∀ env failed, lifetime env failed =
+    if env || !failed then [.take,.useBytes,.release] else [] := by decide

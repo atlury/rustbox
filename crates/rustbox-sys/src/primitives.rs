@@ -285,8 +285,14 @@ impl Sys {
         self.pin_inputs(&names, root)
     }
     pub fn reader(&self, name: &[u8]) -> Result<stream::Reader, i32> {
+        self.input(name, false)
+    }
+    pub fn config_reader(&self, name: &[u8]) -> Result<stream::Reader, i32> {
+        self.input(name, true)
+    }
+    fn input(&self, name: &[u8], config: bool) -> Result<stream::Reader, i32> {
         if let Some((_, f)) = self.files.iter().find(|(n, _)| n == name) {
-            return f.open().map_err(|_| libc::EIO);
+            return if config { f.open_regular() } else { f.open().map_err(|_| libc::EIO) };
         }
         let rel = name
             .strip_prefix(b"/usr/share/zoneinfo/")

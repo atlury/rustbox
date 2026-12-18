@@ -1,0 +1,68 @@
+rustbox_sys inputKind fn primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153:9>::input(_1: &Sys, _2: &[u8], _3: bool) -> Result<stream::Reader, i32> {
+_8 = &((*_1).8: alloc::vec::Vec<(alloc::vec::Vec<u8>, stream::Operand)>); _7 = <alloc::vec::Vec<(alloc::vec::Vec<u8>, Operand)> as Deref>::deref(move _8) -> [return: bb1, unwind unreachable];
+_6 = core::slice::<impl [(alloc::vec::Vec<u8>, Operand)]>::iter(move _7) -> [return: bb2, unwind unreachable];
+_5 = &mut _6; _10 = &_2; _9 = {closure@crates/rustbox-sys/src/primitives.rs:294:54: 294:62} { name: copy _10 }; _4 = <core::slice::Iter<'_, (alloc::vec::Vec<u8>, Operand)> as Iterator>::find::<{closure@crates/rustbox-sys/src/primitives.rs:294:54: 294:62}>(move _5, move _9) -> [return: bb3, unwind unreachable];
+_11 = discriminant(_4); switchInt(move _11) -> [1: bb4, 0: bb10, otherwise: bb14];
+_28 = no_retag copy ((_4 as Some).0: &(alloc::vec::Vec<u8>, stream::Operand)); _12 = &((*_28).1: stream::Operand); switchInt(copy _3) -> [0: bb6, otherwise: bb5];
+_0 = Operand::open_regular(move _12) -> [return: bb9, unwind unreachable];
+_13 = Operand::open(move _12) -> [return: bb7, unwind unreachable];
+_0 = Result::<stream::Reader, alloc::string::String>::map_err::<i32, {closure@crates/rustbox-sys/src/primitives.rs:295:75: 295:78}>(move _13, const ZeroSized: {closure@crates/rustbox-sys/src/primitives.rs:295:75: 295:78}) -> [return: bb8, unwind unreachable];
+goto -> bb9;
+goto -> bb26;
+_16 = core::slice::<impl [u8]>::strip_prefix::<[u8; 20]>(copy _2, const b"/usr/share/zoneinfo/") -> [return: bb11, unwind unreachable];
+_15 = Option::<&[u8]>::ok_or::<i32>(move _16, const 13_i32) -> [return: bb12, unwind unreachable];
+_14 = <Result<&[u8], i32> as Try>::branch(move _15) -> [return: bb13, unwind unreachable];
+_17 = discriminant(_14); switchInt(move _17) -> [0: bb15, 1: bb16, otherwise: bb14];
+unreachable;
+_19 = copy ((_14 as Continue).0: &[u8]); _24 = &((*_1).9: core::option::Option<stream::BuildRoot>); _23 = Option::<BuildRoot>::as_ref(move _24) -> [return: bb18, unwind unreachable];
+_18 = copy ((_14 as Break).0: core::result::Result<core::convert::Infallible, i32>); _0 = <Result<stream::Reader, i32> as FromResidual<Result<Infallible, i32>>>::from_residual(move _18) -> [return: bb17, unwind unreachable];
+goto -> bb26;
+_22 = Option::<&BuildRoot>::ok_or::<i32>(move _23, const 2_i32) -> [return: bb19, unwind unreachable];
+_21 = <Result<&BuildRoot, i32> as Try>::branch(move _22) -> [return: bb20, unwind unreachable];
+_25 = discriminant(_21); switchInt(move _25) -> [0: bb21, 1: bb22, otherwise: bb14];
+_27 = copy ((_21 as Continue).0: &stream::BuildRoot); _20 = BuildRoot::open(move _27, move _19) -> [return: bb24, unwind unreachable];
+_26 = copy ((_21 as Break).0: core::result::Result<core::convert::Infallible, i32>); _0 = <Result<stream::Reader, i32> as FromResidual<Result<Infallible, i32>>>::from_residual(move _26) -> [return: bb23, unwind unreachable];
+goto -> bb26;
+_0 = Result::<stream::Reader, alloc::string::String>::map_err::<i32, {closure@crates/rustbox-sys/src/primitives.rs:304:22: 304:25}>(move _20, const ZeroSized: {closure@crates/rustbox-sys/src/primitives.rs:304:22: 304:25}) -> [return: bb25, unwind unreachable];
+goto -> bb26;
+return;
+
+rustbox_sys streamReader fn primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153:9>::reader(_1: &Sys, _2: &[u8]) -> Result<stream::Reader, i32> {
+_0 = Sys::input(move _1, move _2, const false) -> [return: bb1, unwind unreachable];
+return;
+
+rustbox_sys configReader fn primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153:9>::config_reader(_1: &Sys, _2: &[u8]) -> Result<stream::Reader, i32> {
+_0 = Sys::input(move _1, move _2, const true) -> [return: bb1, unwind unreachable];
+return;
+
+rustbox_sys regularInput fn stream::<impl at crates/rustbox-sys/src/stream.rs:391:1: 391:13>::open_regular(_1: &Operand) -> Result<stream::Reader, i32> {
+_3 = Operand::regular_size(copy _1) -> [return: bb1, unwind unreachable];
+_5 = discriminant(_3); switchInt(move _5) -> [0: bb3, 1: bb2, otherwise: bb11];
+goto -> bb4;
+_4 = discriminant(((_3 as Ok).0: core::option::Option<u64>)); _2 = Eq(copy _4, const 1_isize); switchInt(move _2) -> [0: bb4, otherwise: bb6];
+drop(_3) -> [return: bb5, unwind unreachable];
+_0 = Result::<stream::Reader, i32>::Err(const 13_i32); goto -> bb10;
+drop(_3) -> [return: bb7, unwind unreachable];
+_6 = Operand::open(move _1) -> [return: bb8, unwind unreachable];
+_0 = Result::<stream::Reader, alloc::string::String>::map_err::<i32, {closure@crates/rustbox-sys/src/stream.rs:420:29: 420:32}>(move _6, const ZeroSized: {closure@crates/rustbox-sys/src/stream.rs:420:29: 420:32}) -> [return: bb9, unwind unreachable];
+goto -> bb10;
+return;
+unreachable;
+
+rustbox_primitives dateZone fn load_current_tz(_1: &mut rustbox_sys::primitives::Sys) -> TzRule {
+_3 = &(*_1); _4 = const b"TZ" as &[u8] (PointerCoercion(Unsize, Implicit)); _2 = rustbox_sys::primitives::Sys::env_var(move _3, move _4) -> [return: bb1, unwind unreachable];
+_5 = discriminant(_2); switchInt(move _5) -> [1: bb2, 0: bb5, otherwise: bb15];
+_6 = move ((_2 as Some).0: alloc::vec::Vec<u8>); _8 = &_6; _7 = <alloc::vec::Vec<u8> as Deref>::deref(move _8) -> [return: bb3, unwind unreachable];
+_11 = &(*_1); _10 = {closure@applets/primitives/src/../ports/date.rs:642:34: 642:37} { sys: copy _11 }; _9 = &mut _10; _0 = load_tz_rule::<{closure@applets/primitives/src/../ports/date.rs:642:34: 642:37}>(move _7, move _9) -> [return: bb4, unwind unreachable];
+drop(_6) -> [return: bb6, unwind unreachable];
+_14 = &(*_1); _15 = const b"/etc/localtime" as &[u8] (PointerCoercion(Unsize, Implicit)); _13 = rustbox_sys::primitives::Sys::config_reader(move _14, move _15) -> [return: bb7, unwind unreachable];
+goto -> bb14;
+_12 = core::result::Result::<Reader, i32>::and_then::<alloc::vec::Vec<u8>, fn(Reader) -> core::result::Result<alloc::vec::Vec<u8>, i32> {read_contents}>(move _13, read_contents) -> [return: bb8, unwind unreachable];
+_16 = discriminant(_12); switchInt(move _16) -> [0: bb9, 1: bb12, otherwise: bb15];
+_17 = move ((_12 as Ok).0: alloc::vec::Vec<u8>); _18 = const b"localtime" as &[u8] (PointerCoercion(Unsize, Implicit)); _21 = &_17; _20 = <alloc::vec::Vec<u8> as Deref>::deref(move _21) -> [return: bb10, unwind unreachable];
+_19 = core::option::Option::<&[u8]>::Some(copy _20); _0 = TzRule::from_env_or_zoneinfo(move _18, move _19) -> [return: bb11, unwind unreachable];
+drop(_17) -> [return: bb13, unwind unreachable];
+_0 = TzRule::utc() -> [return: bb14, unwind unreachable];
+goto -> bb14;
+return;
+unreachable;

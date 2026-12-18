@@ -58,7 +58,6 @@ rustbox_bc	<impl at applets/bc/src/lib.rs:60:1: 60:10>::read_stdin_expr	eval_exp
 rustbox_pkgconf	simulation	Output	-1
 rustbox_primitives	break_lines	ParaWords::new	-1
 rustbox_primitives	m4::<impl at applets/primitives/src/../ports/m4.rs:273:1: 273:13>::popdef	remove	0	pop	0
-rustbox_primitives	load_current_tz	#option 1	-1	#result 0	-1
 rustbox_primitives	system::<impl at applets/primitives/src/system.rs:18:1: 18:16>::read	Ok	%6	Ok	%2
 rustbox_primitives	system::<impl at applets/primitives/src/system.rs:18:1: 18:16>::ids	Err	%5	filter_map	%1@1
 rustbox_primitives	free::{closure#2}	free_report	%4

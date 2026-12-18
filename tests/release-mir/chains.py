@@ -3433,8 +3433,12 @@ def validate(arch, files, out, checked, pool=None):
         raise ValueError("missing parse_id fallback")
     # Two DNS loads now use the checked get_u16 contract in word_reads.
     # login_uid replaces logname’s Reader closure and its indexed slice.
-    required = Counter(function=1892, closure=1221+2*extra, arithmetic=94+extra,
-                       branching=1001, paths=4556, callbacks=478+extra, cleanup=98, captures=178,
+    # ZonePath checks the date loader and pinned input selection, including
+    # their two captures and the lifetime of each selected timezone buffer.
+    if {name for owner,name in checked.values() if owner=='zone_path'} != {'inputKind','dateZone','regularInput'}:
+        raise ValueError("missing timezone input contracts")
+    required = Counter(function=1890, closure=1221+2*extra, arithmetic=94+extra,
+                       branching=1001, paths=4556, callbacks=478+extra, cleanup=98, captures=176,
                        scalar=383, indices=681, indexed=303)
     required.update({"#try Option": 71, "#try Result": 232})
     missing = required - counts

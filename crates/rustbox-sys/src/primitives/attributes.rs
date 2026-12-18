@@ -273,18 +273,10 @@ impl Sys {
         super::clock(false)
     }
     pub fn timezone_bytes(path: &[u8]) -> Result<Vec<u8>, i32> {
-        if path == b"/etc/localtime" {
-            return Self::named_read(path);
+        if path != b"/etc/localtime" {
+            return Self::zone_file(path);
         }
-        let rel = path
-            .strip_prefix(b"/usr/share/zoneinfo/")
-            .ok_or(libc::EACCES)?;
-        let root = crate::pin_directory(b"/usr/share/zoneinfo").map_err(|_| libc::ENOENT)?;
-        super::read_contents(
-            stream::rooted_reader(&root, rel)
-                .map_err(|_| libc::EACCES)?
-                .ok_or(libc::ENOENT)?,
-        )
+        super::read_contents(stream::Operand::explicit(path).open_regular()?)
     }
     pub fn touch_inputs(
         &mut self,

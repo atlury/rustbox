@@ -3198,7 +3198,7 @@ _30 = core::slice::<impl [u8]>::split::<{closure@applets/primitives/src/../ports
 _29 = &mut _30; _28 = <core::slice::Split<'_, u8, {closure@applets/primitives/src/../ports/date.rs:269:16: 269:20}> as Iterator>::next(move _29) -> [return: bb25, unwind unreachable];
 _34 = &_2; _33 = <alloc::vec::Vec<u8> as Deref>::deref(move _34) -> [return: bb26, unwind unreachable];
 _27 = core::option::Option::<&[u8]>::unwrap_or(move _28, move _33) -> [return: bb27, unwind unreachable];
-_39 = &(*_1); _40 = const b"/usr/lib/locale/locale-archive" as &[u8] (PointerCoercion(Unsize, Implicit)); _38 = rustbox_sys::primitives::Sys::reader(move _39, move _40) -> [return: bb28, unwind unreachable];
+_39 = &(*_1); _40 = const b"/usr/lib/locale/locale-archive" as &[u8] (PointerCoercion(Unsize, Implicit)); _38 = rustbox_sys::primitives::Sys::config_reader(move _39, move _40) -> [return: bb28, unwind unreachable];
 _37 = core::result::Result::<Reader, i32>::ok(move _38) -> [return: bb29, unwind unreachable];
 _36 = <core::option::Option<Reader> as Try>::branch(move _37) -> [return: bb30, unwind unreachable];
 _41 = discriminant(_36); switchInt(move _41) -> [0: bb31, 1: bb32, otherwise: bb6];

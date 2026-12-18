@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, primitive_cases, terminal_cases, users_cases, logname_cases, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, primitive_cases, terminal_cases, users_cases, zone_cases, logname_cases, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -275,6 +275,7 @@ primitive_cases.slots(sweep,binaries)
 users_cases.check(sweep,binaries)
 users_cases.check_dump(sweep,binaries)
 users_cases.check_uptime(sweep,binaries)
+zone_cases.check(sweep,binaries)
 terminal_cases.check(sweep,binaries)
 sleep_cases.check(sweep,binaries)
 compression_cases.check(sweep,binaries)
@@ -537,6 +538,11 @@ for name,group in sorted(rows.items()):
     if name in ('users','who','uptime','pinky','logname','rustbox-env','rustbox-primitives'):
         regular.append('ignored login records with only ASCII whitespace in the user field')
         fault += ' + late session read failure before buffered output'
+    if name in zone_cases.names:
+        progress += ' + skipped a localtime FIFO without a writer'
+    if name in ('date','rustbox-env','rustbox-primitives'):
+        race += ' + date read the pinned zone during replacement'
+        progress += ' + date skipped a locale FIFO and accepted an explicit batch FIFO'
     if name in ('uptime','rustbox-env','rustbox-primitives'):
         regular.append('kernel uptime despite stale or future boot records, file timestamps for explicit paths')
         race += ' + uptime reads the pinned load averages while a second reader sees the replacement'

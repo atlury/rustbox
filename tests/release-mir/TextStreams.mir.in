@@ -965,7 +965,7 @@ _3 = discriminant(_1); switchInt(move _3) -> [1: bb2, 0: bb5, otherwise: bb14];
 _4 = move ((_1 as Some).0: alloc::vec::Vec<u8>); _6 = &_4; _5 = <alloc::vec::Vec<u8> as Deref>::deref(move _6) -> [return: bb3, unwind unreachable];
 _7 = &mut _8; _0 = load_tz_rule::<{closure@applets/primitives/src/common.rs:537:34: 537:37}>(move _5, move _7) -> [return: bb4, unwind unreachable];
 drop(_4) -> [return: bb6, unwind unreachable];
-_10 = const b"/etc/localtime" as &[u8] (PointerCoercion(Unsize, Implicit)); _9 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::named_read(move _10) -> [return: bb7, unwind unreachable];
+_10 = const b"/etc/localtime" as &[u8] (PointerCoercion(Unsize, Implicit)); _9 = primitives::attributes::<impl rustbox_sys::primitives::Sys>::timezone_bytes(move _10) -> [return: bb7, unwind unreachable];
 goto -> bb13;
 _11 = discriminant(_9); switchInt(move _11) -> [0: bb8, 1: bb11, otherwise: bb14];
 _12 = move ((_9 as Ok).0: alloc::vec::Vec<u8>); _13 = const b"localtime" as &[u8] (PointerCoercion(Unsize, Implicit)); _16 = &_12; _15 = <alloc::vec::Vec<u8> as Deref>::deref(move _16) -> [return: bb9, unwind unreachable];

@@ -1,0 +1,28 @@
+"""Require the installed routes that consult local time without TZ."""
+import sys
+
+groups = {'env':'who uptime pinky find date', 'fs':'stat ls dir vdir du touch',
+          'text':'pr', '':'cal ncal'}
+names = set(' '.join(groups.values()).split()) | {'rustbox-'+g for g in groups if g} | {'rustbox-primitives'}
+
+
+def check(sweep,binaries):
+    for arch in ('aarch64','x86_64'):
+        expected = []
+        for mode in ('full','compact'):
+            expected.append('BEGIN '+mode)
+            digest = binaries[arch,mode,'rustbox-primitives']
+            for group,commands in groups.items():
+                for name in commands.split():
+                    entries = [name,'rustbox-primitives']
+                    if group:
+                        entries.extend(['rustbox-'+group,'rustbox-primitives'])
+                    for i,entry in enumerate(entries):
+                        expected.append(f'ZONES {arch} {mode} {name} {i} {entry} {digest}')
+                        expected.append(f'EFFECT {name} {i}-localtime pass')
+                        if name=='date':
+                            expected.extend(f'EFFECT date {i}-{key} pass' for key in ('locale','batch','replace'))
+            expected.extend(['ZONES_OPERATIONS 64 0','END '+mode])
+        lines = (sweep/f'{arch}-zones.log').read_text().splitlines()
+        if [s.rstrip() for s in lines if s.strip()]!=expected+['WAVE_PASS']:
+            sys.exit(f'incomplete zones evidence {arch}')

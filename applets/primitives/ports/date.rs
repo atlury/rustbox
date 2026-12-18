@@ -269,7 +269,7 @@ fn load_locale_time_data(sys: &mut Sys) -> Option<LocaleTimeData> {
         .split(|&b| b == b'.' || b == b'@')
         .next()
         .unwrap_or(&raw);
-    let archive_reader = sys.reader(b"/usr/lib/locale/locale-archive").ok()?;
+    let archive_reader = sys.config_reader(b"/usr/lib/locale/locale-archive").ok()?;
     let read_at = |dst: &mut [u8], offset: i64| -> Option<usize> {
         let off = u64::try_from(offset).ok()?;
         archive_reader.read_at(off, dst).ok()
@@ -640,7 +640,7 @@ fn format_zone_offset(
 pub(crate) fn load_current_tz(sys: &mut Sys) -> TzRule {
     if let Some(spec) = sys.env_var(b"TZ") {
         load_tz_rule(&spec, &mut |p| sys.read_file(p).ok())
-    } else if let Ok(bytes) = sys.read_file(b"/etc/localtime") {
+    } else if let Ok(bytes) = sys.config_reader(b"/etc/localtime").and_then(rustbox_sys::primitives::read_contents) {
         TzRule::from_env_or_zoneinfo(b"localtime", Some(&bytes))
     } else {
         TzRule::utc()

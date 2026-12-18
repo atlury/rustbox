@@ -157,6 +157,12 @@ if sys.argv[2:]==['--utmpdump-operations']:
     print('UTMPDUMP_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--zone-inputs']:
+    import zone_cli
+    zone_cli.check(stage,workspace,files,snapshot,record,env)
+    print('ZONES_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--uptime-operations']:
     import uptime_cli
     uptime_cli.check(stage,workspace,files,snapshot,record,env)

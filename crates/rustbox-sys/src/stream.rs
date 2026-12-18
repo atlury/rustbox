@@ -412,6 +412,13 @@ impl Operand {
         let st = stat(fd)?;
         Ok((st.st_mode & libc::S_IFMT == libc::S_IFREG).then_some(st.st_size.max(0) as u64))
     }
+    /// Configuration files have no cooperating writer. Check the same pin we reopen.
+    pub(super) fn open_regular(&self) -> Result<Reader, i32> {
+        if !matches!(self.regular_size(), Ok(Some(_))) {
+            return Err(libc::EACCES);
+        }
+        self.open().map_err(|_| libc::EIO)
+    }
     pub fn open(&self) -> Result<Reader, String> {
         match self.0.as_ref().map_err(Clone::clone)? {
             Some(pin) => reopen(pin),

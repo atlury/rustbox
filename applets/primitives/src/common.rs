@@ -535,7 +535,7 @@ pub fn inherited_tz() -> rustbox_core::tz_datetime::TzRule {
     use rustbox_core::tz_datetime::{TzRule, load_tz_rule};
     if let Some(spec) = Sys::inherited_env(b"TZ") {
         load_tz_rule(&spec, &mut |p| Sys::zone_file(p).ok())
-    } else if let Ok(b) = Sys::named_read(b"/etc/localtime") {
+    } else if let Ok(b) = Sys::timezone_bytes(b"/etc/localtime") {
         TzRule::from_env_or_zoneinfo(b"localtime", Some(&b))
     } else {
         TzRule::utc()
