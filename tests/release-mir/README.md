@@ -2496,6 +2496,32 @@ cover the exposed flags, actual bytes, failure channels and interference.
 The proof assumes the caller's directory and terminal bindings remain
 stable as specified there.
 
+### Echo output
+
+The [reader](echo_path.py) checks the echo driver in Operands, the
+renderer and flag recognizer in CoreTools, and [three smaller graphs](EchoDigits.mir.in)
+for the POSIX environment query and numeric digits. The option and
+informational strings are pinned separately by the corresponding
+promoted constant checks. The six graphs must match on each target.
+
+The [fourteen theorems](EchoPath.lean.in) cover the information gate,
+failure status arguments, option start, recognized flags and updates,
+literal and escaped fields, separators, final LF, cancellation, fixed
+control codes, hexadecimal digit values, numeric scan paths, byte bounds
+and positive advances. The octal accumulator wraps modulo 256. Each
+accepted flag consumes a byte, each accepted bundle or finished field
+consumes an argument, and each continuing text step consumes at least
+one byte. Numeric lookahead stops at a missing or invalid digit or its
+fixed bound. Cancellation moves the current vector to the return slot.
+Each target rejects 55 isolated changes to control flow, output bytes,
+limits, arithmetic or counters.
+
+These are local projections with a manual composition argument. They
+assume Rust slice, range, vector and equality semantics and the specified
+callee outcomes. The [installed tests and delivery model](../qualification/README.md#echo-output)
+check output and progress under the stated I/O assumptions. The proofs
+do not formalize all of Rust, allocation failure or kernel scheduling.
+
 ### Encoding pipes
 
 The [reader](radix_path.py) matches five compiled graphs in Utilities

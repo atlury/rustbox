@@ -1,0 +1,92 @@
+import Std
+namespace Checked
+inductive Op where
+  | env | render | send | help | version | reject | scan | enable | disable | quiet
+  | test | next | copy | advance | lf | done | decode | space | take | emit | again
+  | literal | combine | cancel | zero | oct | hex | other | put (n : Nat)
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def run (posix empty firstN single help version : Bool) : Trace := @driver@
+def statuses : List Nat := @statuses@
+def start (posix empty firstN : Bool) : Trace := @start@
+def flag (short dash : Bool) : Trace := @flag@
+def accepted (n : Nat) : Bool := @accepted@
+def action (n : Nat) : Op := @action@
+def options (more valid : Bool) : Trace := @options@
+def interpret (enabled : Bool) : Trace := @interpret@
+def field (more escapes newline : Bool) : Trace := @field@
+def entry (more slash following : Bool) : Trace := @entry@
+def escape (n : Nat) : Op := @escape@
+def after (more : Bool) : Trace := @end@
+def controls : List Nat := @controls@
+def digit (n : Nat) : Option Nat := @hexDigit@
+def hex (first good second valid : Bool) : Trace := @hex@
+def octZero (more digit : Bool) : Trace := @octZero@
+def octShort (more digit : Bool) : Trace := @octShort@
+def octLimit : List Nat := @octLimit@
+def radix : List Nat := @radix@
+def steps : List Nat := @steps@
+def permitted (p empty n : Bool) := !p || (!empty && n)
+
+theorem driver : statuses = [1,1,1] ∧ ∀ p empty n one h v,
+    run p empty n one h v = [.env, if permitted p empty n && one && h then .help
+        else if permitted p empty n && one && v then .version else .render, .send] := by decide
+
+theorem posix : (∀ p empty n, start p empty n =
+    if permitted p empty n then [.scan] else [.render]) ∧
+    (∀ enabled, interpret enabled = if enabled then [.enable,.next] else [.next]) := by decide
+
+theorem echoFlag : (∀ short dash, flag short dash =
+    if !short && dash then [.scan] else [.reject]) ∧
+    ∀ more valid, options more valid =
+      if more then [.test, if valid then .scan else .render] else [.render] := by decide
+
+theorem flags (n : Nat) :
+    (accepted n = true ↔ n = 69 ∨ n = 101 ∨ n = 110) ∧
+    (action n = if n = 69 then .disable else if n = 101 then .enable
+                else if n = 110 then .quiet else .other) := by
+  grind [accepted, action]
+
+theorem echo : controls = [32,10,92] ∧ ∀ more escapes newline,
+    field more escapes newline =
+      (if !more then (if newline then [.lf,.done] else [.done])
+       else if escapes then [.scan] else [.copy,.advance]) ∧
+    after more = (if more then [.space,.next] else [.next]) := by decide
+
+theorem scan : ∀ more slash following, entry more slash following =
+    if !more then [.advance] else if slash && following then [.decode] else [.copy,.next] := by decide
+
+theorem controlsMap : ([92,97,98,99,101,102,110,114,116,118,120,48].map escape) =
+    [.put 92,.put 7,.put 8,.cancel,.put 27,.put 12,.put 10,.put 13,.put 9,.put 11,.hex,.zero] := by decide
+
+theorem fallback (n : Nat) (outside : n ∉ [92,97,98,99,101,102,110,114,116,118,120,48]) :
+    escape n = if 49 ≤ n ∧ n ≤ 55 then .oct else .other := by
+  simp at outside
+  simp [escape, outside]
+
+theorem hexDigit (n : Nat) : digit n =
+    (if 48 ≤ n ∧ n ≤ 57 then some (n-48)
+     else if 65 ≤ n ∧ n ≤ 70 then some (n-55)
+     else if 97 ≤ n ∧ n ≤ 102 then some (n-87) else none) := by
+  grind [digit]
+
+theorem hexRun : ∀ a b c d, hex a b c d =
+    if !(a && b) then [.literal,.next] else if c && d then [.take,.combine,.emit,.next]
+    else [.take,.emit,.next] := by decide
+
+theorem octDigit : octLimit = [3,3] ∧ radix = [16,8,8,48,48] ∧ ∀ more valid,
+    octShort more valid = octZero more valid ∧
+    octZero more valid = (if more && valid then [.take,.combine,.again] else [.emit,.next]) := by decide
+
+theorem byteBound (a b : Nat) (ha : a < 16) (hb : b < 16) :
+    a * 16 + b < 256 ∧ (a * 16 + b) / 16 = a ∧ (a * 16 + b) % 16 = b := by omega
+
+theorem octalBound (a b c : Nat) :
+    (((a * 8 + b) % 256) * 8 + c) % 256 = (64*a + 8*b + c) % 256 := by omega
+
+theorem progress : steps = [1,1,1,1,1,1,1,1] ∧ ∀ i len : Nat, i < len →
+    i + 1 ≤ len ∧ len - (i + 1) < len - i := by
+  constructor
+  · decide
+  · intros; omega

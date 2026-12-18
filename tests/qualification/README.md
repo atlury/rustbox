@@ -288,7 +288,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 335 incomplete or misattributed reports.
+to check rejection of 366 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -331,8 +331,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 217 proof results
-on each architecture. All 441 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 231 proof results
+on each architecture. All 469 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -352,17 +352,18 @@ on each architecture. All 441 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `44c7be76` executable set, 147 contracts pass all four checks.
+On the `44c7be76` executable set, 199 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
 [repeated output](#repeated-output) covers seven,
 [directory and terminal observations](#directory-and-terminal-observations)
-cover 18, [environment output](#environment-output) covers ten and
-[processor counts](#processor-counts) cover 40 across four routes.
-Fifteen names have complete scoped inventories. The thirty passing
-processor contracts reached through two multicall names leave the
-remaining operations of both dispatchers open.
+cover 18, [environment output](#environment-output) covers ten,
+[processor counts](#processor-counts) cover 40 and
+[echo output](#echo-output) covers 52. Sixteen names have complete
+scoped inventories. The 30 processor and 39 echo contracts reached
+through three multicall names leave the other operations of those
+dispatchers open.
 
 The 229 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
@@ -372,8 +373,70 @@ for `cp` and `mv`, five [move operations](#move-identity),
 88 [encoding operations](#encoding-pipes).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
-present. There are 295 names in 31 families with incomplete inventories.
+present. There are 294 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
+
+### Echo output
+
+At `44c7be76`, review [echo](../../applets/primitives/ports/echo.rs)
+directly, via `rustbox-text`, via `rustbox-primitives` and through the two
+dispatchers in succession. Each route has thirteen contracts. The
+following rules apply in combination, including to repeated arguments,
+empty fields and non-UTF-8 data.
+
+| Operation | Expected behavior |
+| --- | --- |
+| `--help` | Only a single argument with option recognition enabled prints help. |
+| `--version` | Apply the same rule to the version. Other long-looking words are data. |
+| Literal fields | Insert one space between fields and append LF, including for no fields. |
+| `-n` | Suppress the final LF. Later options cannot restore it. |
+| `-e` | Enable backslash decoding. |
+| `-E` | Disable decoding except under the environment rule below. |
+| Combined flags and order | Consume a leading run of complete nonempty bundles of n, e and E. The last e or E wins. A bare dash, double dash or invalid bundle starts the data. |
+| `POSIXLY_CORRECT` | Presence, even with empty value, forces decoding. Recognize flag bundles only if the first argument is exactly -n. |
+| Control escapes | Decode doubled backslash and letters a, b, e, f, n, r, t and v to bytes 92, 7, 8, 27, 12, 10, 13, 9 and 11 respectively. |
+| Cancel output | The escape `\c` returns the prefix immediately, including any preceding separator, without later fields or LF. |
+| Octal escapes | After backslash-zero take up to three octal digits. Also accept one to three digits starting in 1–7. Keep the low eight bits. |
+| Hexadecimal escapes | After backslash-x take one or two hex digits in either case. Without a digit retain both characters. |
+| Unknown and trailing escapes | Copy unknown pairs and a final backslash literally. Never continue an escape into another field. |
+
+**Correctness.** Require status zero, exact bytes, no diagnostic and an
+unchanged workspace on success. The [guest checks](echo_cli.py) run 62
+cases per route in each installation, including every byte encoded both
+ways, 8,193 empty fields, large mixed output, and all information paths.
+Keep stdin open without supplying data. The [reader](echo_cases.py)
+checks the ordered cases, profile, target and installed binary digests.
+Run `python3 tests/qualification/echo_render.py` on the build host for
+an independent regex grammar. It matched 328,736 renderings in each
+overflow mode, including every two-byte suffix after a backslash or
+backslash-x within the indicated test words. Only the pure function
+receives embedded zero bytes in its inputs.
+
+**Races.** Each process owns its argument vector, environment snapshot,
+render buffer and output stream. Stop one invocation in a write to a
+filled pipe, observe its syscall, and run a peer with different option
+semantics to completion before servicing the first writer. Competing
+writers on one sink and asynchronous changes to process memory are
+outside this scope.
+
+**Faults.** A failed write gives status 1 and a write diagnostic when
+stderr is usable. A failed diagnostic preserves the failure status.
+An empty result requires no write. Exercise full sinks, zero, one and
+all-but-one byte limits for each output class, retained binary prefixes,
+nonblocking backpressure, ignored SIGPIPE and default SIGPIPE termination.
+Previously transferred bytes stay published.
+
+**Deadlocks.** The [compiled paths](../release-mir/README.md#echo-output)
+check the option and byte loops. The [delivery model](../../proofs/EchoDelivery.tla)
+covers 336 states with two independent replies of three and four bytes,
+all positive short writes, failures at each boundary, signal termination
+and a serviced or failed diagnostic. Under weak fairness both processes
+finish. Substituting a peer buffer violates prefix preservation and
+withholding completion after a write fault deadlocks. Assume finite
+Linux argv and environment within exec limits, successful allocation,
+stable locale and environment, finite interruptions, scheduled processes
+and eventual service or failure of each write. No deadline or guarantee
+for a permanently blocked sink is implied.
 
 ### Processor counts
 

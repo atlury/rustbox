@@ -61,6 +61,12 @@ def files():
     os.link('dst','alias')
 
 
+if sys.argv[2:]==['--echo-operations']:
+    import echo_cli
+    echo_cli.check(stage,workspace,files,snapshot,record)
+    print('ECHO_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--nproc-operations']:
     import nproc_cli
     nproc_cli.check(stage,workspace,files,snapshot,record)

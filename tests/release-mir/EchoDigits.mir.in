@@ -1,0 +1,22 @@
+rustbox_primitives posix fn is_posixly_correct(_1: &rustbox_sys::primitives::Sys) -> bool {
+_4 = const b"POSIXLY_CORRECT" as &[u8] (PointerCoercion(Unsize, Implicit)); _3 = rustbox_sys::primitives::Sys::env_var(move _1, move _4) -> [return: bb1, unwind unreachable];
+_2 = &_3; _0 = core::option::Option::<alloc::vec::Vec<u8>>::is_some(move _2) -> [return: bb2, unwind unreachable];
+drop(_3) -> [return: bb3, unwind unreachable];
+return;
+
+rustbox_primitive_core hexDigit fn hex_val(_1: u8) -> Option<u8> {
+_6 = Le(const 48_u8, copy _1); switchInt(move _6) -> [0: bb3, otherwise: bb9];
+_0 = const Option::<u8>::None; goto -> bb10;
+_8 = Sub(copy _1, const 48_u8); _0 = Option::<u8>::Some(move _8); goto -> bb10;
+_4 = Le(const 97_u8, copy _1); switchInt(move _4) -> [0: bb5, otherwise: bb8];
+_10 = Sub(copy _1, const 97_u8); _9 = Add(move _10, const 10_u8); _0 = Option::<u8>::Some(move _9); goto -> bb10;
+_2 = Le(const 65_u8, copy _1); switchInt(move _2) -> [0: bb1, otherwise: bb7];
+_12 = Sub(copy _1, const 65_u8); _11 = Add(move _12, const 10_u8); _0 = Option::<u8>::Some(move _11); goto -> bb10;
+_3 = Le(copy _1, const 70_u8); switchInt(move _3) -> [0: bb1, otherwise: bb6];
+_5 = Le(copy _1, const 102_u8); switchInt(move _5) -> [0: bb5, otherwise: bb4];
+_7 = Le(copy _1, const 57_u8); switchInt(move _7) -> [0: bb3, otherwise: bb2];
+return;
+
+rustbox_primitive_core octDigit fn is_octal_digit(_1: u8) -> bool {
+_2 = &_1; _0 = core::ops::RangeInclusive::<u8>::contains::<u8>(const echo::is_octal_digit::promoted[0], move _2) -> [return: bb1, unwind unreachable];
+return;

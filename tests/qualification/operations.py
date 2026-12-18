@@ -17,7 +17,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import output_path, port_paths, primitive_bytes, startup
-import processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
+import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
 
@@ -31,7 +31,7 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -71,6 +71,23 @@ def families(names):
     if result.keys()!=set(names):
         sys.exit('unaccounted family names '+str(sorted(result.keys()^set(names))))
     return result
+
+
+def echo_operations(prefix):
+    driver = 'echopath.driver echopath.posix'
+    render = 'echopath.echoFlag echopath.flags echopath.echo echopath.scan'
+    controls = 'echopath.controlsMap echopath.fallback'
+    digits = 'echopath.octDigit echopath.octalBound echopath.hexDigit echopath.hexRun echopath.byteBound'
+    for op in ('--help','--version','literal fields','-n','-e','-E','combined flags and order',
+               'POSIXLY_CORRECT','control escapes','cancel output','octal escapes',
+               'hexadecimal escapes','unknown and trailing escapes'):
+        info = op in ('--help','--version')
+        parser = driver if info else ' '.join((driver,render,controls,digits))
+        yield prefix+op,'Echo output',(
+            ('pass',parser+' output.portStreams ports.portExit'),
+            ('pass','echopath.posix output.scheduledReplies output.booleanIsolation'),
+            ('pass','echopath.driver output.portDiagnostic ports.portExit file-results.write_all_sys_failure'),
+            ('pass','echopath.driver echopath.progress output.servicedWrite file-results.write_all_sys_bound'))
 
 
 def processor_counts(prefix):
@@ -138,6 +155,8 @@ def contracts(name,covered):
             ('pass',parsing+' pathPart errorResult'),('pass','scheduledReplies errorResult'),
             ('pass','errorResult write_all_sys_failure attachedValue'),
             ('pass','remaining servicedWrite write_all_sys_bound'))
+    elif name=='echo':
+        yield from echo_operations('')
     elif name=='nproc':
         yield from processor_counts('')
     elif name=='printenv':
@@ -336,6 +355,10 @@ def contracts(name,covered):
                                 ('open',value+checks),('open','output.scheduledReplies'),
                                 ('open',stream+checks+' file-results.write_all_sys_failure'),
                                 ('open',stream+checks+' output.servicedWrite file-results.write_all_sys_bound'))
+        if name in ('rustbox-text','rustbox-primitives'):
+            yield from echo_operations('echo ')
+        if name=='rustbox-primitives':
+            yield from echo_operations('rustbox-text echo ')
         if name in ('rustbox-env','rustbox-primitives'):
             yield from processor_counts('nproc ')
         if name=='rustbox-primitives':
@@ -393,7 +416,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
+                     'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
             claims = re.findall(r"^'Checked\.(\w+)' ",log,re.M)

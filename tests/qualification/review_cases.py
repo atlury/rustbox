@@ -25,14 +25,15 @@ def check(folder,reason=None,proofs=models):
 check(sweep)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
-    for name in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','RadixDecode','FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+    for name in ('EchoDelivery','ProcessorSample','Printenv','ContextRead','EncodingPipe','RadixDecode','FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
         (root/name).symlink_to(models/name)
         for log in models.glob(name+'.*.log'):
-            if name in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','RadixDecode','FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+            if name in ('EchoDelivery','ProcessorSample','Printenv','ContextRead','EncodingPipe','RadixDecode','FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
                 (root/log.name).write_bytes(log.read_bytes())
             else:
                 (root/log.name).symlink_to(log)
-    for name,tags in [('ProcessorSample',('tlc','Replace','Stuck')),
+    for name,tags in [('EchoDelivery',('tlc','Replace','Stuck')),
+                      ('ProcessorSample',('tlc','Replace','Stuck')),
                       ('Printenv',('tlc','Replace','Stuck')),
                       ('ContextRead',('tlc','Replace','Stuck')),
                       ('EncodingPipe',('tlc','Stuck','Write')),
@@ -74,6 +75,22 @@ with TemporaryDirectory() as tmp:
                 sys.exit('missing control marker '+marker)
             (root/log).write_text(source.replace(marker,marker+'X',1))
             check(root,'incomplete processor evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
+        log = arch+'-echo.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('ECHO '+arch+' compact rustbox-text rustbox-primitives ',
+                       'echo 0-empty pass','echo 1-after-n pass','echo 3-posix-default pass',
+                       'echo 2-hex-all pass','echo 1-octal-all pass','echo 2-cancel-field pass',
+                       'echo 3-help-last pass','echo 0-binary-one pass','echo 1-both pass',
+                       'echo 2-drain pass','echo 1-close pass','echo 0-nonblock pass','echo 3-signal pass'):
+            if marker not in source:
+                sys.exit('missing echo control marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete echo evidence '+arch)
         for item in root.iterdir():
             item.unlink()
         log = arch+'-printenv.log'

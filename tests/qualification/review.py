@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -9,7 +9,7 @@ if len(sys.argv) not in (3,4):
     sys.exit('review.py SWEEP MODELS [STAGE]')
 sweep, proofs = map(Path, sys.argv[1:3])
 installed = inventory(Path(sys.argv[3]).resolve()) if len(sys.argv)==4 else None
-for model in ('ProcessorSample','Printenv','ContextRead','EncodingPipe','RadixDecode','FlushBatch','CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+for model in ('EchoDelivery','ProcessorSample','Printenv','ContextRead','EncodingPipe','RadixDecode','FlushBatch','CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
     for suffix in ('.tla','.cfg'):
         src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
         if src.read_bytes() != (proofs/model/src.name).read_bytes():
@@ -248,6 +248,7 @@ nproc_cases.check(sweep,binaries)
 printenv_cases.check(sweep,binaries)
 context_cases.check(sweep,binaries)
 radix_cases.check(sweep,binaries)
+echo_cases.check(sweep,binaries)
 compression_cases.check(sweep,binaries)
 compression_cases.check_workers(sweep,binaries)
 advertised.collect(sweep,rows)
@@ -441,6 +442,11 @@ for name,group in sorted(rows.items()):
         regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
     if name=='sed':
         regular.append('9 branch input checks')
+    if name in ('echo','rustbox-text','rustbox-primitives'):
+        regular.append('248 echo checks across four routes, including all byte values')
+        race += ' + echo peer with different option rules during a blocked write'
+        fault += ' + echo byte prefixes, lost diagnostics and both SIGPIPE dispositions'
+        progress += ' + idle stdin, scheduled sink and EchoDelivery model'
     if name in ('nproc','rustbox-env','rustbox-primitives'):
         regular.append('916 nproc checks across four routes including options, quotas and delivery')
         race += ' + separate affinity and quota samples before and after blocked nproc writes'

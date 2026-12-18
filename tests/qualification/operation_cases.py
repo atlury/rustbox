@@ -74,7 +74,13 @@ for fmt in 'base32 base32hex base64 base64url base16 base2lsbf base2msbf z85 bas
             entry,*rest = (route+applet).split()
             for op in ('encode','decode'):
                 partial.add((entry,' '.join((*rest,fmt,op))))
-complete_names = {name for name,_ in passed} | {'nproc'}
+complete_names = {name for name,_ in passed} | {'nproc','echo'}
+for route in ('echo','rustbox-text echo','rustbox-primitives echo','rustbox-primitives rustbox-text echo'):
+    name,*args = route.split()
+    for option in ('--help','--version','literal fields','-n','-e','-E','combined flags and order',
+                   'POSIXLY_CORRECT','control escapes','cancel output','octal escapes',
+                   'hexadecimal escapes','unknown and trailing escapes'):
+        passed.add((name,' '.join((*args,option))))
 for route in ('nproc','rustbox-env nproc','rustbox-primitives nproc','rustbox-primitives rustbox-env nproc'):
     name,*args = route.split()
     for option in ('--help','--version','invalid arguments','available with affinity',
@@ -90,8 +96,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=671 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=147 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=722 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=199 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -121,6 +127,9 @@ with TemporaryDirectory() as tmp:
     controls.extend(('processorspath',claim) for claim in (
         'confine lookup installed presentCount nproc sparse independent cpuInput quotaCount hierarchy '
         'positive cpuLimit minimum maximumMode threads rounding ancestors progress bounds cli strict digitStep saturated').split())
+    controls.extend(('echopath',claim) for claim in (
+        'driver posix echoFlag flags echo scan controlsMap fallback hexDigit hexRun octDigit '
+        'byteBound octalBound progress').split())
     controls.extend(('printenvpath',claim) for claim in (
         'printenv getopt dispatch quoteStyle visit eachEnv vars key publication bounded selected failedPrefix').split())
     controls.extend(('contextpath',claim) for claim in (
