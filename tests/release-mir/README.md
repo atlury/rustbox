@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,330 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,331 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -38,11 +38,11 @@ returns on failure. The guest separately checks that a duplicate user
 leaves three real files unchanged. Neither covers every possible I/O error.
 
 All 325 PID 1 bodies in those groups also have [compiled path
-checks](#pid-1-graph-contracts). The remaining 3,005 belong to 38 other
+checks](#pid-1-graph-contracts). The remaining 3,006 belong to 38 other
 groups, including [100 archive command bodies](#archive-command-paths)
 with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
-43 groups and reports the 1,766 outside the PID 1 and Try subsets
+43 groups and reports the 1,767 outside the PID 1 and Try subsets
 separately.
 
 Other readers check properties such as expression equivalence under
@@ -564,11 +564,11 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,326 | 14,326 |
-| Blocks | 276,266 | 276,248 |
-| Blocks in bodies with local checks | 276,266 | 276,248 |
+| Function bodies | 14,327 | 14,327 |
+| Blocks | 276,335 | 276,317 |
+| Blocks in bodies with local checks | 276,335 | 276,317 |
 | Acyclic bodies | 12,457 | 12,458 |
-| Cyclic bodies | 1,869 | 1,868 |
+| Cyclic bodies | 1,870 | 1,869 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
 
@@ -622,16 +622,16 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,326 | 14,326 |
-| Block and flag combinations | 291,822 | 291,804 |
-| Explicit non-consuming uses including value returns | 234,515 | 234,326 |
-| Consuming uses including whole drops | 226,094 | 226,084 |
+| Functions | 14,327 | 14,327 |
+| Block and flag combinations | 291,875 | 291,857 |
+| Explicit non-consuming uses including value returns | 234,539 | 234,350 |
+| Consuming uses including whole drops | 226,124 | 226,114 |
 | Tracked Boolean slots in 286 functions | 474 | 474 |
-| Blocks in the 1,766-body subset | 69,777 | 69,764 |
-| Independently rejected mutations in that subset | 1,766 | 1,766 |
+| Blocks in the 1,767-body subset | 69,851 | 69,838 |
+| Independently rejected mutations in that subset | 1,767 | 1,767 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
-bodies with Try paths and 1,766 with neither. Of the latter, 1,762 have a
+bodies with Try paths and 1,767 with neither. Of the latter, 1,763 have a
 reachable operand use. The negative run invalidates that slot immediately
 before the use and recomputes the incoming facts. The other four
 (`byteError`, `paths`, `cold` and `debugFits`) must be bare unit-like
@@ -671,7 +671,7 @@ fail on a concrete boundary case.
 | Comparison defined in a different block | 401 | 396 |
 | Distinct bodies | 1,068 | 1,067 |
 
-The 1,766-body subset contributes 2,049 sites in 431 bodies on each
+The 1,767-body subset contributes 2,049 sites in 431 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
 block and its theorem. These are properties of emitted checks, assuming
 Rust comparison, layout and control-transfer semantics and stable operands
@@ -2075,8 +2075,8 @@ shadow. The guest checked mode 0600 on shadow.
 
 ## Platform operations
 
-The [reader](sysplatform.py) checks 179 graphs, 7,452 ARM64 blocks and
-7,453 x86_64 blocks, with 69 x86_64 graph variants. Of 94 promoted
+The [reader](sysplatform.py) checks 180 graphs, 7,529 ARM64 blocks and
+7,530 x86_64 blocks, with 69 x86_64 graph variants. Of 94 promoted
 constants, one poll list differs on x86_64. The comparison substitutes
 that exact line once. The [claims](Platform.lean.in) include terminal
 settings, publication decisions, partition entry offsets, worker counts
@@ -2413,6 +2413,27 @@ There is no guarantee of detecting truncation followed by regrowth
 between samples, or of delivering bytes concurrently rewritten during
 a read. A short positional read is an error.
 
+### Processor counts
+
+[The reader](processors_path.py) matches five release bodies for
+`nproc`, including the CPU pair constructed before confinement and the
+Boolean index used by the accessor. It follows the pinned input, bounded
+read, parser decisions, unavailable-count result, OpenMP bypass,
+exclusion and write result. Four allocation numbers changed elsewhere
+in Platform. The bytes for generator, sort, loop-control and procfs
+paths matched the prior build on both architectures.
+
+[Seven theorems](ProcessorsPath.lean.in) include the strict increase
+and upper bound for each accepted interval and the independence of
+the installed count from affinity, with the result floored at one
+after exclusions. Each target rejects 26 isolated changes, including
+sampling the available count twice, swapping a sample, accepting
+a truncated list and treating an unavailable count as successful.
+The proof uses the correspondence of the compiled branch conditions
+to their inputs, the pinned file and write contracts and the Linux
+CPU list format. See the [guest checks](../qualification/README.md#processor-counts)
+for limits and remaining obligations.
+
 ### Environment output
 
 The [reader](printenv_path.py) uses the installed operation review to
@@ -2645,7 +2666,7 @@ decreased by 544 on x86_64 for either profile.
 
 ## Transfers and command operands
 
-The [reader](operands.py) checks 103 functions, 7,089 blocks and 118 promoted
+The [reader](operands.py) checks 103 functions, 7,097 blocks and 118 promoted
 constants, including four graphs with target-specific operations. It resolves
 the pending-byte selector to the input and output fields in DdState and
 checks both the cache modulus and the named decimal step limit. [Lean](Operands.lean.in)
