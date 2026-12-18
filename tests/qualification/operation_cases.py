@@ -18,11 +18,16 @@ def rows(name):
         return list(csv.DictReader(f))
 
 
+rejected = 0
+
+
 def reject(reason,call,*args):
+    global rejected
     try:
         call(*args)
     except SystemExit as exc:
         if str(exc).startswith(reason):
+            rejected += 1
             return
         raise
     sys.exit('failed to reject '+reason)
@@ -90,7 +95,15 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             partial.add((entry,' '.join((*args,'decimal fields'))))
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
-complete_names = {name for name,_ in passed} | {'nproc','echo'}
+complete_names = {name for name,_ in passed} | {'nproc','echo','clear'}
+for cmd in ('clear','reset'):
+    for entry in (cmd,'rustbox-primitives'):
+        prefix = '' if cmd==entry else cmd+' '
+        ops = ['--help','default','invalid arguments']
+        if cmd=='clear':
+            ops.append('-x')
+        for op in ops:
+            (passed if cmd=='clear' else partial).add((entry,prefix+op))
 for route in ('echo','rustbox-text echo','rustbox-primitives echo','rustbox-primitives rustbox-text echo'):
     name,*args = route.split()
     for option in ('--help','--version','literal fields','-n','-e','-E','combined flags and order',
@@ -112,8 +125,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=784 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=199 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=797 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=207 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -129,6 +142,9 @@ with TemporaryDirectory() as tmp:
         (root/arch).mkdir()
         for log in (source/arch).glob('*.log'):
             shutil.copy(log,root/arch)
+    for cmd in ('clear','reset'):
+        reject('unexpected terminal advertisement '+cmd,operations.write_reports,names,
+               dict(surfaces,**{cmd:[0,'clear [-x] | reset [-x]\n','']}),covered)
     for key in covered:
         reject('missing compiled Boolean operation',operations.write_reports,names,surfaces,covered-{key})
     controls = [('ports','boolStatus'),('diagnosticstatus','boolRun'),
@@ -143,6 +159,8 @@ with TemporaryDirectory() as tmp:
     controls.extend(('processorspath',claim) for claim in (
         'confine lookup installed presentCount nproc sparse independent cpuInput quotaCount hierarchy '
         'positive cpuLimit minimum maximumMode threads rounding ancestors progress bounds cli strict digitStep saturated').split())
+    controls.extend(('terminalpath',claim) for claim in (
+        'console bytes clearCLI isolation stopped bound atomicSize').split())
     controls.extend(('userspath',claim) for claim in (
         'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())
     controls.extend(('lognamepath',claim) for claim in (
@@ -212,5 +230,5 @@ with TemporaryDirectory() as tmp:
     for name in ('families.csv','operations.csv','advertisements.json'):
         if (source/name).read_bytes()!=(root/name).read_bytes():
             sys.exit('inconsistent report '+name)
-print('33 families verified and',1+len(covered)+len(operations.arches)*len(controls),
+print('33 families verified and',rejected,
       'incomplete operation reviews rejected')

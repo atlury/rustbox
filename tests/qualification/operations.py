@@ -17,7 +17,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import output_path, port_paths, primitive_bytes, startup
-import users_path, logname_path, decimal_path, hexfloat_path, duration_path
+import terminal_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -32,7 +32,7 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (terminal_path,users_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -107,6 +107,29 @@ def numeric_fields(name):
             if applet!='flock':
                 yield ' '.join((*args,'hexadecimal fractions')),'Hexadecimal fractions',(
                     ('open',parser+' '+consumer),('open',''),('open',faults),('open','hexfloatpath.progress'+retry))
+
+
+def terminal_commands(command,prefix):
+    clear = command=='clear'
+    status = 'pass' if clear else 'open'
+    parser = 'terminalpath.console terminalpath.bytes ports.normalExit'
+    if clear:
+        parser += ' terminalpath.clearCLI'
+    for op in (['--help','default','-x','invalid arguments'] if clear else
+               ['--help','default','invalid arguments']):
+        invalid = op=='invalid arguments'
+        output = 'output.errorResult' if invalid else 'output.returnedWrite output.booleanStreams'
+        race = 'output.scheduledReplies'
+        if clear:
+            race += ' terminalpath.isolation'
+        if not invalid:
+            race += ' terminalpath.atomicSize output.booleanIsolation'
+        failed = 'ports.normalExit file-results.write_all_sys_failure '+output
+        if clear and op in ('default','-x'):
+            failed += ' terminalpath.stopped'
+        yield prefix+op,'Terminal commands',(
+            (status,parser+' '+output),(status,race),(status,failed),
+            (status,'terminalpath.bound output.servicedWrite file-results.write_all_sys_bound'))
 
 
 def echo_operations(prefix):
@@ -196,6 +219,8 @@ def contracts(name,covered):
             ('pass',parsing+' components.pathPart output.errorResult'),('pass','output.scheduledReplies output.errorResult'),
             ('pass','output.errorResult file-results.write_all_sys_failure optionsteps.attachedValue'),
             ('pass','optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'))
+    elif name=='clear':
+        yield from terminal_commands('clear','')
     elif name=='echo':
         yield from echo_operations('')
     elif name=='nproc':
@@ -379,6 +404,11 @@ def contracts(name,covered):
                     ('open',''),
                     ('open','durationpath.waitError durationpath.nanosleep durationpath.pause'),
                     ('open','durationpath.finiteService durationpath.nanosleep'))
+        if name=='reset':
+            yield from terminal_commands('reset','')
+        if name=='rustbox-primitives':
+            for command in ('clear','reset'):
+                yield from terminal_commands(command,command+' ')
         for route in users_cases.routes:
             entry,*args = route.split()
             if name==entry:
@@ -487,6 +517,9 @@ def contracts(name,covered):
 
 
 def write_reports(names,surfaces,covered):
+    for name in ('clear','reset'):
+        if list(surfaces.get(name,()))!=[0,'clear [-x] | reset\n','']:
+            sys.exit('unexpected terminal advertisement '+name)
     rows,totals = [],{}
     groups = families(names)
     verified = {}
@@ -495,7 +528,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
+                     'terminalpath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

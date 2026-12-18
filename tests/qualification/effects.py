@@ -73,6 +73,12 @@ if sys.argv[2:]==['--decimal-operations']:
     print('DECIMAL_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--terminal-operations']:
+    import terminal_cli
+    terminal_cli.check(stage,workspace,files,snapshot,record,env)
+    print('TERMINAL_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--users-operations']:
     import users_cli
     users_cli.check(stage,workspace,files,snapshot,record,env)

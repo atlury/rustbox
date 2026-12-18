@@ -2498,6 +2498,30 @@ cover the exposed flags, actual bytes, failure channels and interference.
 The proof assumes the caller's directory and terminal bindings remain
 stable as specified there.
 
+### Terminal commands
+
+The [reader](terminal_path.py) matches the ConsoleTools graph and
+checks both five-byte names through the compiled dispatch switches.
+It verifies the promoted names, empty input list and `sane` argument.
+From the shared entry it projects the help comparison, command test,
+argument checks, confinement branches, input terminal test, mode
+change and writes. Output constants come from the MIR byte literals.
+
+The [seven theorems](TerminalPath.lean.in) check the decision table,
+exact messages and control sequences, the `clear` grammar for arbitrary
+argument lists, independent choices, early errors, a four-event bound
+and payload sizes within the assumed pipe limit. On each target the
+positive witnesses hold and all 18 individual mutations fail. They
+include accepting invalid options, skipping a mode change, continuing
+after failed setup and swapping control bytes.
+
+Assume standard equality and slice operations and supplied service
+results. The common dispatch, normal return and output proofs handle
+the surrounding call and write outcomes. Pipe atomicity is a kernel
+assumption. The [installed tests](../qualification/README.md#terminal-commands)
+check both orderings as permitted outcomes. Terminal attribute changes
+are represented by one service event. The `reset` review remains open.
+
 ### Session listings
 
 The [users reader](users_path.py) checks the ConsoleTools entry and

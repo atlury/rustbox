@@ -1,0 +1,40 @@
+"""Independent inventory of terminal command outputs and schedules."""
+import sys
+
+
+def cases(name):
+    if name=='reset':
+        yield 'short'
+    yield from ('empty dash operand long abbrev upper byte twice extra after many diagnostic both').split()
+    actions = [('default',11 if name=='clear' else 2),('help',19)]
+    if name=='clear':
+        actions.append(('short',7))
+    for label,size in actions:
+        yield label
+        yield label+'-full'
+        yield from (f'{label}-{i}' for i in range(size))
+        yield label+'-pty'
+        if label!='default' or name=='clear':
+            yield label+'-tty'
+    yield from (f'invalid-{i}' for i in range(28))
+    if name=='reset':
+        yield from ('sane','sane-failed-write')
+    for label,_ in actions+[('invalid',28)]:
+        for order in ('drain','close','nonblock','signal'):
+            yield label+'-'+order
+    yield 'shared'
+
+
+def check(sweep,binaries):
+    for arch in ('aarch64','x86_64'):
+        expected = []
+        for mode in ('full','compact'):
+            expected.append('BEGIN '+mode)
+            digest = binaries[arch,mode,'rustbox-primitives']
+            for i,entry in enumerate(('clear','rustbox-primitives','reset','rustbox-primitives')):
+                expected.append(f'TERMINAL {arch} {mode} {i} {entry} {digest}')
+                expected.extend(f'EFFECT terminal {i}-{label} pass' for label in cases('clear' if i<2 else 'reset'))
+            expected.extend(['TERMINAL_OPERATIONS 384 0','END '+mode])
+        actual = (sweep/f'{arch}-terminal.log').read_text().splitlines()
+        if [line.rstrip() for line in actual if line.strip()]!=expected+['WAVE_PASS']:
+            sys.exit('incomplete terminal command evidence '+arch)

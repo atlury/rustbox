@@ -304,7 +304,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 482 incomplete or misattributed reports.
+to check rejection of 502 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -347,9 +347,10 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses each referenced
-proof on each architecture. The 306 distinct references on this candidate
-give 619 incomplete reviews. Every removal must prevent publication.
+each compiled Boolean operation in turn, changes each terminal command
+advertisement and suppresses each referenced proof on each architecture.
+The 314 distinct references on this candidate give 637 incomplete reviews.
+Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
 removing `components.ordered` still allowed the path decisions because
@@ -359,7 +360,8 @@ architectures. The corrected reader rejected each removal with the
 unrelated proof left intact. On the previous 288 references, the 583
 controls passed and the 772 rows retained their original decisions.
 The two exponent proofs, six terminal login proofs and ten session
-listing proofs each add one control per architecture.
+listing proofs each add one control per architecture. Terminal commands
+add seven more projections and the normal return theorem on both targets.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -379,7 +381,7 @@ listing proofs each add one control per architecture.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `c4c4f964` executable set, 199 contracts pass all four checks.
+On the `c4c4f964` executable set, 207 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -387,12 +389,13 @@ commands account for 17. The entry and identity table covers
 [directory and terminal observations](#directory-and-terminal-observations)
 cover 18, [environment output](#environment-output) covers ten,
 [processor counts](#processor-counts) cover 40 and
-[echo output](#echo-output) covers 52. Sixteen names have complete
-scoped inventories. The 30 processor and 39 echo contracts reached
-through three multicall names leave the other operations of those
-dispatchers open.
+[echo output](#echo-output) covers 52. The two routes for
+[clear](#terminal-commands) cover eight. Seventeen names have complete
+scoped inventories. The 30 processor, 39 echo and four clear contracts
+reached through three multicall names leave the other operations of
+those dispatchers open.
 
-The 291 partial rows cover four [staged outputs](#staged-outputs)
+The 297 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
@@ -400,12 +403,69 @@ for `cp` and `mv`, five [move operations](#move-identity),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
-four for [terminal login fallback](#terminal-login-fallback) and eight
-for [session listings](#session-listings).
+four for [terminal login fallback](#terminal-login-fallback), eight
+for [session listings](#session-listings) and six for [reset](#terminal-commands).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
-present. There are 294 names in 31 families with incomplete inventories.
+present. There are 293 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
+
+### Terminal commands
+
+The [guest driver](terminal_cli.py) runs `--terminal-operations` for
+`clear` and `reset` directly and via `rustbox-primitives`. The
+[reader](terminal_cases.py) checks 107 results per `clear` route and
+85 per `reset` route against the installed digests in each guest. At
+`c4c4f964` all 1,536 passed. Require the exact shared help line
+`clear [-x] | reset` followed by LF. The review rejects any change to
+that advertisement until the contracts are revisited.
+
+**Correctness.** With no arguments `clear` emits ESC [ H, ESC [ 2 J and
+ESC [ 3 J in order without spaces or newline. These requests move the
+cursor home, clear the screen and erase saved lines. A single `-x`
+omits the third request. A single `--help` emits the usage line. These
+paths must return zero with no diagnostic on successful output. Reject
+every other argument list, including `--version`, repeated flags and
+help with an operand. Require status 1, empty stdout and
+`unsupported terminal option` followed by LF on usable stderr.
+Check the exact bytes on pipes and raw pseudoterminals. Require an
+unchanged workspace and unchanged input terminal settings. The contract
+ends at the output bytes. A display's interpretation is external.
+
+**Races.** While one caller is observed waiting in a write to a full
+pipe, run another with different arguments and separate output to
+completion. Check both results. Also stop two writers on one full
+pipe before draining it. Accept either order of the two intact replies.
+For this shared pipe assume Linux atomic writes up to 4,096 bytes and
+enough capacity after the drain. Other shared sinks, concurrent terminal
+reconfiguration and changes to process memory are outside the scope.
+
+**Faults.** For every successful output and the invalid argument
+diagnostic, impose every file size limit from zero through one byte
+short. Require exactly the accepted prefix, status 1 and the write
+diagnostic on usable stderr after a failed stdout write. A failed
+diagnostic leaves status 1. Exercise full sinks, both outputs full,
+nonblocking backpressure and reader disconnect with SIGPIPE ignored
+or at its default disposition. The latter terminates by signal. The
+[compiled paths](../release-mir/README.md#terminal-commands) also
+check that failed stream setup prevents clearing.
+
+**Deadlocks.** Leave the input pipe open without data. The `clear`
+handler has no input read, lock or peer dependency. Assume successful
+launch and allocation, finite Linux argument vectors, returning setup
+calls, finite interruptions, fair scheduling and output and diagnostic
+streams that accept data or report failure. The projected handler is
+acyclic. The output proofs bound serviced writes and account for short
+prefixes. The scheduled tests drain or close the pipe only after the
+independent peer exits.
+
+**Reset remains open.** With idle nonterminal stdin require ESC c.
+With a pseudoterminal first disable ECHO, ICANON and ISIG. Require
+all three restored after either successful output or a full sink.
+Terminal changes are visible even when the subsequent write fails.
+Reject `-x`. The three operations on each route retain four open
+decisions pending the full `stty sane` semantics, failures during
+attribute changes and interference on a shared terminal.
 
 ### Session listings
 

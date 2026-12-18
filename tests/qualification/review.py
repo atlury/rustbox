@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, users_cases, logname_cases, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, terminal_cases, users_cases, logname_cases, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -253,6 +253,7 @@ decimal_cases.check(sweep,binaries)
 hexfloat_cases.check(sweep,binaries)
 logname_cases.check(sweep,binaries)
 users_cases.check(sweep,binaries)
+terminal_cases.check(sweep,binaries)
 sleep_cases.check(sweep,binaries)
 compression_cases.check(sweep,binaries)
 compression_cases.check_workers(sweep,binaries)
@@ -452,6 +453,13 @@ for name,group in sorted(rows.items()):
     if name in ('flock','rustbox-env','rustbox-primitives'):
         race += ' + contended decimal lock wait with a separate file description'
         progress += ' + lock acquired after an observed retry and peer release'
+    if name in ('clear','reset','rustbox-primitives'):
+        regular.append('terminal command bytes, rejection grammar and raw pseudoterminal output')
+        race += ' + separate replies and two blocked writers sharing one pipe'
+        fault += ' + all output and rejection prefixes, sink failures and both SIGPIPE dispositions'
+        progress += ' + blocked, nonblocking and disconnected terminal command writers'
+        if name!='clear':
+            regular.append('reset restores canonical mode, signals and echo before output')
     if name in ('users','rustbox-env','rustbox-primitives'):
         regular.append('sorted live and named session listings with duplicates')
         race += ' + users readers during fragmented input and replacement after the scan'

@@ -1,0 +1,148 @@
+"""Exact terminal command bytes, error prefixes and peer schedules."""
+from contextlib import ExitStack
+import hashlib, os, resource, select, signal, subprocess, tempfile, termios
+import tty as terminal
+import boundary
+
+
+def check(stage,workspace,files,snapshot,record,env):
+    arch = os.uname().machine
+    clear = b'\x1b[H\x1b[2J'
+    usage = b'clear [-x] | reset\n'
+    invalid = b'unsupported terminal option\n'
+    with workspace(), ExitStack() as stack:
+        files()
+        before = snapshot()
+        idle,_ = boundary.pipe(stack)
+        full = stack.enter_context(open('/dev/full','wb'))
+        master,tty = os.openpty()
+        stack.callback(os.close,master)
+        stack.callback(os.close,tty)
+        original = termios.tcgetattr(tty)
+        for i,route in enumerate((['clear'],['rustbox-primitives','clear'],
+                                  ['reset'],['rustbox-primitives','reset'])):
+            exe = stage/route[0]
+            cmd = [exe,*route[1:]]
+            name = route[-1]
+            print('TERMINAL',arch,stage.parts[1],i,exe.name,hashlib.sha256(exe.resolve().read_bytes()).hexdigest())
+
+            def result(label,got,want):
+                ok = got==want and before==snapshot() and original==termios.tcgetattr(tty)
+                record('terminal',f'{i}-{label}',ok,(got,want))
+
+            def run(label,args,want,**opts):
+                p = subprocess.run(cmd+args,env=env,timeout=5,stdin=opts.pop('stdin',idle),
+                                   stdout=opts.pop('stdout',subprocess.PIPE),
+                                   stderr=opts.pop('stderr',subprocess.PIPE),**opts)
+                result(label,(p.returncode,p.stdout or b'',p.stderr or b''),want)
+
+            default = clear+b'\x1b[3J' if name=='clear' else b'\x1bc'
+            actions = [('default',[],default),('help',['--help'],usage)]
+            if name=='clear':
+                actions.append(('short',['-x'],clear))
+            else:
+                run('short',['-x'],(1,b'',invalid))
+            for label,args in [('empty',['']),('dash',['--']),('operand',['file']),('long',['--version']),
+                               ('abbrev',['--hel']),('upper',['-X']),('byte',[b'-\xff']),('twice',['-x','-x']),
+                               ('extra',['--help','-x']),('after',['-x','--help']),('many',['-x']*4096)]:
+                run(label,args,(1,b'',invalid),stdin=tty)
+            run('diagnostic',['bad'],(1,b'',b''),stderr=full)
+            run('both',[],(1,b'',b''),stdout=full,stderr=full)
+
+            def limited(label,args,expected,diagnostic=False):
+                for count in range(len(expected)):
+                    def limit():
+                        signal.signal(signal.SIGXFSZ,signal.SIG_IGN)
+                        resource.setrlimit(resource.RLIMIT_FSIZE,(count,count))
+                    with tempfile.TemporaryFile() as sink:
+                        streams = {'stderr':sink} if diagnostic else {'stdout':sink}
+                        error = b'' if diagnostic else b'write: Linux errno 27\n'
+                        run(f'{label}-{count}',args,(1,b'',error),preexec_fn=limit,**streams)
+                        sink.seek(0)
+                        if sink.read()!=expected[:count]:
+                            raise ValueError(('wrong prefix',cmd,label,count))
+
+            for label,args,expected in actions:
+                run(label,args,(0,expected,b''))
+                run(label+'-full',args,(1,b'',b'write: Linux errno 28\n'),stdout=full)
+                limited(label,args,expected)
+                with boundary.deadline((cmd,label,'pty')):
+                    terminal.setraw(tty)
+                    try:
+                        raw = termios.tcgetattr(tty)
+                        p = subprocess.run(cmd+args,env=env,stdin=idle,stdout=tty,stderr=subprocess.PIPE,timeout=5)
+                        data = b''
+                        while len(data)<len(expected) and select.select([master],[],[],2)[0]:
+                            block = os.read(master,4096)
+                            if not block:
+                                break
+                            data += block
+                        same = termios.tcgetattr(tty)==raw
+                    finally:
+                        termios.tcsetattr(tty,termios.TCSANOW,original)
+                    result(label+'-pty',(p.returncode,data,p.stderr,same),(0,expected,b'',True))
+                if label!='default' or name=='clear':
+                    run(label+'-tty',args,(0,expected,b''),stdin=tty)
+
+            limited('invalid',['bad'],invalid,True)
+            if name=='reset':
+                for label in ('sane','sane-failed-write'):
+                    altered = termios.tcgetattr(tty)
+                    altered[3] &= ~(termios.ECHO|termios.ICANON|termios.ISIG)
+                    termios.tcsetattr(tty,termios.TCSANOW,altered)
+                    try:
+                        p = subprocess.run(cmd,env=env,timeout=5,stdin=tty,stderr=subprocess.PIPE,
+                                           stdout=full if label!='sane' else subprocess.PIPE)
+                        flags = termios.tcgetattr(tty)[3]
+                    finally:
+                        termios.tcsetattr(tty,termios.TCSANOW,original)
+                    mask = termios.ECHO|termios.ICANON|termios.ISIG
+                    want = (0,default,b'') if label=='sane' else (1,b'',b'write: Linux errno 28\n')
+                    result(label,(p.returncode,p.stdout or b'',p.stderr,flags & mask),(*want,mask))
+
+            for label,args,expected in actions+[('invalid',['bad'],invalid)]:
+                fd = 2 if label=='invalid' else 1
+                for order in ('drain','close','nonblock','signal'):
+                    with boundary.deadline((cmd,label,order)) as held:
+                        reader,writer,pad = boundary.filled(held)
+                        if order=='nonblock':
+                            os.set_blocking(writer.fileno(),False)
+                        task = held.enter_context(subprocess.Popen(cmd+args,env=env,stdin=idle,
+                                    stdout=writer if fd==1 else subprocess.PIPE,
+                                    stderr=writer if fd==2 else subprocess.PIPE,restore_signals=order=='signal'))
+                        held.callback(task.kill)
+                        writer.close()
+                        if order=='nonblock':
+                            task.wait(timeout=4)
+                        else:
+                            boundary.stalled(task,name,fd)
+                            other = [] if label=='help' else ['--help']
+                            peer = subprocess.run(cmd+other,env=env,stdin=idle,capture_output=True,timeout=4)
+                            if (peer.returncode,peer.stdout,peer.stderr,task.poll())!=(0,default if not other else usage,b'',None):
+                                raise ValueError(('peer',peer))
+                        if order in ('signal','close'):
+                            reader.close()
+                        data = b'' if reader.closed else boundary.drain(reader,pad)
+                        out,err = task.communicate(timeout=4)
+                        got = task.returncode,data,out if fd==2 else err
+                        want = {'drain':(int(fd==2),expected,b''),'signal':(-signal.SIGPIPE,b'',b''),
+                                'close':(1,b'',b'write: Linux errno 32\n' if fd==1 else b''),
+                                'nonblock':(1,b'',b'write: Linux errno 11\n' if fd==1 else b'')}[order]
+                        result(label+'-'+order,got,want)
+
+            # Both complete replies fit in PIPE_BUF. Observe two blocked writes
+            # before allowing either caller to put bytes into the shared pipe.
+            with boundary.deadline((cmd,'shared')) as held:
+                reader,writer,pad = boundary.filled(held)
+                jobs = []
+                for args in ([],['--help']):
+                    task = held.enter_context(subprocess.Popen(cmd+args,env=env,stdin=idle,
+                                                               stdout=writer,stderr=subprocess.PIPE))
+                    held.callback(task.kill)
+                    jobs.append(task)
+                writer.close()
+                for task in jobs:
+                    boundary.stalled(task,name,1)
+                data = boundary.drain(reader,pad)
+                statuses = [(task.wait(),task.stderr.read()) for task in jobs]
+                result('shared',(data in (default+usage,usage+default),statuses),(True,[(0,b''),(0,b'')]))
