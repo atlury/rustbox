@@ -9,13 +9,16 @@ if len(sys.argv) not in (3,4):
     sys.exit('review.py SWEEP MODELS [STAGE]')
 sweep, proofs = map(Path, sys.argv[1:3])
 installed = inventory(Path(sys.argv[3]).resolve()) if len(sys.argv)==4 else None
-for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+for model in ('CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
     for suffix in ('.tla','.cfg'):
         src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
         if src.read_bytes() != (proofs/model/src.name).read_bytes():
             sys.exit('stale model '+src.name)
     logs = {'tlc':'Model checking completed. No error has been found.', 'Stuck':'Deadlock reached'}
-    if model=='WriterProgress':
+    if model=='CodecBatch':
+        logs['JoinAll'] = 'Invariant Preserved is violated'
+        logs['InOrder'] = 'Invariant Preserved is violated'
+    elif model=='WriterProgress':
         logs['Held'] = 'Deadlock reached'
         logs['WouldBlock'] = 'Deadlock reached'
     else:
@@ -175,6 +178,7 @@ with (sweep/'effects.csv').open() as f:
 if installed or len(binaries)!=54 or len(rows)!=310 or not {'objdump','link','unlink'} <= rows.keys():
     sys.exit('incomplete command inventory')
 compression_cases.check(sweep,binaries)
+compression_cases.check_workers(sweep,binaries)
 advertised.collect(sweep,rows)
 pairs = {f'mixed-{p}-{d}-{i}' for p in range(2) for d in range(4) for i in range(2)}
 pairs.update(f'contend{i}' for i in range(8))
@@ -373,6 +377,10 @@ for name,group in sorted(rows.items()):
         race += ' + verify shared input during stalled decode'
         fault += ' + truncation, output limits, full sink and both SIGPIPE dispositions'
         progress += ' + verification completes before drain or reader close'
+        regular.append(f'{len(aliases)} independently decoded frame pairs')
+        race += ' + parallel frames in input order'
+        fault += ' + invalid worker count and refused worker creation'
+        progress += ' + return after creation failure and fair CodecBatch model'
         if not name.endswith('cat'):
             race += ' + delayed exclusive commit after a peer publishes'
             fault += ' + preserve target after staged write or decode failure'

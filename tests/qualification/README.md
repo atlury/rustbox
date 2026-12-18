@@ -267,8 +267,11 @@ Supply the same installed stage to recheck each name, executable and
 SHA-256 against the CSV. Omitting it allows offline inspection of the
 logs without rechecking the installed files. Both modes require consistent
 hashes for aliases and the assigned integration suite for each name.
+Install the `lz4` and `zstd` reference commands on the reviewing host.
+The review replays the worker output against them and the Python
+standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 112 incomplete or misattributed reports.
+to check rejection of 134 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -311,8 +314,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 117 proof results
-on each architecture. All 241 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 130 proof results
+on each architecture. All 267 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -335,10 +338,11 @@ on each architecture. All 241 incomplete reviews must be rejected.
 On the `e8e747e9` executable set, 64 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers the other
-41. The 93 partial rows cover four [staged outputs](#staged-outputs)
+41. The 141 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
-[branch input](#branch-input) in `sed` and 81 [compression operations](#compression-decoding).
+[branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding)
+and 48 [parallel encodes](#compression-workers).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
 present. There are 301 names in 31 families with incomplete inventories.
@@ -399,11 +403,57 @@ uses compiled staging outcomes. For two private stages and an atomic
 no-replace rename, a losing commit requests cleanup and cannot retire
 the input. Assume distinct, stable parent directories or a shared stable
 parent, exclusive ownership of each acquired temporary name, normal
-allocation and successful cleanup. The proof covers selected decisions,
-not arbitrary codec or dispatcher behavior. Encoding, worker failure,
+allocation and successful cleanup. The proof covers selected decisions.
+General codec and dispatcher behavior,
 dictionaries, filters, large streams, replacement of a private name,
 failed cleanup and remaining option combinations stay open. These
 checks do not explain the historical compression timeout.
+
+### Compression workers
+
+The [worker guest](codec_workers.py) tests the 16 spellings and both
+multicall routes in the decoding table above. The six encoders use
+their normal compression defaults. Other commands use `--compress`,
+including the display aliases. Each installation passed 177 checks,
+including 48 successes, 48 invalid counts, 48 refusals on stdout and
+33 refusals on named outputs. The four installations produced 192
+pairs of frames.
+
+* **Correctness.** Supply 1 MiB of A bytes followed by six distinct
+  bytes as the final chunk. Request two workers. The [review](compression_cases.py)
+  decodes each captured frame separately, requires both exact byte
+  sequences in order and rejects extra output. It uses Python zlib,
+  bz2 and lzma, plus `lz4 -q -dc` and `zstd -q -dc`. For these fixed
+  LZ4 and Zstandard inputs the magic occurs only at the two frame
+  starts. The recorded host used Python 3.9.6, LZ4 1.11.1 and
+  Zstandard 1.5.7.
+* **Races.** One native worker processes the first frame and the caller
+  handles the second. The [compiled checks](../release-mir/WorkerPath.lean.in)
+  cover transfer, collection in handle order, a local result appended
+  last and the acknowledged prefix of frames. They assume owned inputs,
+  correct pthread contracts and initialized codec results.
+* **Faults.** Run under a dedicated unprivileged UID in the disposable
+  guest. Limit the account to one task after dropping privileges. Require
+  the compression worker diagnostic with EAGAIN and status 1, empty
+  stdout and an unchanged workspace. With `--rm -f -o dst`, require
+  the original source, target and hard link and no leftover stage.
+  The independent invalid-count test uses `-T9`. Successful jobs use
+  the same UID without the one-task limit.
+* **Progress.** [CodecBatch](../../proofs/CodecBatch.tla) explores
+  110 states of one batch with two possible native workers and a local
+  frame. It includes refusal before the first or second creation,
+  either completion order, join and encode errors and failed writes.
+  Every started handle must be collected before termination. An error
+  leaves the old output intact. Only a fully ordered stage may commit.
+  TLC rejects skipping joins on creation failure, reversed emission
+  and blocking after collection on error. The model assumes weak
+  fairness, private staging, returning joins and finite codec and sink
+  operations. It abstracts cleanup and assumes atomic commit.
+
+The observed denial covers the first creation. The second refusal is
+modeled only. General batch counts, worker termination inside a codec,
+failed cleanup, allocation failure and arbitrary schedules stay open.
+The independent decodes do not prove correctness for other bitstreams.
 
 ### Branch input
 

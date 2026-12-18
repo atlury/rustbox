@@ -25,14 +25,15 @@ def check(folder,reason=None,proofs=models):
 check(sweep)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
-    for name in ('LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+    for name in ('CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
         (root/name).symlink_to(models/name)
         for log in models.glob(name+'.*.log'):
-            if name in ('LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+            if name in ('CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
                 (root/log.name).write_bytes(log.read_bytes())
             else:
                 (root/log.name).symlink_to(log)
-    for name,tags in [('StageFailure',('tlc','Private','Times','Replace','Stuck')),
+    for name,tags in [('CodecBatch',('tlc','JoinAll','InOrder','Stuck')),
+                      ('StageFailure',('tlc','Private','Times','Replace','Stuck')),
                       ('LinkMetadata',('tlc','Replace','Referent','Ownership','Stuck')),
                       ('MoveBatch',('tlc','Replace','Lost','Redirect','Stuck')),
                       ('MoveExchange',('tlc','Replace','Undo','Redirect','Stuck'))]:
@@ -44,6 +45,24 @@ with TemporaryDirectory() as tmp:
             log.write_bytes(valid)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
+    for arch in ('aarch64','x86_64'):
+        log = arch+'-workers.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('WORKER '+arch+' compact gzip rustbox-archive ', 'EFFECT zcat denied pass',
+                       'EFFECT rustbox-archive unxz-staged pass','EFFECT rustbox-compress lz4c-ordered pass'):
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete worker evidence '+arch)
+        # Corrupt one byte of each format without breaking base64 or the case label.
+        for alias in ('gunzip','bzip2','xzcat','unlz4','zstd'):
+            tag = 'ENCODE rustbox-compress '+alias+' '
+            start = source.index(tag)+len(tag)
+            (root/log).write_text(source[:start]+'A'+source[start+1:])
+            check(root,'invalid worker frames '+arch)
+        for item in root.iterdir():
+            item.unlink()
     for arch in ('aarch64','x86_64'):
         log = arch+'-compression.log'
         for item in sweep.iterdir():

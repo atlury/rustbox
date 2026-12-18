@@ -57,6 +57,7 @@ partial = {(name,'staged file output') for name in ('cp','mv','install','ginstal
 for alias in 'bunzip2 bzcat bzip2 gunzip gzip lz4 lz4c lz4cat unlz4 unxz unzstd xz xzcat zcat zstd zstdcat'.split():
     for entry in (alias,'rustbox-compress','rustbox-archive'):
         prefix = '' if alias==entry else alias+' '
+        partial.add((entry,prefix+'two-frame encode'))
         partial.add((entry,prefix+'decode and test'))
         if not alias.endswith('cat'):
             partial.add((entry,prefix+'publish decoded file'))
@@ -68,7 +69,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-{n for n,_ in passed}:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=458 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=506 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=64 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -96,6 +97,8 @@ with TemporaryDirectory() as tmp:
                 ('identity','kernel'),('identity','field'),('accounts','byId'),
                 ('linktrace','link'),('linktrace','unlink'),('removalpath','unlink'),
                 ('removalpath','directoryOnly')]
+    controls.extend(('workerpath',claim) for claim in (
+        'threads parallel encodeFrame success order run mapArg create failedBatch writePrefix map readProgress joined').split())
     controls.extend(('compressionargs',claim) for claim in ('applets','decodeFlags','testing','outputConflict'))
     controls.extend(('compressionjob',claim) for claim in (
         'sink retainedInput decodeLimited ordinarySuffix requestedRemoval exclusiveCommit links checkedIdentity preserve '

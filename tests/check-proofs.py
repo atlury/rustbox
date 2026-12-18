@@ -71,6 +71,14 @@ def tlc(name):
                     out / (name+".Replace.log"), expected=12)
         if "Invariant Preserved is violated" not in trace:
             raise RuntimeError("missing invariant failure in "+name)
+    if name=="CodecBatch":
+        config = (work/"CodecBatch.cfg").read_text()
+        for flag in ("JoinAll","InOrder"):
+            (work/"Broken.cfg").write_text(config.replace(flag+" = TRUE",flag+" = FALSE"))
+            trace = run(work, [*command,"-config","Broken.cfg",name],
+                        out / f"{name}.{flag}.log", expected=12)
+            if "Invariant Preserved is violated" not in trace:
+                raise RuntimeError("missing batch failure "+flag)
     if name in ("MoveExchange","MoveBatch"):
         extra = ("Undo","NoRollback") if name=="MoveExchange" else ("Lost","KeepFailed")
         for tag,flag in [extra,("Redirect","Pinned")]:
@@ -96,6 +104,7 @@ def tlc(name):
             raise RuntimeError("missing file-only removal failure")
     waits = {"WriterProgress":[("Stuck","DrainBeforeJoin"), ("Held","UnlockOnExit"),
                               ("WouldBlock","ReturnOnWouldBlock")],
+             "CodecBatch":[("Stuck","ReturnError")],
              "DirectoryOperand":[("Stuck","FinishError")],
              "LinkMetadata":[("Stuck","ReturnOnClose")],
              "StageFailure":[("Stuck","ReturnOnClose")],

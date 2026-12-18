@@ -61,6 +61,13 @@ def files():
     os.link('dst','alias')
 
 
+if sys.argv[2:]==['--codec-workers']:
+    import codec_workers
+    codec_workers.check(stage,workspace,files,snapshot,record,env)
+    print('CODEC_WORKERS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--compression-operations']:
     import compression_cli
     compression_cli.check(stage,workspace,files,snapshot,record,env)

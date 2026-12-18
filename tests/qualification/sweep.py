@@ -29,9 +29,9 @@ def prepare(root,arch,binaries,pkgs,*,suite=None):
         shutil.copytree(stage/arch/mode/'usr/bin',root/mode/'usr/bin',symlinks=True)
     shutil.copy('tests/rootfs/dns.py',root)
     shutil.copy(dns,root/'reference.json')
-    for script in ('effects.py','boundary.py','booleans.py','lexical.py','standard_cli.py','compression_cli.py'):
+    for script in ('effects.py','boundary.py','booleans.py','lexical.py','standard_cli.py','compression_cli.py','codec_workers.py'):
         shutil.copy(Path(__file__).with_name(script),root)
-    flags = {'branches':'--sed-branch-input','compression':'--compression-operations'}
+    flags = {'branches':'--sed-branch-input','compression':'--compression-operations','workers':'--codec-workers'}
     run = ('    python3 -u /effects.py /"$mode"/usr/bin '+flags[suite] if suite else
            '    python3 /dns.py /"$mode"/usr/bin /reference.json\n'
            '    python3 -u /effects.py /"$mode"/usr/bin')
@@ -140,7 +140,7 @@ def integration(arch):
 build = inventory(stage)
 with ThreadPoolExecutor(2) as pool:
     results = dict(zip(arches,pool.map(direct,arches)))
-    for suite in ('branches','compression'):
+    for suite in ('branches','compression','workers'):
         list(pool.map(supplemental,arches,[suite]*len(arches)))
     list(pool.map(integration,arches))
 for suite in ('archive','kernel'):

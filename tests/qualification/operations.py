@@ -15,7 +15,7 @@ import lexical, standard_cli
 here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
-import compose, compression_args, compression_job
+import compose, compression_args, compression_job, worker_path
 import output_path, port_paths, primitive_bytes, startup
 import sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
@@ -50,6 +50,7 @@ def implementation(arch):
     (work/'build').symlink_to(base/'build')
     try:
         compose.validate(arch,work)
+        worker_path.validate(arch,files,work)
         compression_args.validate(arch,[archive],work)
         compression_job.validate(arch,[archive],work)
         port_paths.validate(arch,work)
@@ -151,6 +152,11 @@ def contracts(name,covered):
             aliases = compression_cases.names if name in compression_cases.wrappers else [name]
             for alias in aliases:
                 prefix = '' if alias==name else alias+' '
+                yield prefix+'two-frame encode','Compression workers',(
+                    ('open','workerpath.threads workerpath.parallel workerpath.encodeFrame workerpath.success'),
+                    ('open','workerpath.order workerpath.run workerpath.mapArg'),
+                    ('open','workerpath.create workerpath.failedBatch workerpath.writePrefix'),
+                    ('open','workerpath.map workerpath.readProgress workerpath.joined'))
                 yield prefix+'decode and test','Compression decoding',(
                     ('open','compressionargs.applets compressionargs.decodeFlags compressionargs.testing compressionjob.sink'),
                     ('open','compressionjob.retainedInput output.scheduledReplies'),
@@ -214,7 +220,7 @@ def write_reports(names,surfaces,covered):
         verified[arch] = set()
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
-                     'compressionargs','compressionjob','compose',
+                     'compressionargs','compressionjob','compose','workerpath',
                      'sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
