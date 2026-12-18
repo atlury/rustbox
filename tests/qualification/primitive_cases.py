@@ -22,18 +22,27 @@ for n in ('224','256','384','512'):
 sum_labels.extend('diagnostic help-sink version-sink resume disconnect'.split())
 
 tsort_labels = [str(mask) for mask in range(64)]
-tsort_labels.extend('empty file stdin odd extra missing read pair close-first drain-first nonblock prefix'.split())
+tsort_labels.extend(('empty file stdin odd extra missing directory invalid cycle bytes chain '
+                     'help help-sink version version-sink read late pair close-first drain-first nonblock prefix '
+                     'cycle-pair cycle-close-first cycle-drain-first cycle-nonblock cycle-prefix resume disconnect').split())
+
+
+rev_labels = ('empty files help help-sink version version-sink invalid missing later directory same '
+              'lf-bytes lf-utf8 zero-bytes zero-utf8 long-bytes long-utf8 repeat-bytes repeat-utf8 '
+              'scalars split1 split2 split3 ctype lang priority read late pair close-first drain-first nonblock '
+              'prefix resume disconnect').split()
 
 
 def check(sweep,binaries):
-    for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',304,tsort_labels)]:
+    for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',70,rev_labels)]:
         wrapper = 'rustbox-hash' if name=='sum' else 'rustbox-text'
+        routes = (name,'rustbox-primitives') if name=='rev' else (name,wrapper,'rustbox-primitives','rustbox-primitives')
         for arch in ('aarch64','x86_64'):
             expected = []
             for mode in ('full','compact'):
                 expected.append('BEGIN '+mode)
                 digest = binaries[arch,mode,'rustbox-primitives']
-                for i,exe in enumerate((name,wrapper,'rustbox-primitives','rustbox-primitives')):
+                for i,exe in enumerate(routes):
                     expected.append(f'{name.upper()} {arch} {mode} {i} {exe} {digest}')
                     if name=='cat':
                         expected.extend(f'EFFECT cat {i}-{j} pass' for j in range(48 if i else 1024))
@@ -46,3 +55,22 @@ def check(sweep,binaries):
             lines = (sweep/f'{arch}-{name}.log').read_text().splitlines()
             if [line.rstrip() for line in lines if line.strip()]!=expected+['WAVE_PASS']:
                 sys.exit(f'incomplete {name} evidence {arch}')
+
+
+def slots(sweep,binaries):
+    cases = []
+    for n in (254,255,256):
+        cases.extend(f'{name} {i}-{n}' for i in range(4) for name in ('tsort','ptx'))
+        cases.extend(f'{name} {n}' for name in ('awk','gawk','bc','flex'))
+    cases.extend(('m4 macros','sed patterns','awk move','gawk move','shuf sparse'))
+    for arch in ('aarch64','x86_64'):
+        expected = []
+        for mode in ('full','compact'):
+            expected.append('BEGIN '+mode)
+            for name in ('rustbox-primitives','awk','bc','flex','m4','sed'):
+                expected.append(f'SLOTS {mode} {name} {binaries[arch,mode,name]}')
+            expected.extend('EFFECT '+case+' pass' for case in cases)
+            expected.extend(['SLOT_CASES 41 0','END '+mode])
+        lines = (sweep/f'{arch}-slots.log').read_text().splitlines()
+        if [line.rstrip() for line in lines if line.strip()]!=expected+['WAVE_PASS']:
+            sys.exit('incomplete slots evidence '+arch)

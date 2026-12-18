@@ -271,6 +271,7 @@ decimal_cases.check(sweep,binaries)
 hexfloat_cases.check(sweep,binaries)
 logname_cases.check(sweep,binaries)
 primitive_cases.check(sweep,binaries)
+primitive_cases.slots(sweep,binaries)
 users_cases.check(sweep,binaries)
 terminal_cases.check(sweep,binaries)
 sleep_cases.check(sweep,binaries)
@@ -494,11 +495,18 @@ for name,group in sorted(rows.items()):
     if name in ('hostid','rustbox-env','rustbox-primitives'):
         regular.append('hostid reads the first four bytes or falls back on a missing or short file')
         fault += ' + hostid reports file open and read failures without printing an identifier'
+    if name in ('rev','rustbox-primitives'):
+        regular.append('rev reverses bytes or UTF-8 scalars within LF or NUL records')
+        race += ' + rev reads the pinned second input after replacement'
+        fault += ' + rev keeps completed records on late input failure'
+        progress += ' + rev resumes on drain and fails on disconnect'
+    if name in ('tsort','ptx','rustbox-primitives','rustbox-text','awk','gawk','bc','m4','sed','flex','shuf'):
+        regular.append('shared map growth and slot index coverage')
     if name in ('tsort','rustbox-text','rustbox-primitives'):
-        regular.append('tsort respects surviving edges and reports actual cycles on three nodes')
-        race += ' + independent tsort writers under backpressure'
-        fault += ' + tsort rejects incomplete pairs, read errors and failed output'
-        progress += ' + blocked tsort resumes or exits on disconnect'
+        regular.append('tsort checks cycle witnesses, parallel edges and a 4,097-node chain')
+        race += ' + tsort keeps its result through input replacement'
+        fault += ' + tsort rejects incomplete pairs, late read errors and failed results or diagnostics'
+        progress += ' + tsort resumes or exits on both output streams'
     if name in ('sum','rustbox-hash','rustbox-primitives'):
         regular.append('BSD and System V checksums, block boundaries and option order')
         race += ' + sum retains a pinned input across replacement'

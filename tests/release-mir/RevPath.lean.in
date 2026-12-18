@@ -1,0 +1,88 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | parse | info | env | error | done | locale | nul | lf | files | stdin | pin | file | openFile
+  | read | units | whole | scan | reverse | advance | append | write | endInput | search
+  | reserve | copy | skip | again | line
+  deriving DecidableEq
+abbrev Trace := List Event
+def args (bad failed printed denied : Bool) : Trace := @args@
+def delimiter (zero : Bool) : Trace := @delimiter@
+def bytes : List Nat := [@nul@,@lf@,@fd@]
+def pin (empty failed : Bool) : Trace := @pin@
+def file (more failed : Bool) : Trace := @file@
+def step (failed more utf : Bool) : Trace := @step@
+def unit (more : Bool) : Trace := @unit@
+def line (ended failed : Bool) : Trace := @line@
+def frame (empty failed eof : Bool) : Trace := @frame@
+def chunk (full found : Bool) : Trace := @chunk@
+
+def terminated (last : Nat) := last @ended@ 0
+def finalRecord (empty : Bool) := @atEOF@empty
+def offset (pos width : Nat) := pos @advance@ width
+def consume (pos count : Nat) (found : Bool) :=
+  let next := pos @used@ count
+  if found then next @skip@ 1 else next
+
+theorem options : ∀ bad failed printed denied, args bad failed printed denied =
+    if bad then [.parse,.error] else if failed then [.parse,.info,.error]
+    else if printed then [.parse,.info,.done] else [.parse,.info,.env,if denied then .error else .locale] :=
+  by decide
+
+theorem delimiters : bytes = [0,10,1] ∧ ∀ zero, delimiter zero = [if zero then .nul else .lf,.files] :=
+  by decide
+
+theorem inputs : ∀ empty failed, pin empty failed =
+    (if empty then [.stdin] else []) ++ [.pin,if failed then .error else .file] := by decide
+
+theorem operand : ∀ more failed, file more failed =
+    if more then [.openFile,if failed then .error else .read] else [.done] := by decide
+
+theorem input : ∀ failed more utf, step failed more utf =
+    [.read,if failed then .error else if !more then .file else if utf then .units else .whole] := by decide
+
+theorem refill : ∀ empty failed eof, frame empty failed eof =
+    if !empty then [.search] else [.read,if failed then .error else if eof then .endInput else .search] :=
+  by decide
+
+theorem record : ∀ full found, chunk full found =
+    [.search,.reserve] ++ (if full then [.error] else if found then [.copy,.skip,.line] else [.copy,.again]) :=
+  by decide
+
+theorem send : ∀ ended failed, line ended failed =
+    [.reverse] ++ (if ended then [.append] else []) ++ [.write,if failed then .error else .read] := by decide
+
+theorem advance : unit true = [.scan,.reverse,.advance,.units] ∧ unit false = [.whole] := by decide
+
+-- Each cell is a scalar's original bytes or a single undecodable byte.
+def prepare : List (List UInt8) → List UInt8
+  | [] => []
+  | x :: xs => x.reverse ++ prepare xs
+
+theorem reversal (xs : List (List UInt8)) :
+    (prepare xs).reverse = xs.reverse.flatten := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [prepare,ih]
+
+theorem boundary (last : Nat) (empty : Bool) :
+    terminated last = decide (last ≠ 0) ∧ finalRecord empty = !empty := by
+  cases last <;> simp [terminated,finalRecord]
+
+theorem shorter (pos width size : Nat) (positive : 0 < width) (fits : pos + width ≤ size) :
+    offset pos width = pos + width ∧ size - offset pos width < size - pos := by
+  unfold offset
+  omega
+
+-- Count pending bytes in the kernel twice and bytes in the buffer once.
+def fuel (left buffered : Nat) := 2 * left + buffered
+
+theorem received (left n : Nat) (positive : 0 < n) (fits : n ≤ left) :
+    fuel (left - n) n < fuel left 0 := by unfold fuel; omega
+
+theorem consumed (left pos last n : Nat) (found : Bool) (nonempty : pos < last)
+    (stop : if found then pos + n < last else pos + n = last) :
+    consume pos n found ≤ last ∧ fuel left (last - consume pos n found) < fuel left (last - pos) := by
+  unfold fuel consume
+  cases found <;> simp_all <;> omega

@@ -172,8 +172,16 @@ with TemporaryDirectory() as tmp:
                        'sum 3-r-late pass','sum 1-s-prefix pass','sum 0-resume pass','sum 3-disconnect pass'),
             'mcookie': ('MCOOKIE compact rustbox-primitives ','mcookie 0-empty pass','mcookie 1-io pass',
                        'mcookie 0-close-first pass','mcookie 1-prefix pass'),
+            'rev': ('REV '+arch+' compact 1 rustbox-primitives ','rev 0-files pass','rev 0-scalars pass','rev 0-split2 pass',
+                    'rev 1-zero-utf8 pass','rev 1-later pass','rev 1-prefix pass','rev 0-resume pass',
+                    'rev 0-late pass','rev 1-disconnect pass'),
+            'slots': ('SLOTS full rustbox-primitives ','SLOTS compact awk ','tsort 0-255 pass',
+                      'ptx 3-256 pass','gawk move pass','bc 256 pass','flex 255 pass','m4 macros pass',
+                      'sed patterns pass','shuf sparse pass'),
             'tsort': ('TSORT '+arch+' compact 1 rustbox-text ','tsort 0-63 pass',
-                      'tsort 1-file pass','tsort 2-read pass','tsort 3-drain-first pass','tsort 0-prefix pass'),
+                      'tsort 1-file pass','tsort 2-read pass','tsort 3-drain-first pass','tsort 0-prefix pass',
+                      'tsort 2-chain pass','tsort 3-help-sink pass','tsort 1-late pass','tsort 2-cycle-prefix pass',
+                      'tsort 0-cycle-close-first pass','tsort 1-resume pass','tsort 3-disconnect pass'),
         }.items():
             log = f'{arch}-{suite}.log'
             for item in sweep.iterdir():
