@@ -166,7 +166,9 @@ def partial(cmd,data,env,fault,reference):
         target.seek(65535)
         prefix = target.read()
     valid = prefix==reference[:1]
-    if len(cmd)==1 and cmd[0].name in ('mcookie','uuidgen') and fault==1:
+    random_hex = (len(cmd)==1 and cmd[0].name in ('mcookie','uuidgen') or
+                  cmd[0].name=='rustbox-primitives' and cmd[1:]==['mcookie'])
+    if fault==1 and random_hex:
         valid = len(prefix)==1 and prefix[0] in b'0123456789abcdef'
     return valid,p.returncode,p.stdout or b'',p.stderr or b'',prefix
 

@@ -1,0 +1,64 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | enter | admin | options | info | reject | finish | random | confine | encode | other
+  | call | retry | advance | zero | newline | write
+  deriving DecidableEq
+
+def dispatch (failed : Bool) : List Event := @dispatch@
+def arguments (invalid broken printed empty : Bool) : List Event := @arguments@
+def generate (failed denied : Bool) : List Event := @generate@
+def step (done failed interrupted empty : Bool) : List Event := @step@
+def count : Nat := @size@
+def lf : Nat := @lf@
+def fd : Nat := @fd@
+def line : List Event := @line@
+
+theorem route : ∀ failed, dispatch failed =
+    [.enter,if failed then .reject else .admin] := by decide
+
+theorem options : ∀ invalid broken printed empty, arguments invalid broken printed empty =
+    if invalid then [.options,.reject] else [.options,.info,
+      if broken then .reject else if printed then .finish else if empty then .random else .reject] := by decide
+
+theorem source : ∀ failed denied, generate failed denied =
+    if failed then [.random,.reject] else [.random,.confine,if denied then .reject else .encode] := by decide
+
+theorem reply : ∀ done failed interrupted empty, step done failed interrupted empty =
+    if done then [.finish] else [.call,if failed then
+      (if interrupted then .retry else .reject) else (if empty then .zero else .advance)] := by decide
+
+theorem output : count * 2 + 1 = 33 ∧ lf = 10 ∧ fd = 1 ∧ line = [.encode,.newline,.write] := by decide
+
+-- A serviced request either fails, consumes bytes or uses one of the
+-- finitely many interruptions. The remaining buffer is always a suffix.
+theorem progress (left interrupts n : Nat) (pos : 0 < n) (bound : n ≤ left) :
+    step false false false false = [.call,.advance] ∧ left-n + interrupts < left + interrupts ∧
+    step false true true false = [.call,.retry] ∧ left + interrupts < left + (interrupts+1) ∧
+    step true false false false = [.finish] := by
+  simp [reply]
+  omega
+
+-- Successful reads contribute their actual bytes in order. The input
+-- lists only those replies, omitting interruptions that preserve the suffix.
+def fill (left : Nat) : List (List UInt8) → Option (List UInt8)
+  | [] => if left = 0 then some [] else none
+  | xs::rest =>
+    if step (left == 0) false false xs.isEmpty == [.call,.advance] && xs.length ≤ left
+    then (fill (left-xs.length) rest).map (xs ++ ·) else none
+
+theorem complete (parts : List (List UInt8)) (left : Nat) (data : List UInt8)
+    (ok : fill left parts = some data) : data = parts.flatten ∧ data.length = left := by
+  induction parts generalizing left data with
+  | nil => simp [fill] at ok; grind
+  | cons xs rest ih =>
+    simp only [fill] at ok
+    split at ok
+    · rename_i bound
+      simp at bound
+      obtain ⟨tail,filled,rfl⟩ := Option.map_eq_some_iff.mp ok
+      obtain ⟨rfl,len⟩ := ih _ _ filled
+      simp [len]
+      omega
+    · contradiction

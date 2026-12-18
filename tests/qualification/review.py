@@ -249,6 +249,19 @@ for arch in ('aarch64','x86_64'):
     log = (sweep/f'{arch}-sync.log').read_text().splitlines()
     if [s.rstrip() for s in log if s.strip()]!=expected+['WAVE_PASS']:
         sys.exit('incomplete sync evidence '+arch)
+    expected = []
+    labels = ('normal end operand invalid io empty again help help-sink version version-sink '
+              'pair close-first drain-first nonblock prefix').split()
+    for mode in ('full','compact'):
+        expected.append('BEGIN '+mode)
+        for i,name in enumerate(('mcookie','rustbox-primitives')):
+            digest = binaries[arch,mode,'rustbox-primitives']
+            expected.append(f'MCOOKIE {mode} {name} {digest}')
+            expected.extend(f'EFFECT mcookie {i}-{case} pass' for case in labels)
+        expected.extend(['MCOOKIE_OPERATIONS 32 0','END '+mode])
+    log = (sweep/f'{arch}-mcookie.log').read_text().splitlines()
+    if [s.rstrip() for s in log if s.strip()]!=expected+['WAVE_PASS']:
+        sys.exit('incomplete mcookie evidence '+arch)
 nproc_cases.check(sweep,binaries)
 printenv_cases.check(sweep,binaries)
 context_cases.check(sweep,binaries)
@@ -474,6 +487,11 @@ for name,group in sorted(rows.items()):
             regular.append('reset applies sane and preserves unrelated terminal fields before output')
             race += ' + reset never overwrites peer settings after entering output'
             fault += ' + failed reset probe, read or set and locked ECHO readback mismatch'
+    if name in ('mcookie','rustbox-primitives'):
+        regular.append('mcookie emits 32 lowercase hexadecimal digits and LF')
+        race += ' + separate mcookie writers under backpressure'
+        fault += ' + mcookie empty and failed kernel replies, full sink and short write'
+        progress += ' + mcookie write resumed or disconnected'
     if name in ('hostid','rustbox-env','rustbox-primitives'):
         regular.append('hostid reads the first four bytes or falls back on a missing or short file')
         fault += ' + hostid reports file open and read failures without printing an identifier'

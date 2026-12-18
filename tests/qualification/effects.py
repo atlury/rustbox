@@ -61,6 +61,40 @@ def files():
     os.link('dst','alias')
 
 
+if sys.argv[2:]==['--mcookie-operations']:
+    nr = 278 if os.uname().machine=='aarch64' else 318
+    def valid(value):
+        return re.fullmatch(b'[0-9a-f]{32}\n',value) is not None
+    with workspace():
+        files()
+        before = snapshot()
+        for i,cmd in enumerate(([stage/'mcookie'],[stage/'rustbox-primitives','mcookie'])):
+            print('MCOOKIE',stage.parts[1],cmd[0].name,hashlib.sha256(cmd[0].read_bytes()).hexdigest())
+            def result(tag,ok):
+                record('mcookie',f'{i}-{tag}',ok and snapshot()==before,tag)
+            def call(tag,args=(),out=None,err=b'',fault=None):
+                hook = None if fault is None else lambda: standard_cli.fail_call(nr,error=fault)
+                p = subprocess.run([*cmd,*args],env=env,capture_output=True,timeout=6,preexec_fn=hook)
+                ok = valid(p.stdout) if out is None else p.stdout==out
+                result(tag,ok and (p.returncode,p.stderr)==(int(bool(err)),err))
+            call('normal')
+            call('end',['--'])
+            call('operand',['x'],b'',b'unexpected mcookie argument\n',5)
+            call('invalid',['-x'],b'',b'unknown short option\n',5)
+            for tag,code in [('io',5),('empty',0),('again',11)]:
+                call(tag,(),b'',b'kernel random source unavailable\n',code)
+            for flag,out in [('help',b'mcookie\n'),('version',b'Rustbox 0.1.0\n')]:
+                call(flag,['--'+flag],out,fault=5)
+                with open('/dev/full','wb') as full:
+                    p = subprocess.run(cmd+['--'+flag],env=env,timeout=6,stdout=full,stderr=subprocess.PIPE)
+                    result(flag+'-sink',(p.returncode,p.stderr)==(1,b'write: Linux errno 28\n'))
+            for order,n in zip(boundary.schedules(True),(28,32,32,11),strict=True):
+                ok,bad = boundary.paired(cmd,b'',env,1,True,order)
+                result(order,ok[0]==0 and valid(ok[1]) and not ok[2] and bad==[1,b'',f'write: Linux errno {n}\n'.encode()])
+            result('prefix',boundary.partial(cmd,b'',env,1,b'00')[:4]==(True,1,b'',b'write: Linux errno 27\n'))
+    print('MCOOKIE_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--sleep-operations']:
     import sleep_cli
     sleep_cli.check(stage,workspace,files,snapshot,record,env)

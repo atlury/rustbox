@@ -191,6 +191,19 @@ with TemporaryDirectory() as tmp:
             check(root,'incomplete sum evidence '+arch)
         for item in root.iterdir():
             item.unlink()
+        log = arch+'-mcookie.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('MCOOKIE compact rustbox-primitives ','mcookie 0-empty pass','mcookie 1-io pass',
+                       'mcookie 0-close-first pass','mcookie 1-prefix pass'):
+            if marker not in source:
+                sys.exit('missing mcookie marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete mcookie evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-users.log'
         for item in sweep.iterdir():
             if item.name!=log:

@@ -18,7 +18,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import sum_path, words, cat_path, terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
+import cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, logname_path, decimal_path, hexfloat_path, duration_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -35,6 +35,8 @@ def implementation(arch,messages):
         ctfe = {(r['mir'],int(r['line']),r['signature']) for r in csv.DictReader(table,delimiter='\t',quoting=csv.QUOTE_NONE)
                 if r['emission']=='ctfe'}
     words.validate(arch,files,work,ctfe)
+    byte_iter.validate(arch,files,work)
+    cookie_path.validate(arch,files,work)
     for reader in (components,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
@@ -460,6 +462,23 @@ def contracts(name,covered):
     else:
         yield from concatenation(name)
         yield from checksums(name)
+        if name in ('mcookie','rustbox-primitives'):
+            prefix = '' if name=='mcookie' else 'mcookie '
+            path = 'cookiepath.route cookiepath.options optionsteps.options optionsteps.priority'
+            for op in ('generate','extra operand','invalid option','--help','--version'):
+                if op=='generate':
+                    source = 'cookiepath.source cookiepath.reply cookiepath.complete cookiepath.output'
+                    yield prefix+op,'Random identifiers',(
+                        ('pass',path+' '+source+' byte-iter.hexDigits byte-iter.hexBuilder'),
+                        ('pass','cookiepath.source cookiepath.complete output.scheduledReplies'),
+                        ('pass',source+' output.errorResult file-results.write_all_sys_failure'),
+                        ('pass','cookiepath.progress optionsteps.remaining output.servicedWrite'))
+                else:
+                    reply = 'optionsteps.info output.returnedWrite' if op.startswith('--') else 'output.errorResult'
+                    yield prefix+op,'Random identifiers',(
+                        ('pass',path+' '+reply),('pass',reply+' output.scheduledReplies'),
+                        ('pass',reply+' file-results.write_all_sys_failure'),
+                        ('pass','optionsteps.remaining output.servicedWrite'))
         for route in ('hostid','rustbox-env hostid','rustbox-primitives hostid','rustbox-primitives rustbox-env hostid'):
             entry,_,args = route.partition(' ')
             if entry==name:
@@ -675,11 +694,13 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        if name not in ('cat','sum'):
+        if name not in ('cat','sum','mcookie'):
             yield 'inventory open','Per-applet review',(('open',''),)*4
 
 
 def info_messages(surfaces):
+    if tuple(surfaces['mcookie'])!=(0,'mcookie\n',''):
+        sys.exit('unexpected mcookie advertisement')
     messages = {}
     for name in help_replay.info_names:
         code,out,err = surfaces[name]
@@ -732,7 +753,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'initusage','catpath','sumpath','words','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
+                     'initusage','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
