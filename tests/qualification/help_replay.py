@@ -6,6 +6,20 @@ from pathlib import Path
 # Digest of the original complete usage message including the final LF.
 usage = 'df31da90cd0298fb3bfdcd2cc6e67d934040bbb11894c168cb1fbef309470ac9'
 
+# Direct commands with an unconditional options -> info entry path.
+info_names = frozenset("""blkid cal capsh cat comm csplit cut dmesg dmidecode factor findmnt
+    free fuser getconf hostid hostname iostat join ldconfig ldd less locate logname lsblk lscpu
+    lsmem lsns lsof lspci lsusb mkswap more mount mountpoint ncal od partx paste pidof pinky
+    pmap pstree ptx rsync run-parts script setpriv shuf ss stat sum sysctl top tr tsort umount
+    updatedb uptime users utmpdump uuidgen uuidparse vi vmstat watch wc which who wipefs zramctl""".split())
+
+
+def check_messages(digests):
+    # Bind the complete, reviewed bytes to each spelling, including shared usage.
+    text = ''.join(f'{name} {digests[name]}\n' for name in sorted(info_names))
+    if hashlib.sha256(text.encode()).hexdigest()!='a6020223fbdb270bdb3e729f8a1047024edb857ed97168a1830def65e6f807af':
+        raise ValueError('changed options help messages')
+
 
 helper_usage = dict.fromkeys(('agetty','getty','logger','syslogd','klogd'),
     b'agetty [-l LOGIN] [BAUD] TTY\nlogger [-t TAG] [-p PRIORITY] [-u SOCKET] [MESSAGE...]\n'
@@ -41,7 +55,8 @@ def init_usage(path,env):
 
 
 def helper_failure(name,number):
-    return f'{name}: write: Linux errno {number}\n'.encode()
+    prefix = '' if name in info_names else name+': '
+    return f'{prefix}write: Linux errno {number}\n'.encode()
 
 
 def exercise(stage):
@@ -63,18 +78,19 @@ def exercise(stage):
                 output = p.stdout or p.stderr
                 codes = []
                 if stream:
+                    exact = name in helper_usage or name in info_names
                     if name in helper_usage and good!=[0,helper_usage[name],b'']:
                         raise ValueError((name,'helper usage',good))
                     for order,number in zip(boundary.schedules(True),(28,32,32,11),strict=True):
                         ok,bad = boundary.paired(cmd,b'',env,stream,True,order)
-                        if name in helper_usage and bad!=[1,b'',helper_failure(name,number)]:
+                        if exact and bad!=[1,b'',helper_failure(name,number)]:
                             raise ValueError((name,order,bad))
                         if (ok!=good or bad[1] or bool(bad[2])!=(stream==1) or
                                 not 0<=bad[0]<126 or os.listdir()):
                             raise ValueError((name,order,ok[0],ok==good,bad[0],bad[1][:40],bad[2][:72]))
                         codes.append(bad[0])
                     valid,rc,out,err,part = boundary.partial(cmd,b'',env,stream,output)
-                    if name in helper_usage and (rc!=1 or err!=helper_failure(name,27)):
+                    if exact and (rc!=1 or err!=helper_failure(name,27)):
                         raise ValueError((name,'helper prefix',rc,err))
                     if (not valid or out or bool(err)!=(stream==1) or part!=output[:1] or os.listdir()):
                         raise ValueError((name,'prefix',rc,out,err,part))
@@ -86,6 +102,8 @@ def exercise(stage):
                         raise ValueError((name,'silent'))
                 if name=='rust-init':
                     init_usage(path,env)
+                if name in info_names:
+                    print('INFOWRITE',stage.parts[1],name,*codes)
                 print('HELPCASE',stage.parts[1],name,stream,p.returncode,hashlib.sha256(path.read_bytes()).hexdigest(),
                       hashlib.sha256(output).hexdigest(),*codes)
             finally:
@@ -128,6 +146,9 @@ def collect(logs,before):
                 wanted.append(f'INITUSAGE {mode} {arg} {code} {digest} 1 1 1 1 1')
         if sorted(extra)!=sorted(wanted):
             raise ValueError(('missing or incorrect rust-init usage results',arch,extra))
+        exact = [line for line in logs[arch] if line.startswith('INFOWRITE ')]
+        if sorted(exact)!=sorted(f'INFOWRITE {m} {n} 1 1 1 1 1' for m in profiles for n in info_names):
+            raise ValueError(('incomplete options help diagnostics',arch))
         for line in logs[arch]:
             if not line.startswith('HELPCASE '):
                 continue
@@ -147,6 +168,9 @@ def collect(logs,before):
             rows[key] = (*key,*before[key],stream,normal,digest,*codes)
     if rows.keys()!=before.keys():
         raise ValueError('missing help results')
+    for arch in arches:
+        for mode in profiles:
+            check_messages({name:rows[arch,mode,name][7] for name in info_names})
     return [rows[key] for key in sorted(rows)]
 
 

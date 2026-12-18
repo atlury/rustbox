@@ -2,7 +2,7 @@
 import csv, hashlib, json, sys
 from pathlib import Path
 from installed_names import arches, profiles, inventory
-from help_replay import collect
+from help_replay import collect, info_names
 
 if len(sys.argv)!=4:
     sys.exit('help_cases.py HELP SWEEP STAGE')
@@ -72,11 +72,18 @@ for name,sites in positions.items():
         bad[arch][i] = (line+' 1' if name=='test' else
                         line.rsplit(' ',1)[0]+(' 2' if line.endswith(' 1') else ' 1'))
     reject(bad,name)
+    if name in info_names:
+        for arch,i in sites:
+            fields = logs[arch][i].split()
+            fields[6] = '0'*64
+            bad[arch][i] = ' '.join(fields)
+        reject(bad,name+' message')
 
 for arch in arches:
     src = logs[arch]
     i, = [i for i,s in enumerate(src) if s.startswith('HELPCASE compact link ')]
-    for marker in ('INITUSAGE compact -h ','INITUSAGE full version ','HELPCASE full rust-init '):
+    for marker in ('INITUSAGE compact -h ','INITUSAGE full version ','HELPCASE full rust-init ',
+                   'INFOWRITE compact ncal ','INFOWRITE full users '):
         offset, = [j for j,s in enumerate(src) if s.startswith(marker)]
         reject({**logs,arch:src[:offset]+[src[offset][:-1]+'0']+src[offset+1:]},arch)
     line = src[i]
