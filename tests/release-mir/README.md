@@ -2610,8 +2610,15 @@ also cover the date environment lookup and the release of the selected
 zone buffer. The shared environment and inherited environment paths
 agree on UTC fallback when no `TZ` is set and loading fails.
 
-Both architectures check [seven theorems](ZonePath.lean.in) and reject
-13 mutations. These include admitting a FIFO, accepting failed metadata,
+The same regular-file gate now covers implicit session, boot-time and
+account inputs. [The reader](zone_path.py) checks all 13 calls in the
+compiled graphs, including the two password lookups in `pinky` and
+the colon parser shared by the ACL tools. Switching any one call to a
+stream read must fail its own witness. The exact graph checks bind the
+calls to their operands. The model does not validate account data.
+
+Both architectures check [nine theorems](ZonePath.lean.in) and reject
+26 mutations. These include admitting a FIFO, accepting failed metadata,
 switching the two modes and losing either buffer release. The check assumes
 kernel pin identity, stable descriptor ownership, returning metadata
 operations and the [session descriptor model](#session-listings).

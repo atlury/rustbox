@@ -475,7 +475,8 @@ four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 envi
 six native session dump and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 410 partial rows cover 11 [map index checks](#map-indices),
+The current inventory adds 14 [uptime option contracts](#uptime) beyond direct help and version.
+The 462 partial rows cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -486,13 +487,13 @@ for `cp` and `mv`, five [move operations](#move-identity),
 48 [parallel encodes](#compression-workers),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
-[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields) and 44
-for [session listings](#session-listings).
+[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields), 44
+for [session listings](#session-listings) and 52 for [implicit account inputs](#implicit-account-inputs).
 All four dimensions remain open on each of these rows. Of the 284
-incomplete inventories in 31 families, 59 have partial rows and 159 have
-no reviewed operations. The remaining 66 names have passing rows and open
+incomplete inventories in 31 families, 69 have partial rows and 150 have
+no reviewed operations. The remaining 65 names have passing rows and open
 inventories. Of those, 57 use the shared help and version parser, seven
-are init aliases and the other two are `rust-init` and `rustbox-fs`.
+are init aliases and one is `rust-init`.
 Historical fixture results remain separate.
 
 ### Terminal commands
@@ -1062,14 +1063,46 @@ input, service of blocked writes and returning clock calls. Clock service
 fault injection, timezone interpretation and a proof of the entire
 formatted line remain open.
 
+### Implicit account inputs
+
+In a private guest, run [the session driver](users_cli.py) with
+`--account-inputs` and `--users-operations`. Replace one implicit file
+at a time with a FIFO. A nonblocking writer detects and releases a
+reader if one connects. Reject any connection even if the command exits
+normally. Check status, both streams, FIFO identity, the restored file
+and the workspace. Use all four invocation routes on each installation.
+
+At `53790b4b`, 352 calls reached a FIFO in place of `/etc/passwd` or
+`/etc/group`. The callers were `ls`, `dir`, `vdir`, `chown`, `chgrp`,
+`install`, `ginstall`, `getfacl`, `setfacl`, `chacl` and `chroot`.
+For a missing operand require the ordinary missing-file error. For
+`chroot`, use a disposable empty account database and require rejection
+of an unknown user. These cases exercise lookups before an error. They
+do not establish successful ownership, ACL or root changes.
+
+Another 96 calls reached a FIFO on the short and long `pinky` paths
+or on the `who` group and kernel boot-time paths. Test the existing
+fallback for unavailable information, a regular `/proc/stat` with
+a known boot time, and an explicit session FIFO at `/etc/group`.
+A write lease on the password file holds a long listing during a
+replacement. The second listing must read the new full name before
+the first resumes and reads the original name.
+
+At `21ff8548` all 352 account checks and 1,424 session checks passed,
+including the 448 former failures. The [reader](users_cases.py) also
+rejected all 1,996 single-line omissions. The [compiled checks](../release-mir/ZonePath.lean.in)
+assume stable descriptor ownership and procfs links, returning metadata
+and regular reads, eventual lease release and service of explicit streams.
+A missing or unreadable optional file can still omit information.
+
 ### Session listings
 
 The [users checks](users_cli.py) run in the disposable guest with an
 unused `/var/run/utmp`. Invoke `--users-operations` for each installation.
 Exercise `users` directly, through `rustbox-env`, through
 `rustbox-primitives` and through both. The [reader](users_cases.py)
-requires 78 results per route plus four for each of the two routes to
-`utmpdump`, with the corresponding executable digests. Require 320 checks per
+requires 87 results per route plus four for each of the two routes to
+`utmpdump`, with the corresponding executable digests. Require 356 checks per
 installation. A literal dash selects a file named `-`. An empty tail after
 `--` selects live input. A write lease stops a named reader after
 pinning. A second reader must return the replacement contents before
