@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -249,6 +249,7 @@ printenv_cases.check(sweep,binaries)
 context_cases.check(sweep,binaries)
 radix_cases.check(sweep,binaries)
 echo_cases.check(sweep,binaries)
+decimal_cases.check(sweep,binaries)
 hexfloat_cases.check(sweep,binaries)
 sleep_cases.check(sweep,binaries)
 compression_cases.check(sweep,binaries)
@@ -444,6 +445,11 @@ for name,group in sorted(rows.items()):
         regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
     if name=='sed':
         regular.append('9 branch input checks')
+    if name in decimal_cases.entries:
+        regular.append('complete decimal fields after leading zeros and large exponents')
+    if name in ('flock','rustbox-env','rustbox-primitives'):
+        race += ' + contended decimal lock wait with a separate file description'
+        progress += ' + lock acquired after an observed retry and peer release'
     if name in sleep_cases.entries:
         regular.append('56 sleep checks across four routes')
         fault += ' + wait EIO, invalid arguments and zero suppression'

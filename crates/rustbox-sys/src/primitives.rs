@@ -480,7 +480,7 @@ impl Sys {
     pub fn nanosleep(&self, secs: u64, nsecs: u32) -> Result<(), i32> {
         let mut req = libc::timespec {
             tv_sec: secs.min(i64::MAX as u64) as i64,
-            tv_nsec: nsecs.into(),
+            tv_nsec: if secs > i64::MAX as u64 { 999_999_999 } else { nsecs.into() },
         };
         loop {
             let mut left = MaybeUninit::<libc::timespec>::uninit();

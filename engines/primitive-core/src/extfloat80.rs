@@ -345,59 +345,48 @@ pub fn parse_f80(input: &[u8], dec_pt: u8) -> Option<ParsedFloat> {
     let start_num = i;
     let mut saw_digit = false;
     let mut any_nonzero = false;
-    let mut seen_dot = false;
-    let mut buf = Vec::with_capacity(32);
+    let mut point = None;
     while i < input.len() {
         let b = input[i];
         if b.is_ascii_digit() {
             saw_digit = true;
-            if b != b'0' {
-                any_nonzero = true;
-            }
-            if buf.len() < 800 {
-                buf.push(b);
-            } else if !seen_dot {
-                buf.push(b'0');
-            }
-            i += 1;
-        } else if !seen_dot && b == dec_pt {
-            seen_dot = true;
-            buf.push(b'.');
-            i += 1;
+            any_nonzero |= b != b'0';
+        } else if point.is_none() && b == dec_pt {
+            point = Some(i - start_num);
         } else {
             break;
         }
+        i += 1;
     }
     if !saw_digit {
-        let _ = start_num;
         return None;
     }
-    if i < input.len() && (input[i] == b'e' || input[i] == b'E') {
+    if i < input.len() && matches!(input[i], b'e' | b'E') {
         let saved = i;
         i += 1;
-        let exp_sign = if i < input.len() && (input[i] == b'+' || input[i] == b'-') {
-            let s = input[i];
+        if i < input.len() && matches!(input[i], b'+' | b'-') {
             i += 1;
-            Some(s)
-        } else {
-            None
-        };
+        }
         if i < input.len() && input[i].is_ascii_digit() {
-            let mut e_val = 0i32;
             while i < input.len() && input[i].is_ascii_digit() {
-                e_val = e_val.saturating_mul(10).saturating_add(i32::from(input[i] - b'0')).min(100_000);
                 i += 1;
             }
-            buf.push(b'e');
-            if exp_sign == Some(b'-') {
-                buf.push(b'-');
-            }
-            buf.extend_from_slice(format!("{e_val}").as_bytes());
         } else {
             i = saved;
         }
     }
-    let s = core::str::from_utf8(&buf).ok()?;
+    // A length limit on raw digits can discard even the first significant
+    // digit. Borrow the full field unless its radix point needs translation.
+    let field = input.get(start_num..i)?;
+    let mut translated;
+    let bytes = if let Some(offset) = point && dec_pt != b'.' {
+        translated = field.to_vec();
+        *translated.get_mut(offset)? = b'.';
+        translated.as_slice()
+    } else {
+        field
+    };
+    let s = core::str::from_utf8(bytes).ok()?;
     let mag: f64 = s.parse().ok()?;
     let range_error = (any_nonzero && mag == 0.0) || mag.is_infinite();
     Some(ParsedFloat {

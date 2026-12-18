@@ -50,4 +50,4 @@ def validate(arch, files, out):
     scope = ("append_char_for_error detect_locale extfloat80 format_extfloat format_hex_float "
              "format_version_authors is_prime_u64 operand2sig parse_f80 parse_getopt_long quote_with_options "
              "render_echo sig2str strsignal unicode_char_width wc_core").split()
-    return certify(arch, out, files, "coretools", "CoreTools", "CoreToolsConstants", crates, 39, names, scope=scope)
+    return certify(arch, out, files, "coretools", "CoreTools", "CoreToolsConstants", crates, 38, names, scope=scope)

@@ -1,5 +1,4 @@
 """Run duration accumulation and the wait loop against scripted service replies."""
-import argparse
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
@@ -18,10 +17,6 @@ def function(file,name,indent=''):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--saturation',action='store_true',
-                        help='also require saturation of requests outside the signed seconds range')
-    options = parser.parse_args()
     add = function('engines/primitive-core/src/sleep.rs','add_sleep_durations')
     wait = function('crates/rustbox-sys/src/primitives.rs','nanosleep','    ')
     with TemporaryDirectory() as tmp:
@@ -32,7 +27,7 @@ def main():
             print('overflow-checks='+checked,flush=True)
             run(['rustc','--edition=2024','-O','-C','overflow-checks='+checked,src,'-o',d/'wait'],
                 timeout=120,check=True)
-            run([d/'wait',*(['--saturation'] if options.saturation else [])],timeout=30,check=True)
+            run([d/'wait'],timeout=30,check=True)
 
 
 HARNESS = r"""
@@ -83,7 +78,6 @@ fn ns((s,n):(u64,u32)) -> u128 { s as u128 * BILLION + n as u128 }
 fn pair(total:u128) -> (u64,u32) { ((total/BILLION) as u64,(total%BILLION) as u32) }
 
 fn main() {
-    let extended = std::env::args().any(|arg| arg=="--saturation");
     let mut sums = 0;
     let mut traces = 0;
     let limit = ns((u64::MAX,999_999_999));
@@ -104,7 +98,6 @@ fn main() {
                 sums+=1;
             }
         }
-        if !extended && a.0>i64::MAX as u64 { continue; }
         for n in [0,1,2,7,32,1024] {
             for terminal in [0,1,5,11,14,22,75] {
                 let mut remaining = ns(a).min(ns((i64::MAX as u64,999_999_999)));
@@ -130,7 +123,7 @@ fn main() {
             }
         }
     }
-    assert_eq!((sums,traces),(160380,if extended { 2268 } else { 1512 }));
+    assert_eq!((sums,traces),(160380,2268));
     println!("{sums} sums and {traces} wait traces passed");
 }
 """

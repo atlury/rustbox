@@ -24,6 +24,13 @@ def nanos : List Nat := @nanos@
 def total (fits : Bool) : Trace := @total@
 def wait (ok interrupted : Bool) : Trace := @wait@
 
+def maxSec : Nat := @maxSec@
+def threshold : Nat := @threshold@
+def maxSub : Nat := @maxSub@
+def request (large : Bool) : Trace := @request@
+def clipped (s n : Nat) : Nat :=
+  min s maxSec * 1000000000 + if request (decide (s > threshold)) = [.saturate,.call] then maxSub else n
+
 theorem floatArg : ∀ ok complete dot, printing ok complete dot =
     if dot || (ok && complete) then [.parse,.result] else [.parse,.retry,.result] := by decide
 
@@ -63,6 +70,26 @@ theorem sumDuration : nanos = [1000000000,1000000000] ∧
 theorem carry (a b : Nat) (small : a < 1000000000) (other : b < 1000000000) :
     a + b < 2^32 ∧ (a+b)/1000000000 ≤ 1 ∧ (a+b)%1000000000 < 1000000000 ∧
     (a+b)/1000000000 * 1000000000 + (a+b)%1000000000 = a+b := by omega
+
+theorem waitLimit : maxSec = 9223372036854775807 ∧ threshold = maxSec ∧ maxSub = 999999999 ∧
+    request true = [.saturate,.call] ∧ request false = [.value,.call] := by decide
+
+theorem saturation (s n : Nat) (normalized : n < 1000000000) :
+    clipped s n = min (s*1000000000+n) 9223372036854775807999999999 := by
+  by_cases huge : s > threshold
+  · simp only [clipped,decide_eq_true huge,waitLimit.2.2.2.1,ite_true]
+    unfold threshold at huge
+    unfold maxSec maxSub
+    omega
+  · simp only [clipped,decide_eq_false huge,waitLimit.2.2.2.2]
+    unfold threshold at huge
+    simp [maxSec]
+    omega
+
+theorem ordered (s n t m : Nat) (ns : n < 1000000000) (ms : m < 1000000000)
+    (h : s*1000000000+n ≤ t*1000000000+m) : clipped s n ≤ clipped t m := by
+  rw [saturation s n ns, saturation t m ms]
+  omega
 
 theorem nanosleep : ∀ ok interrupted, wait ok interrupted =
     if ok then [.call,.done] else if interrupted then [.call,.error,.remaining,.replace,.again]

@@ -93,6 +93,22 @@ with TemporaryDirectory() as tmp:
             check(root,'incomplete sleep evidence '+arch)
         for item in root.iterdir():
             item.unlink()
+        log = arch+'-decimal.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('DECIMAL '+arch+' compact m4 m4 ',
+                       'DECIMAL '+arch+' full rustbox-primitives rustbox-primitives ',
+                       'printf 0-values pass','seq 1-one pass','seq 3-end pass','m4 values pass',
+                       'timeout 1-padded pass','sleep 2-wait-padded pass','watch 3-half pass',
+                       'flock 0-padded pass','flock 2-plain pass','sleep 1-wait-plain pass'):
+            if marker not in source:
+                sys.exit('missing decimal marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete decimal evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-hexfloat.log'
         for item in sweep.iterdir():
             if item.name!=log:

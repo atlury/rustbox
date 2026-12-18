@@ -25,11 +25,15 @@ def extract(c):
     require(c['pause'][65][0],'_80 = copy ((_75 as Err).0: i32);')
     require(c['pause'][65][1],'_85 = core::option::Option::<i32>::Some(copy _80);')
     reason, = re.findall(r'_86 = const b"([a-z ]+)" as &',c['pause'][65][2])
-    call('nanosleep',5,'syscall(')
-    call('nanosleep',11,'::assume_init(')
+    call('nanosleep',0,'<u64 as Ord>::min(copy _2,')
+    require(c['nanosleep'][1][1].startswith('_8 = Gt(copy _2, '),True)
+    call('nanosleep',3,'<u32 as Into<i64>>::into(move _3)')
+    require(c['nanosleep'][4][0],'_4 = timespec { tv_sec: move _5, tv_nsec: move _7 };')
+    call('nanosleep',7,'syscall(')
+    call('nanosleep',13,'::assume_init(')
     call('sumDuration',1,'::checked_add')
     require(c['pause'][50][0],'_40 = const false;')
-    require(c['nanosleep'][12][0],'_4 = move _14;')
+    require(c['nanosleep'][14][0],'_4 = move _15;')
     def num(name,pc,kind,i=-1):
         value, = re.findall(r'const (\d+)_'+kind,c[name][pc][i])
         return value
@@ -61,9 +65,13 @@ def extract(c):
                        {57:'report',63:'sleep',67:'report'},35,{58:'[.fail]',69:'[.fail]',71:'[.done]'}),
         nanos=list_([num('sumDuration',0,'u32',3),num('sumDuration',1,'u32',0)]),
         total=project(c['sumDuration'],{3:'fits'},{5:'saturate',6:'result'},3),
-        wait=project(c['nanosleep'],{6:('ok',0,1),9:('interrupted',4,0)},
-                     {5:'call',7:'done',8:'error',10:'fail',11:'remaining',12:'replace'},4,
-                     {3:'[.again]'}))
+        maxSec=num('nanosleep',0,'u64'),
+        threshold=num('nanosleep',1,'u64',1),
+        maxSub=num('nanosleep',2,'i64',0),
+        request=project(c['nanosleep'],{1:'large'},{2:'saturate',3:'value'},0,{4:'[.call]'}),
+        wait=project(c['nanosleep'],{8:('ok',0,1),11:('interrupted',4,0)},
+                     {7:'call',9:'done',10:'error',12:'fail',13:'remaining',14:'replace'},6,
+                     {5:'[.again]'}))
 
 
 def validate(arch,files,out):
@@ -82,7 +90,7 @@ def validate(arch,files,out):
             more = {k:(m,'pause' if n=='sleep' else n) for k,(m,n) in more.items()}
         c.update(code)
         hits.update(more)
-    require('syscall(const '+('101' if arch=='aarch64' else '35')+'_i64,' in c['nanosleep'][5][-1],True)
+    require('syscall(const '+('101' if arch=='aarch64' else '35')+'_i64,' in c['nanosleep'][7][-1],True)
     verify(arch,out,'DurationPath',c,hits,extract,'floatArg',changes)
     return hits
 
@@ -115,7 +123,12 @@ changes = (
     ('pause',64,'bb65','bb70','finish true false true true = [.sleep,.report,.fail]'),
     ('sumDuration',3,'bb5','bb6','total false = [.saturate]'),
     ('sumDuration',(1,0),'1000000000','100000000','nanos = [1000000000,1000000000]'),
-    ('nanosleep',6,'bb8','bb7','wait false false = [.call,.error,.fail]'),
-    ('nanosleep',9,'bb11','bb10','wait false true = [.call,.error,.remaining,.replace,.again]'),
-    ('nanosleep',9,'bb10','bb11','wait false false = [.call,.error,.fail]'),
-    ('nanosleep',12,'bb3','bb13','wait false true = [.call,.error,.remaining,.replace,.again]'))
+    ('nanosleep',0,'9223372036854775807','9223372036854775806','maxSec = 9223372036854775807'),
+    ('nanosleep',(1,1),'9223372036854775807','9223372036854775806','threshold = 9223372036854775807'),
+    ('nanosleep',1,'bb2','bb3','clipped 9223372036854775808 0 = 9223372036854775807999999999'),
+    ('nanosleep',1,'bb3','bb2','clipped 9223372036854775807 0 = 9223372036854775807000000000'),
+    ('nanosleep',(2,0),'999999999','0','clipped 9223372036854775808 0 = 9223372036854775807999999999'),
+    ('nanosleep',8,'bb10','bb9','wait false false = [.call,.error,.fail]'),
+    ('nanosleep',11,'bb13','bb12','wait false true = [.call,.error,.remaining,.replace,.again]'),
+    ('nanosleep',11,'bb12','bb13','wait false false = [.call,.error,.fail]'),
+    ('nanosleep',14,'bb5','bb15','wait false true = [.call,.error,.remaining,.replace,.again]'))

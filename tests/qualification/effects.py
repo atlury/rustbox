@@ -67,6 +67,12 @@ if sys.argv[2:]==['--sleep-operations']:
     print('PAUSE_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--decimal-operations']:
+    import decimal_cli
+    decimal_cli.check(stage,workspace,files,snapshot,record,env)
+    print('DECIMAL_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--hexfloat-operations']:
     import hexfloat_cli
     hexfloat_cli.check(stage,workspace,files,snapshot,record,env)

@@ -1,0 +1,47 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | test | digit | point | advance | again | stop | rollback | slice | clone
+  | locate | replace | parse | fail
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def scan (more digit first sep : Bool) : Trace := @scan@
+def exp (more digit : Bool) : Trace := @exp@
+def power (more digit : Bool) : Trace := @power@
+def select (valid point dot found : Bool) : Trace := @select@
+def steps : List Nat := @steps@
+def limit (cursor : Nat) : Nat := @limit@
+def dot : Nat := @dot@
+
+theorem parseExtended : ∀ more digit first sep, scan more digit first sep =
+    if !more then [.stop] else if digit then [.test,.digit,.advance,.again]
+    else if first && sep then [.test,.point,.advance,.again] else [.test,.stop] := by decide
+
+theorem exponent : (∀ more digit, exp more digit =
+    if more && digit then [.again] else [.rollback,.stop]) ∧
+    ∀ more digit, power more digit =
+    if !more then [.stop] else if digit then [.test,.advance,.again] else [.test,.stop] := by decide
+
+theorem separator : dot = 46 ∧ ∀ valid point ordinary found, select valid point ordinary found =
+    if !valid then [.slice,.fail] else if !point || ordinary then [.slice,.parse]
+    else if found then [.slice,.clone,.locate,.replace,.parse] else [.slice,.clone,.locate,.fail] := by decide
+
+theorem completeField (xs : List UInt8) (start : Nat) :
+    xs.take (limit (start+xs.length) - start) = xs := by simp [limit]
+
+theorem afterPadding (n : Nat) : limit (n+1) = n+1 ∧ limit (n+1)>n := by
+  unfold limit
+  omega
+
+theorem offset (start i finish : Nat) (a : start ≤ i) (b : i < finish) :
+    i-start < limit finish-start ∧ start+(i-start) = i := by
+  unfold limit
+  omega
+
+theorem progress : steps = [1,1,1,1] ∧ ∀ i n : Nat, i < n →
+    i+1 ≤ n ∧ n-(i+1) < n-i := by
+  constructor
+  · decide
+  · intros; omega

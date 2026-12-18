@@ -17,7 +17,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import output_path, port_paths, primitive_bytes, startup
-import hexfloat_path, duration_path
+import decimal_path, hexfloat_path, duration_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -32,7 +32,7 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -74,30 +74,39 @@ def families(names):
     return result
 
 
-def hexadecimal_fractions(name):
+def numeric_fields(name):
+    digits = ' '.join('decimalpath.'+lemma for lemma in
+                      'parseExtended exponent separator completeField afterPadding offset'.split())
     parser = ' '.join('hexfloatpath.'+lemma for lemma in
                       'parseExtended separator expScan scaleStep invariant leading capacity power'.split())
     for applet,wrapper,caller in (
             ('printf','rustbox-text','floatArg'), ('seq','rustbox-text','scanArg'),
             ('m4',None,'format'), ('sleep','rustbox-env','pause sumDuration carry'),
-            ('timeout','rustbox-env','duration'), ('watch','rustbox-env','watch')):
+            ('timeout','rustbox-env','duration'), ('watch','rustbox-env','watch'),
+            ('flock','rustbox-env','')):
         routes = [(applet,)]
         if wrapper:
             routes.extend([(wrapper,applet),('rustbox-primitives',applet),
                            ('rustbox-primitives',wrapper,applet)])
         if wrapper=='rustbox-env':
             caller += ' sleep localeTime fallback'
-            if applet=='watch':
+            if applet in ('watch','flock'):
                 caller += ' plainTime'
         consumer = ' '.join('durationpath.'+lemma for lemma in caller.split())
-        faults,progress = consumer,'hexfloatpath.progress'
+        faults,retry = consumer,''
         if applet=='sleep':
             faults += ' durationpath.nanosleep'
-            progress += ' durationpath.finiteService'
+            retry = ' durationpath.finiteService'
         for entry,*args in routes:
-            if entry==name:
+            if entry!=name:
+                continue
+            yield ' '.join((*args,'decimal fields')),'Decimal fields',(
+                ('open',digits+' '+consumer),('open',''),
+                ('open','decimalpath.separator '+faults),
+                ('open','decimalpath.progress'+retry))
+            if applet!='flock':
                 yield ' '.join((*args,'hexadecimal fractions')),'Hexadecimal fractions',(
-                    ('open',parser+' '+consumer),('open',''),('open',faults),('open',progress))
+                    ('open',parser+' '+consumer),('open',''),('open',faults),('open','hexfloatpath.progress'+retry))
 
 
 def echo_operations(prefix):
@@ -350,11 +359,12 @@ def contracts(name,covered):
             entry,*args = route.split()
             if entry==name:
                 yield ' '.join((*args,'wait and cancellation')),'Sleep waits',(
-                    ('open','durationpath.pause durationpath.sumDuration durationpath.carry'),
+                    ('open','durationpath.pause durationpath.sumDuration durationpath.carry '
+                            'durationpath.waitLimit durationpath.saturation durationpath.ordered'),
                     ('open',''),
                     ('open','durationpath.waitError durationpath.nanosleep durationpath.pause'),
                     ('open','durationpath.finiteService durationpath.nanosleep'))
-        yield from hexadecimal_fractions(name)
+        yield from numeric_fields(name)
         if name in radix_cases.entries:
             for applet,selectors in radix_cases.formats.items():
                 for route in ((applet,),('rustbox-encode',applet),('rustbox-primitives',applet),
@@ -452,7 +462,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'hexfloatpath','durationpath',
+                     'decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
