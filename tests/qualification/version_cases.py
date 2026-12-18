@@ -3,7 +3,7 @@ import csv, hashlib
 from pathlib import Path
 import sys
 import advertised
-from installed_names import arches, inventory
+from installed_names import arches, inventory, damaged_aliases
 import versions
 
 if len(sys.argv)!=4:
@@ -54,8 +54,8 @@ for name in sorted(versions.banners):
 
 for arch in arches:
     original = logs[arch]
-    for marker in ('ALIAS full init ','ALIAS compact sbin/init ','ALIAS full bin/mount '):
-        reject({**logs,arch:[s for s in original if not s.startswith(marker)]},marker)
+    for damaged in damaged_aliases(original):
+        reject({**logs,arch:damaged},arch)
     i, = [i for i,s in enumerate(original) if s.startswith('VERSION compact false ')]
     line = original[i]
     prefix,digest = line.rsplit(' ',1)

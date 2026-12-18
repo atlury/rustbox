@@ -18,6 +18,14 @@ suites = {
 positive = set(suites) | set('output bytes child format value effect decode lines process roundtrip success'.split())
 
 
+def damaged_aliases(lines):
+    """Remove, duplicate or corrupt each boot path observation independently."""
+    for i,line in enumerate(lines):
+        if line.startswith('ALIAS '):
+            for replacement in ([],[line,line],[line+'0']):
+                yield lines[:i]+replacement+lines[i+1:]
+
+
 def inventory(stage):
     files = {}
     result = {}
