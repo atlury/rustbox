@@ -52,7 +52,7 @@ for name,ordinary in {
                 'repeated names','missing names','option order'],
     'pwd':['default','--physical','--logical','last option','POSIX option order',
            'ignored operands','directory unavailable'],
-    'tty':['terminal name','nonterminal','--silent','--quiet','name unavailable'],
+    'tty':['terminal name','nonterminal','--silent','--quiet','name unavailable','probe failure'],
     'yes':['default line','operand lines','literal operands','POSIX option order'],
     'sync':['all filesystems','--file-system without operands','file','--data','--file-system'],
     'arch':['machine'],
@@ -96,6 +96,14 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
 complete_names = {name for name,_ in passed} | {'nproc','echo','clear'}
+for cmd,wrapper in (('pwd','rustbox-fs'),('tty','rustbox-env'),
+                    ('printenv','rustbox-env'),('yes','rustbox-text')):
+    for op in [op for name,op in passed if name==cmd]:
+        passed.add((wrapper,cmd+' '+op))
+        passed.add(('rustbox-primitives',cmd+' '+op))
+        passed.add(('rustbox-primitives',wrapper+' '+cmd+' '+op))
+partial.update({('stty','sane'),('rustbox-env','stty sane'),('rustbox-primitives','stty sane'),
+                ('rustbox-primitives','rustbox-env stty sane')})
 for cmd in ('clear','reset'):
     for entry in (cmd,'rustbox-primitives'):
         prefix = '' if cmd==entry else cmd+' '
@@ -125,8 +133,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=797 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=207 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=910 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=316 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -160,7 +168,7 @@ with TemporaryDirectory() as tmp:
         'confine lookup installed presentCount nproc sparse independent cpuInput quotaCount hierarchy '
         'positive cpuLimit minimum maximumMode threads rounding ancestors progress bounds cli strict digitStep saturated').split())
     controls.extend(('terminalpath',claim) for claim in (
-        'console bytes clearCLI isolation stopped bound atomicSize').split())
+        'console bytes clearCLI isolation stopped bound atomicSize rawState setTerm').split())
     controls.extend(('userspath',claim) for claim in (
         'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())
     controls.extend(('lognamepath',claim) for claim in (
@@ -179,7 +187,7 @@ with TemporaryDirectory() as tmp:
         'printenv getopt dispatch quoteStyle visit eachEnv vars key publication bounded selected failedPrefix').split())
     controls.extend(('contextpath',claim) for claim in (
         'pwd pwdOptions lastFlag logical lookupOrder dot scanBound cwd retryBound confine terminal '
-        'ttyOptions tty quietNameIndependent').split())
+        'ttyOptions tty quietNameIndependent window probeStdin probeError').split())
     controls.extend(('radixpath',claim) for claim in 'encodeStream decodeStream normalize feeds codec selectors feed32 emit32 foreign32 update bound32 bound85 carryBound transform wholeInput wholeOutput'.split())
     controls.extend(('yespath',claim) for claim in (
         'yes writing repeated joined contents copiesBound copyLength productive streamPrefix growth').split())

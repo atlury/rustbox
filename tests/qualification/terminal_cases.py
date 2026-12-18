@@ -3,6 +3,9 @@ import sys
 
 
 def cases(name):
+    if name=='stty':
+        yield from ('read','set','sane','sane-high')
+        return
     if name=='reset':
         yield 'short'
     yield from ('empty dash operand long abbrev upper byte twice extra after many diagnostic both').split()
@@ -31,10 +34,14 @@ def check(sweep,binaries):
         for mode in ('full','compact'):
             expected.append('BEGIN '+mode)
             digest = binaries[arch,mode,'rustbox-primitives']
-            for i,entry in enumerate(('clear','rustbox-primitives','reset','rustbox-primitives')):
+            routes = [('clear','clear'),('clear','rustbox-primitives'),
+                      ('reset','reset'),('reset','rustbox-primitives'),
+                      ('stty','stty'),('stty','rustbox-env'),
+                      ('stty','rustbox-primitives'),('stty','rustbox-primitives')]
+            for i,(name,entry) in enumerate(routes):
                 expected.append(f'TERMINAL {arch} {mode} {i} {entry} {digest}')
-                expected.extend(f'EFFECT terminal {i}-{label} pass' for label in cases('clear' if i<2 else 'reset'))
-            expected.extend(['TERMINAL_OPERATIONS 390 0','END '+mode])
+                expected.extend(f'EFFECT terminal {i}-{label} pass' for label in cases(name))
+            expected.extend(['TERMINAL_OPERATIONS 406 0','END '+mode])
         actual = (sweep/f'{arch}-terminal.log').read_text().splitlines()
         if [line.rstrip() for line in actual if line.strip()]!=expected+['WAVE_PASS']:
             sys.exit('incomplete terminal command evidence '+arch)

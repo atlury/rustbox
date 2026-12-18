@@ -165,7 +165,8 @@ def yes_cases():
                 yield f'{route}-{label}-{n}'
         for label in ('both-line','both-help','both-version','both-invalid','close','drain','signal','nonblock'):
             yield f'{route}-{label}'
-    yield from ('invalid-pressure','help-pressure','version-pressure')
+        for flag in ('invalid','help','version'):
+            yield f'{route}-{flag}-pressure'
 
 
 def sync_cases():
@@ -231,7 +232,7 @@ for arch in ('aarch64','x86_64'):
         digest = binaries[arch,mode,'rustbox-primitives']
         expected.extend(['BEGIN '+mode,f'YES {arch} {mode} rustbox-primitives {digest}'])
         expected.extend('EFFECT yes '+case+' pass' for case in yes_cases())
-        expected.extend(['YES_OPERATIONS 255 0','END '+mode])
+        expected.extend(['YES_OPERATIONS 264 0','END '+mode])
     log = (sweep/f'{arch}-yes.log').read_text().splitlines()
     if [s.rstrip() for s in log if s.strip()]!=expected+['WAVE_PASS']:
         sys.exit('incomplete yes evidence '+arch)
@@ -453,13 +454,17 @@ for name,group in sorted(rows.items()):
     if name in ('flock','rustbox-env','rustbox-primitives'):
         race += ' + contended decimal lock wait with a separate file description'
         progress += ' + lock acquired after an observed retry and peer release'
+    if name in ('stty','rustbox-env','rustbox-primitives'):
+        regular.append('stty sane across all 36 terminal state bytes')
+        fault += ' + refused stty sane read and update preserve terminal settings'
     if name in ('clear','reset','rustbox-primitives'):
         regular.append('terminal command bytes, rejection grammar and raw pseudoterminal output')
         race += ' + separate replies and two blocked writers sharing one pipe'
         fault += ' + all output and rejection prefixes, sink failures and both SIGPIPE dispositions'
         progress += ' + blocked, nonblocking and disconnected terminal command writers'
         if name!='clear':
-            regular.append('reset restores canonical mode, signals and echo before output')
+            regular.append('reset applies sane and preserves unrelated terminal fields before output')
+            fault += ' + failed reset probe, read or set leaves attributes unchanged'
     if name in ('users','rustbox-env','rustbox-primitives'):
         regular.append('sorted live and named session listings with duplicates')
         race += ' + users readers during fragmented input and replacement after the scan'
@@ -491,20 +496,20 @@ for name,group in sorted(rows.items()):
         race += ' + separate affinity and quota samples before and after blocked nproc writes'
         fault += ' + invalid nproc options, unavailable CPU data, short writes and lost diagnostics'
         progress += ' + bounded CPU samples, independent caller and fair ProcessorSample model'
-    if name=='printenv':
+    if name in ('printenv','rustbox-env','rustbox-primitives'):
         regular.append('468 environment, selection, display and delivery checks')
         race += ' + independent environments while output blocked'
         fault += ' + bounded address space, failed sinks and retained short writes'
         progress += ' + serviced record writes and fair Printenv model'
-    if name=='pwd':
+    if name in ('pwd','rustbox-fs','rustbox-primitives'):
         regular.append('384 physical, logical and diagnostic checks')
         race += ' + rename before lookup and during delivery, independent peer'
         fault += ' + missing directory, overlong path and retained short writes'
         progress += ' + bounded getcwd retry and fair ContextRead model'
-    if name=='tty':
-        regular.append('304 terminal, silent and diagnostic checks')
+    if name in ('tty','rustbox-env','rustbox-primitives'):
+        regular.append('332 terminal, silent and diagnostic checks')
         race += ' + distinct pseudo-terminal and nonterminal callers while output blocked'
-        fault += ' + missing terminal name, failed diagnostic and retained short writes'
+        fault += ' + failed terminal probe, missing terminal name, failed diagnostic and retained short writes'
         progress += ' + no input consumed and fair ContextRead model'
     if name in radix_cases.entries:
         regular.append('complete and split fixed-width groups through direct and nested dispatch')
@@ -520,8 +525,8 @@ for name,group in sorted(rows.items()):
             fault += ' + encode and decode ENOSPC, malformed input'
             if name=='basenc':
                 fault += ', Z85 and URL prefix preservation, Base58 size limit'
-    if name=='yes':
-        regular.append('255 prefix, information and fault checks')
+    if name in ('yes','rustbox-text','rustbox-primitives'):
+        regular.append('264 prefix, information and fault checks')
         race += ' + isolated peer fails while writer is stalled'
         fault += ' + both streams failing, zero to 16387 byte caps, EAGAIN and both SIGPIPE dispositions'
         progress += ' + reader resumes for 20003 bytes, growth per successful write'

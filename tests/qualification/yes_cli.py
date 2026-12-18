@@ -104,8 +104,8 @@ def check(stage,workspace,files,snapshot,record,env):
                         ok &= reader.read()==pad
                     ok &= (job.returncode,err)==expected.get(order,(1,message('Broken pipe')))
                     result(order,ok,(job.returncode,err,peer.returncode,peer.stderr))
-        standard_cli.pressure([stage/'yes','-x'],standard_cli.error('yes',"invalid option -- 'x'"),env,2)
-        record('yes','invalid-pressure',before==snapshot(),None)
-        for word,expected in [('help',HELP),('version',VERSION)]:
-            standard_cli.pressure([stage/'yes','--'+word],expected,env,1)
-            record('yes',word+'-pressure',before==snapshot(),word)
+            standard_cli.pressure(cmd+['-x'],standard_cli.error('yes',"invalid option -- 'x'"),env,2,applet='yes')
+            result('invalid-pressure',True,None)
+            for word,expected in [('help',HELP),('version',VERSION)]:
+                standard_cli.pressure(cmd+['--'+word],expected,env,1,applet='yes')
+                result(word+'-pressure',True,word)

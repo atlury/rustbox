@@ -147,6 +147,7 @@ with TemporaryDirectory() as tmp:
                        'terminal 0-short-pty pass','terminal 1-default-10 pass','terminal 2-sane pass',
                        'terminal 3-sane-failed-write pass','terminal 2-invalid-27 pass','terminal 1-shared pass',
                        'terminal 2-probe pass','terminal 3-read pass','terminal 2-set pass',
+                       'terminal 4-sane pass','terminal 5-read pass','terminal 6-set pass','terminal 7-sane-high pass',
                        'terminal 0-invalid-signal pass','terminal 3-default-nonblock pass'):
             if marker not in source:
                 sys.exit('missing terminal command marker '+marker)
@@ -273,7 +274,8 @@ with TemporaryDirectory() as tmp:
         source = (sweep/log).read_text()
         for marker in ('YES '+arch+' compact rustbox-primitives ', 'EFFECT yes 0-help pass',
                        'EFFECT yes 1-line4096-8192 pass','EFFECT yes 2-both-line pass',
-                       'EFFECT yes 3-drain pass','EFFECT yes 0-nonblock pass'):
+                       'EFFECT yes 3-drain pass','EFFECT yes 0-nonblock pass',
+                       'EFFECT yes 2-invalid-pressure pass','EFFECT yes 3-version-pressure pass'):
             (root/log).write_text(source.replace(marker,marker+'X',1))
             check(root,'incomplete yes evidence '+arch)
         for item in root.iterdir():

@@ -115,6 +115,8 @@ def terminal_commands(command,prefix):
     parser = 'terminalpath.console terminalpath.bytes ports.normalExit'
     if clear:
         parser += ' terminalpath.clearCLI'
+    else:
+        parser += ' contextpath.window contextpath.probeStdin'
     for op in (['--help','default','-x','invalid arguments'] if clear else
                ['--help','default','invalid arguments']):
         invalid = op=='invalid arguments'
@@ -127,12 +129,14 @@ def terminal_commands(command,prefix):
         failed = 'ports.normalExit file-results.write_all_sys_failure '+output
         if clear and op in ('default','-x'):
             failed += ' terminalpath.stopped'
+        if not clear and op=='default':
+            failed += ' terminalpath.console contextpath.window contextpath.probeStdin terminalpath.rawState terminalpath.setTerm'
         yield prefix+op,'Terminal commands',(
             (status,parser+' '+output),(status,race),(status,failed),
             (status,'terminalpath.bound output.servicedWrite file-results.write_all_sys_bound'))
 
 
-def echo_operations(prefix):
+def echo_operations():
     driver = 'echopath.driver echopath.posix'
     render = 'echopath.echoFlag echopath.flags echopath.echo echopath.scan'
     controls = 'echopath.controlsMap echopath.fallback'
@@ -142,14 +146,14 @@ def echo_operations(prefix):
                'hexadecimal escapes','unknown and trailing escapes'):
         info = op in ('--help','--version')
         parser = driver if info else ' '.join((driver,render,controls,digits))
-        yield prefix+op,'Echo output',(
+        yield op,'Echo output',(
             ('pass',parser+' output.portStreams ports.portExit'),
             ('pass','echopath.posix output.scheduledReplies output.booleanIsolation'),
             ('pass','echopath.driver output.portDiagnostic ports.portExit file-results.write_all_sys_failure'),
             ('pass','echopath.driver echopath.progress output.servicedWrite file-results.write_all_sys_bound'))
 
 
-def processor_counts(prefix):
+def processor_counts():
     # The dispatch reader checks the named handler, confinement request,
     # forwarded arguments and status for all four routes. Keep a separate
     # contract for each spelling, even when the callee claims coincide.
@@ -176,7 +180,7 @@ def processor_counts(prefix):
             ('unavailable count',installed+' '+available)):
         paths = ' '.join(filter(None,(samples if logic else '',logic)))
         writes = 'standardpath.send standardpath.emit output.portStreams' if op not in ('invalid arguments','unavailable count') else ''
-        yield prefix+op,'Processor counts',(
+        yield op,'Processor counts',(
             ('pass',' '.join((parsed,paths,writes)).strip()),
             ('pass',('output.scheduledReplies output.booleanIsolation processorspath.confine '+logic).strip()),
             ('pass',('standardpath.diagnose output.portDiagnostic file-results.write_all_sys_failure '+parsed+' '+paths+' '+writes).strip()),
@@ -222,9 +226,9 @@ def contracts(name,covered):
     elif name=='clear':
         yield from terminal_commands('clear','')
     elif name=='echo':
-        yield from echo_operations('')
+        yield from echo_operations()
     elif name=='nproc':
-        yield from processor_counts('')
+        yield from processor_counts()
     elif name=='printenv':
         scope = 'Environment output'
         parsed = ('standardpath.getopt standardpath.equalsByte standardpath.startsWith '
@@ -256,7 +260,7 @@ def contracts(name,covered):
                    'standardpath.longSelection standardpath.longFlag standardpath.shortFlag '
                   'contextpath.confine contextpath.'+name+'Options')
         if name=='tty':
-            parsed += ' standardpath.parse contextpath.terminal'
+            parsed += ' standardpath.parse contextpath.terminal contextpath.window contextpath.probeStdin contextpath.probeError'
         command = 'contextpath.'+name
         output = 'standardpath.send standardpath.emit output.portStreams'
         faults = 'standardpath.diagnose output.portDiagnostic ports.portExit file-results.write_all_sys_failure'
@@ -275,9 +279,9 @@ def contracts(name,covered):
             modes = ('default','--physical','--logical','last option','POSIX option order',
                      'ignored operands','directory unavailable')
         else:
-            query = 'contextpath.terminal contextpath.quietNameIndependent'
+            query = 'contextpath.terminal contextpath.quietNameIndependent contextpath.window contextpath.probeStdin contextpath.probeError'
             advance = 'contextpath.terminal contextpath.tty'
-            modes = ('terminal name','nonterminal','--silent','--quiet','name unavailable')
+            modes = ('terminal name','nonterminal','--silent','--quiet','name unavailable','probe failure')
         for op in modes:
             evidence = command+' '+query
             yield op,scope,(
@@ -404,6 +408,12 @@ def contracts(name,covered):
                     ('open',''),
                     ('open','durationpath.waitError durationpath.nanosleep durationpath.pause'),
                     ('open','durationpath.finiteService durationpath.nanosleep'))
+        for route in ('stty','rustbox-env stty','rustbox-primitives stty','rustbox-primitives rustbox-env stty'):
+            entry,*args = route.split()
+            if name==entry:
+                yield ' '.join((*args,'sane')),'Terminal commands',(
+                    ('open','terminalpath.rawState terminalpath.setTerm'),('open',''),
+                    ('open','terminalpath.rawState terminalpath.setTerm'),('open',''))
         if name=='reset':
             yield from terminal_commands('reset','')
         if name=='rustbox-primitives':
@@ -464,14 +474,15 @@ def contracts(name,covered):
                                 ('open',value+checks),('open','output.scheduledReplies'),
                                 ('open',stream+checks+' file-results.write_all_sys_failure'),
                                 ('open',stream+checks+' output.servicedWrite file-results.write_all_sys_bound'))
-        if name in ('rustbox-text','rustbox-primitives'):
-            yield from echo_operations('echo ')
-        if name=='rustbox-primitives':
-            yield from echo_operations('rustbox-text echo ')
-        if name in ('rustbox-env','rustbox-primitives'):
-            yield from processor_counts('nproc ')
-        if name=='rustbox-primitives':
-            yield from processor_counts('rustbox-env nproc ')
+        for group,applets in (('rustbox-env',('nproc','printenv','tty')),
+                               ('rustbox-fs',('pwd',)),('rustbox-text',('echo','yes'))):
+            if name not in (group,'rustbox-primitives'):
+                continue
+            for applet in applets:
+                for op,scope,decision in contracts(applet,covered):
+                    yield applet+' '+op,scope,decision
+                    if name=='rustbox-primitives':
+                        yield group+' '+applet+' '+op,scope,decision
         if name=='sed':
             yield 'undefined branch before input','Branch input',(
                 ('open','sedbranch.driver sedbranch.compile sedbranch.finish'),
@@ -547,7 +558,8 @@ def write_reports(names,surfaces,covered):
                     if not set(evidence.split())<=verified[arch]:
                         sys.exit('missing implementation claims '+arch+' '+name+' '+op)
             complete = decisions==('pass',)*4
-            rows.append((family,name,op,*decisions,*claims,scope))
+            refs = (' '.join(dict.fromkeys(c.split())) for c in claims)
+            rows.append((family,name,op,*decisions,*refs,scope))
             row = totals.setdefault(family,dict(names=set(),passed=0,partial=0,unknown=False))
             row['names'].add(name)
             if not complete:

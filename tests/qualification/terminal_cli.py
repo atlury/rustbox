@@ -1,9 +1,31 @@
 """Exact terminal command bytes, error prefixes and peer schedules."""
 from contextlib import ExitStack
-import hashlib, os, resource, select, signal, subprocess, tempfile, termios
+import fcntl, hashlib, os, resource, select, signal, struct, subprocess, tempfile, termios
 import tty as terminal
 import boundary
 from standard_cli import fail_stdin_ioctl
+
+
+# TCGETS includes the line discipline and two unused control bytes.
+attributes = struct.Struct('=4IB19s')
+
+
+def state(fd):
+    return attributes.unpack(fcntl.ioctl(fd,termios.TCGETS,bytes(attributes.size)))
+
+
+def sane(prior):
+    i,o,c,l,line,cc = prior
+    # Linux input flags cleared by sane: IUTF8 IXOFF IXANY IUCLC IGNCR INLCR IGNBRK.
+    i = (i & ~0o55301) | termios.BRKINT | termios.ICRNL | termios.IMAXBEL
+    o = (o & ~0xffff) | termios.OPOST | termios.ONLCR
+    if not c & 0x100f0000:
+        c |= (c & 0x100f) << 16  # implicit input speed follows output
+    # Clear EXTPROC FLUSHO ECHOPRT TOSTOP NOFLSH ECHONL XCASE.
+    # Set IEXTEN ECHOKE ECHOCTL ECHOK ECHOE ECHO ICANON ISIG.
+    l = (l & ~0x115c4) | 0x8a3b
+    defaults = bytes([3,28,127,21,4,0,1,0,17,19,26,0,18,15,23,22,0])
+    return i,o,c|termios.CREAD,l,line,defaults+cc[17:]
 
 
 def check(stage,workspace,files,snapshot,record,env):
@@ -21,7 +43,9 @@ def check(stage,workspace,files,snapshot,record,env):
         stack.callback(os.close,tty)
         original = termios.tcgetattr(tty)
         for i,route in enumerate((['clear'],['rustbox-primitives','clear'],
-                                  ['reset'],['rustbox-primitives','reset'])):
+                                  ['reset'],['rustbox-primitives','reset'],
+                                  ['stty'],['rustbox-env','stty'],['rustbox-primitives','stty'],
+                                  ['rustbox-primitives','rustbox-env','stty'])):
             exe = stage/route[0]
             cmd = [exe,*route[1:]]
             name = route[-1]
@@ -30,6 +54,41 @@ def check(stage,workspace,files,snapshot,record,env):
             def result(label,got,want):
                 ok = got==want and before==snapshot() and original==termios.tcgetattr(tty)
                 record('terminal',f'{i}-{label}',ok,(got,want))
+
+            def modes(reply):
+                tests = [('read',termios.TCGETS),('set',termios.TCSETSW),('sane',None)]
+                if name=='reset':
+                    tests.insert(0,('probe',termios.TIOCGWINSZ))
+                    tests.append(('sane-failed-write',None))
+                else:
+                    tests.append(('sane-high',None))
+                for label,request in tests:
+                    initial = state(tty)
+                    # Start from opposite flag settings and nondefault characters.
+                    high = label in ('sane-high','sane-failed-write')
+                    altered = attributes.pack(0xffff*high,0xffff*high,initial[2]|termios.CLOCAL,
+                                              0x1ffff*high,0,bytes(range(90,109)))
+                    fcntl.ioctl(tty,termios.TCSETS,altered)
+                    try:
+                        prior = state(tty)
+                        p = subprocess.run(cmd,env=env,timeout=5,stdin=tty,stderr=subprocess.PIPE,
+                                           stdout=full if label=='sane-failed-write' else subprocess.PIPE,
+                                           preexec_fn=fail_stdin_ioctl(request) if request else None)
+                        after = state(tty)
+                    finally:
+                        fcntl.ioctl(tty,termios.TCSETS,attributes.pack(*initial))
+                    if request:
+                        error = (b'reset: standard input: Linux errno 5\n' if label=='probe' else
+                                 b"stty: 'standard input': Input/output error\n")
+                        result(label,(p.returncode,p.stdout,p.stderr,after),(1,b'',error,prior))
+                    else:
+                        want = (0,reply,b'') if label!='sane-failed-write' else (1,b'',b'write: Linux errno 28\n')
+                        result(label,(p.returncode,p.stdout or b'',p.stderr,after),(*want,sane(prior)))
+
+            if name=='stty':
+                cmd.append('sane')
+                modes(b'')
+                continue
 
             def run(label,args,want,**opts):
                 p = subprocess.run(cmd+args,env=env,timeout=5,stdin=opts.pop('stdin',idle),
@@ -87,27 +146,7 @@ def check(stage,workspace,files,snapshot,record,env):
 
             limited('invalid',['bad'],invalid,True)
             if name=='reset':
-                for label,request in [('probe',termios.TIOCGWINSZ),('read',termios.TCGETS),
-                                      ('set',termios.TCSETSW),('sane',None),('sane-failed-write',None)]:
-                    altered = termios.tcgetattr(tty)
-                    altered[3] &= ~(termios.ECHO|termios.ICANON|termios.ISIG)
-                    termios.tcsetattr(tty,termios.TCSANOW,altered)
-                    try:
-                        prior = termios.tcgetattr(tty)
-                        p = subprocess.run(cmd,env=env,timeout=5,stdin=tty,stderr=subprocess.PIPE,
-                                           stdout=full if label=='sane-failed-write' else subprocess.PIPE,
-                                           preexec_fn=fail_stdin_ioctl(request) if request else None)
-                        state = termios.tcgetattr(tty)
-                    finally:
-                        termios.tcsetattr(tty,termios.TCSANOW,original)
-                    if request:
-                        error = (b'reset: standard input: Linux errno 5\n' if label=='probe' else
-                                 b"stty: 'standard input': Input/output error\n")
-                        result(label,(p.returncode,p.stdout,p.stderr,state==prior),(1,b'',error,True))
-                    else:
-                        mask = termios.ECHO|termios.ICANON|termios.ISIG
-                        want = (0,default,b'') if label=='sane' else (1,b'',b'write: Linux errno 28\n')
-                        result(label,(p.returncode,p.stdout or b'',p.stderr,state[3] & mask),(*want,mask))
+                modes(default)
 
             for label,args,expected in actions+[('invalid',['bad'],invalid)]:
                 fd = 2 if label=='invalid' else 1

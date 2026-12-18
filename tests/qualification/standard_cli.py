@@ -95,9 +95,9 @@ def result_cases(name):
         yield word,['--'+word],info(name,word)
 
 
-def pressure(cmd,expected,env,fd):
+def pressure(cmd,expected,env,fd,*,applet=None):
     import boundary
-    name = cmd[0].name
+    name = applet or cmd[0].name
     for order,reason in zip(boundary.schedules(True),
                             ('No space left on device','Broken pipe','Broken pipe','Resource temporarily unavailable'),
                             strict=True):

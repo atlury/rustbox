@@ -170,11 +170,12 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `c4c4f964`, all four installations passed the direct checks and
+At `d73ebe81`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
-byte. Only `rustbox-primitives` and `m4` changed against `4ef11e3f`
-in each installation.
+byte. Compared with `c4c4f964`, only `rustbox-primitives` changed,
+growing by 32 bytes per ARM64 installation and 256 bytes per x86_64
+installation.
 The [toolchain replay](../toolchain/README.md#production-qualification)
 passed 561 cases per installation. The original archive retained 28
 differences per installation. All 3,444 adjusted cases passed without
@@ -304,7 +305,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 502 incomplete or misattributed reports.
+to check rejection of 526 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -349,7 +350,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes each terminal command
 advertisement and suppresses each referenced proof on each architecture.
-The 314 distinct references on this candidate give 637 incomplete reviews.
+The 319 distinct references on this candidate give 647 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -381,21 +382,22 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `c4c4f964` executable set, 207 contracts pass all four checks.
+On the `d73ebe81` executable set, 316 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
-[repeated output](#repeated-output) covers seven,
+[repeated output](#repeated-output) covers 28,
 [directory and terminal observations](#directory-and-terminal-observations)
-cover 18, [environment output](#environment-output) covers ten,
+cover 76, [environment output](#environment-output) covers 40,
 [processor counts](#processor-counts) cover 40 and
 [echo output](#echo-output) covers 52. The two routes for
 [clear](#terminal-commands) cover eight. Seventeen names have complete
-scoped inventories. The 30 processor, 39 echo and four clear contracts
-reached through three multicall names leave the other operations of
-those dispatchers open.
+scoped inventories. Four multicall names account for 30 processor, 39 echo,
+four clear, 30 directory, 27 terminal observation, 30 environment
+and 21 repeated output contracts.
+Other operations of those dispatchers remain open.
 
-The 297 partial rows cover four [staged outputs](#staged-outputs)
+The 301 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
@@ -404,10 +406,13 @@ for `cp` and `mv`, five [move operations](#move-identity),
 [hexadecimal fractions](#hexadecimal-fractions), four for
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
 four for [terminal login fallback](#terminal-login-fallback), eight
-for [session listings](#session-listings) and six for [reset](#terminal-commands).
+for [session listings](#session-listings), six for [reset](#terminal-commands)
+and four for `stty sane`.
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
-present. There are 293 names in 31 families with incomplete inventories.
+present. Of the 293 incomplete inventories in 31 families, 41 have
+partial rows and 251 have no reviewed operations. The remaining name,
+`rustbox-fs`, has ten passing `pwd` rows and an open inventory.
 Historical fixture results remain separate.
 
 ### Terminal commands
@@ -415,8 +420,9 @@ Historical fixture results remain separate.
 The [guest driver](terminal_cli.py) runs `--terminal-operations` for
 `clear` and `reset` directly and via `rustbox-primitives`. The
 [reader](terminal_cases.py) checks 107 results per `clear` route and
-85 per `reset` route against the installed digests in each guest. At
-`c4c4f964` all 1,536 passed. Require the exact shared help line
+88 per `reset` route, plus four for each of the four `stty sane` routes.
+At `d73ebe81` all 1,624 passed with matching installed digests.
+Require the exact shared help line
 `clear [-x] | reset` followed by LF. The review rejects any change to
 that advertisement until the contracts are revisited.
 
@@ -459,13 +465,23 @@ acyclic. The output proofs bound serviced writes and account for short
 prefixes. The scheduled tests drain or close the pipe only after the
 independent peer exits.
 
-**Reset remains open.** With idle nonterminal stdin require ESC c.
-With a pseudoterminal first disable ECHO, ICANON and ISIG. Require
-all three restored after either successful output or a full sink.
-Terminal changes are visible even when the subsequent write fails.
-Reject `-x`. The three operations on each route retain four open
-decisions pending the full `stty sane` semantics, failures during
-attribute changes and interference on a shared terminal.
+**Reset and stty remain open.** With idle nonterminal stdin require
+ESC c from `reset`. On Linux pseudoterminals compare the full 36-byte
+TCGETS state to the advertised `sane` settings after success and after
+a failed reset write. Vary the input, output and local flags between
+opposite settings. Check the implicit input speed, unrelated bits, line
+discipline, 17 control characters and two unused bytes. A failed output
+does not undo a successful update. Check the same settings via `stty sane`
+directly, via `rustbox-env`, via `rustbox-primitives` and through both.
+
+Reject `reset -x`. Inject EIO separately on the `reset` stdin probe
+(TIOCGWINSZ) and on the read (TCGETS) and update (TCSETSW) of both commands.
+Each refused call must leave attributes unchanged, emit no control
+bytes and report failure with status 1.
+At `c4c4f964` all eight probe refusals instead produced
+ESC c and status 0. The remaining work includes partial changes,
+interference on a shared terminal, progress during a drain and the full
+range of mode inputs.
 
 ### Session listings
 
@@ -920,8 +936,8 @@ Each of the four installations runs 117 cases per route. The
 observations in order and the completion markers. The ten decisions
 cover help, version, rejected options, listings and selections with LF
 or NUL terminators, repeated names, missing names and option order.
-These decisions cover `printenv` only. Both dispatchers still have open
-inventories.
+All ten decisions apply to each of the four routes. Both dispatchers
+still have open inventories.
 
 At `f792f7dc`, requesting one 65,535-byte value 512 times with `-0`
 buffered the whole 32 MiB answer. With a 24 MiB address-space limit the
@@ -994,11 +1010,11 @@ produces a deadlock. The model abstracts byte contents and allocation.
 ### Directory and terminal observations
 
 The [guest](context_cli.py) checks the following contracts on each full
-and compact ARM64 and x86_64 installation at `f792f7dc`. It invokes each
+and compact ARM64 and x86_64 installation at `d73ebe81`. It invokes each
 name directly, through `rustbox-fs` or `rustbox-env`, through
 `rustbox-primitives`, and through both dispatchers. The [reader](context_cases.py)
 checks the ordered cases and the digest of each entry against the installed
-inventory. The 384 `pwd` and 304 `tty` results per installation include all
+inventory. The 384 `pwd` and 332 `tty` results per installation include all
 nonempty long option prefixes, attached argument errors, short and repeated
 flags, help, version, invalid arguments, the option delimiter and POSIX order.
 For both commands the first information event ends option processing.
@@ -1006,9 +1022,9 @@ For both commands the first information event ends option processing.
 | Applet | Correctness and status | Race contract | Fault contract | Progress contract |
 | --- | --- | --- | --- | --- |
 | `pwd` | Print the selected directory bytes and one newline. The last physical or logical flag wins. | The selected name identifies the process directory at observation time. Delivery can outlive that spelling. | Fall back to physical lookup on invalid or unavailable PWD. Return 1 for parse, physical lookup or output errors. | Finite argument and component scans, bounded buffer growth and serviced writes. |
-| `tty` | Print the terminal name with a newline and return 0. Without a terminal print `not a tty` with a newline and return 1. Both silent flags suppress ordinary output. | Terminal observations belong to the calling process. No input consumption or terminal settings change. | Return 2 for usage errors, 3 for failed output and 4 for an unavailable name on a terminal. Silent mode depends only on terminal presence. | A fixed sequence of descriptor queries with no input reads, followed by at most one result and one diagnostic attempt. |
+| `tty` | Print the terminal name with a newline and return 0. Without a terminal print `not a tty` with a newline and return 1. Both silent flags suppress ordinary output. | Terminal observations belong to the calling process. No input consumption or terminal settings change. | Return 2 for usage errors, 3 for failed output and 4 for a failed probe or unavailable name on a terminal. Silent mode ignores name lookup failure. | A fixed sequence of descriptor queries with no input reads, followed by at most one result and one diagnostic attempt. |
 
-The ten `pwd` rows cover the three common command paths and seven
+The ten `pwd` rows per route cover the three common command paths and seven
 directory behaviors. Default to physical unless POSIXLY_CORRECT selects
 logical. Accept absolute PWD bytes only when there is no single or double
 dot component and both followed metadata samples have identical device
@@ -1020,10 +1036,15 @@ an unlinked working directory and lengths just below and at 256, 512,
 1,024, 2,048 and 4,096 bytes. At 4,096 bytes Linux rejects the path because
 the terminating NUL also needs space.
 
-The eight `tty` rows cover the three common command paths, named and
-nonterminal input, `--silent` (including `-s`), `--quiet` and failed name
-lookup. Test a regular file, a pipe held open without input and Linux
-pseudo-terminals. A disposable root without procfs leaves the terminal
+The nine `tty` rows per route cover the three common command paths, named and
+nonterminal input, `--silent` (including `-s`), `--quiet`, failed name
+lookup and failed terminal detection. Only ENOTTY from TIOCGWINSZ means
+nonterminal input. At `c4c4f964` all 80 probes with injected EIO on
+ordinary and silent queries returned 1. Require status 4 and no stdout,
+including with a failed diagnostic sink. Suppress the diagnostic in
+silent mode. Help and usage errors take precedence. Test a regular
+file, a pipe held open without input and Linux pseudo-terminals.
+A disposable root without procfs leaves the terminal
 descriptor usable while name resolution fails. Check ordinary and silent
 outcomes, including diagnostic loss. While one caller is in a blocked
 write, require independent results from a nonterminal peer and a second
@@ -1167,9 +1188,11 @@ need evidence.
 
 The seven scoped `yes` operations cover help, version, invalid options,
 the default line, operand lines, literal operands following `--` and
-option order under POSIXLY_CORRECT. The [guest](yes_cli.py) checks 255
+option order under POSIXLY_CORRECT. The [guest](yes_cli.py) checks 264
 results per installation, invoking the applet directly, through
 `rustbox-text`, through `rustbox-primitives` and through both dispatchers.
+On every route check backpressure on help, version and invalid argument
+diagnostics. Write errors must identify the invoked applet as `yes`.
 
 * **Correctness.** No operands produce repeated `y` lines. One empty
   operand produces empty lines. Join the original bytes with one space
