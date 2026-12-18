@@ -29,50 +29,28 @@ pub fn cat_show_byte(show_tabs: bool, ch: u8, out: &mut Vec<u8>) {
     }
 }
 struct LineCounter {
-    buf: [u8; 20],
-    print_start: usize,
-    digit_start: usize,
-    digit_end: usize,
+    digits: Vec<u8>,
 }
 
 impl LineCounter {
     fn new() -> Self {
-        let mut buf = [b' '; 20];
-        buf[17] = b'0';
-        buf[18] = b'\t';
-        buf[19] = 0;
-        Self {
-            buf,
-            print_start: 12,
-            digit_start: 17,
-            digit_end: 17,
-        }
+        Self { digits: Vec::new() }
     }
 
     fn next_and_push(&mut self, out: &mut Vec<u8>) {
-        let mut idx = self.digit_end;
-        loop {
-            if self.buf[idx] < b'9' {
-                self.buf[idx] += 1;
-                out.extend_from_slice(&self.buf[self.print_start..19]);
-                return;
-            }
-            self.buf[idx] = b'0';
-            if idx <= self.digit_start {
-                break;
-            }
-            idx -= 1;
+        let mut end = self.digits.len();
+        while end > 0 && self.digits[end - 1] == b'9' {
+            end -= 1;
+            self.digits[end] = b'0';
         }
-        if self.digit_start > 0 {
-            self.digit_start -= 1;
-            self.buf[self.digit_start] = b'1';
+        if end == 0 {
+            self.digits.insert(0, b'1');
         } else {
-            self.buf[0] = b'>';
+            self.digits[end - 1] += 1;
         }
-        if self.digit_start < self.print_start {
-            self.print_start -= 1;
-        }
-        out.extend_from_slice(&self.buf[self.print_start..19]);
+        out.extend_from_slice(&b"      "[self.digits.len().min(6)..]);
+        out.extend_from_slice(&self.digits);
+        out.push(b'\t');
     }
 }
 
@@ -233,4 +211,19 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         stream::exit(1);
     }
     Ok(())
+}
+
+#[test]
+fn decimal_carries() {
+    for width in 1..=38 {
+        let mut counter = LineCounter::new();
+        counter.digits.resize(width, b'9');
+        let mut out = Vec::new();
+        for offset in 0..2 {
+            out.clear();
+            counter.next_and_push(&mut out);
+            let expected = alloc::format!("{:6}\t", 10u128.pow(width as u32) + offset);
+            assert_eq!(out, expected.as_bytes());
+        }
+    }
 }

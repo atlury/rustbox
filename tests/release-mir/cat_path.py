@@ -15,11 +15,18 @@ def extract(c):
                         (72,'write_fd(const 2_i32'),(84,'write_fd(const 1_i32'),(91,'exit(const 1_i32')):
         require(fragment in ' '.join(p[pc]),True)
     require(p[32][0],'_59 = const false;')
-    require(p[112][1],'_59 = const true;')
+    require(p[115][1],'_59 = const true;')
     require(p[90][0].startswith('switchInt(move _59)'),True)
     require(b[11][0],'((*_1).6: i32) = Add(copy ((*_1).6: i32), const 1_i32);')
     require(b[13][0],'((*_1).6: i32) = const 2_i32;')
-    limit, = re.findall(r'Lt\(move _5, const (\d+)_u8\)',d[2][1])
+    def operand(pc,pattern):
+        value, = re.findall(pattern,' '.join(d[pc]))
+        return value
+    require(d[5][0],'_3 = Sub(copy _3, const 1_usize);')
+    require(d[6][-1],'goto -> bb2;')
+    require('::index(const b"      ", move _23)' in d[16][-1],True)
+    require('::push(move _2, const 9_u8)' in d[20][-1],True)
+    nine = operand(4,r'\[(\d+): bb5')
     return dict(
         entry=project(p,{2:'invalid',8:'failed',9:'printed'},{4:'info',5:'error',10:'error',12:'done'},
                       stops={13:'[.next]'}),
@@ -31,12 +38,12 @@ def extract(c):
         dispatch=project(b,{6:'more',8:('lf',10,0)},{},5,{9:'[.done]',10:'[.lf]',30:'[.literal]'}),
         inputs=project(p,{21:'empty',28:'failed'},{22:'stdin',26:'pin',30:'error'},21,{36:'[.next]'}),
         acquire=project(p,{37:'more',40:'failed'},{38:'openFile'},36,
-                        {43:'[.read]',112:'[.record]',83:'[.finish]'}),
+                        {43:'[.read]',115:'[.record]',83:'[.finish]'}),
         check=project(c['filter'],{2:'failed',8:'unknown',9:'same'},{4:'compare',5:'error',10:'error',
                       13:'error',14:'read'}),
         transfer=project(p,{44:'failed',45:('eof',0,1),49:'plain',53:'broken',62:'broken'},
                          {51:'write',55:'error',58:'transform',60:'write',64:'error'},44,
-                         {36:'[.next]',43:'[.read]',112:'[.record]'}),
+                         {36:'[.next]',43:'[.read]',115:'[.record]'}),
         diagnostic=project(p,{71:'more',75:'broken'},{72:'diagnose',77:'error'},71,
                            {70:'[.next]',36:'[.advance]'}),
         finish=project(p,{83:'pending',86:'broken',90:'failed'},{84:'cr',88:'error'},83,
@@ -50,9 +57,12 @@ def extract(c):
                        30,{39:'[]'}),
         body=project(b,{39:'visible',42:('tab',9,0),43:'tabs',46:('cr',13,0),47:'ends',48:'last',51:('lf',10,0)},
                      {40:'encode',44:'tab',49:'delay',52:'caret',54:'cr',57:'literal'},39,{5:'[]'}),
-        digit=project(d,{2:'digit < '+limit,8:'first',9:'space',14:'wider'},
-                      {4:'inc',8:'zero',10:'back',11:'grow',12:'overflow',13:'one',15:'widen',
-                       5:'emit',18:'emit'},2,{1:'[]'}))
+        digit=project(d,{2:'present',4:(f'digit = {nine}',int(nine),0),9:('present',1,0)},
+                      {10:'grow',13:'inc',17:'pad',19:'emit',20:'tab'},2,{6:'[.zero]'}),
+        zero=operand(6,r'const (\d+)_u8'),
+        leading=operand(10,r'const 0_usize, const (\d+)_u8'),
+        step=operand(13,r'const (\d+)_u8'),
+        width=operand(15,r'const (\d+)_usize'))
 
 
 def validate(arch,files,out):
@@ -123,6 +133,9 @@ changes = (
     ('catChunk',43,'bb44','bb46','body false true true false false false false = [.tab]'),
     ('catChunk',48,'bb49','bb50','body false false false true true true false = [.delay]'),
     ('catChunk',51,'bb52','bb54','body false false false true true false true = [.caret]'),
-    ('nextPush',(2,1),'57_u8','56_u8','digitStep 56 false true false = [.inc,.emit]'),
-    ('nextPush',8,'bb10','bb9','digitStep 57 false true false = [.zero,.back]'),
-    ('nextPush',14,'bb15','bb16','digitStep 57 true true true = [.zero,.grow,.one,.widen,.emit]'))
+    ('nextPush',4,'57:','56:','digitStep true 57 = [.zero]'),
+    ('nextPush',9,'bb10','bb11','digitStep false 0 = [.grow,.pad,.emit,.tab]'),
+    ('nextPush',(6,0),'48_u8','49_u8','increment [9] = [0,1]'),
+    ('nextPush',10,'49_u8','62_u8','increment (List.replicate 18 9) = List.replicate 18 0 ++ [1]'),
+    ('nextPush',(13,0),'1_u8','0_u8','increment [8] = [9]'),
+    ('nextPush',15,'6_usize','5_usize','padding 7 = 0'))

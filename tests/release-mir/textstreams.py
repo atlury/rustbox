@@ -32,7 +32,7 @@ def cat_byte(blocks, tabs, byte):
 def validate(arch, files, out):
     crates = ("rustbox_primitives",)
     check_layouts(arch, out, crates, {
-        "cat::LineCounter": "named buf print_start digit_start digit_end",
+        "cat::LineCounter": "named digits",
         "pager::Document": "named input text ends carry col width eof",
         "cut::Cursor": "named position range emitted",
         "cut::Range": "named lo hi",

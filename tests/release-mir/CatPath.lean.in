@@ -4,7 +4,7 @@ namespace Checked
 inductive Event where
   | info | stdin | reopen | other | pin | openFile | next | compare | read | transform | write | record | diagnose | advance
   | error | finish | failure | done | cr | inc | cap | number | zero | endLine | caret | clear
-  | dollar | lf | inside | encode | tab | delay | literal | back | grow | overflow | one | widen | emit
+  | dollar | lf | inside | encode | tab | delay | literal | grow | pad | emit
   deriving DecidableEq
 abbrev Trace := List Event
 
@@ -23,7 +23,15 @@ def newline (start blank squeeze number nonblank : Bool) : Trace := @newline@
 def ending (ends pending : Bool) : Trace := @end@
 def prefixByte (pending start number : Bool) : Trace := @prefix@
 def body (visible tab tabs cr ends last lf : Bool) : Trace := @body@
-def digitStep (digit : Nat) (first space wider : Bool) : Trace := @digit@
+def digitStep (present : Bool) (digit : Nat) : Trace := @digit@
+def padding (n : Nat) := 6 - min n @width@
+
+-- Digits are listed in carry order. Only an exhausted prefix inserts
+-- a new most significant digit.
+def increment : List Nat → List Nat
+  | [] => [@leading@ - 48]
+  | d::ds => if digitStep true (48+d) = [.zero]
+             then (@zero@ - 48)::increment ds else (d+@step@)::ds
 
 theorem cat : ∀ empty failed, inputs empty failed =
     (if empty then [.stdin] else []) ++ [.pin,if failed then .error else .next] := by decide
@@ -94,39 +102,40 @@ theorem splitCR : ∀ lf tabs number,
 theorem lookahead (i n : Nat) (valid : i < n) (bound : n ≤ 65536) :
     i+1 < 2^64 ∧ (¬ i+1 ≥ n → i+1 < n) := by omega
 
-theorem nextPush (d : Nat) (first space wider : Bool) :
-    digitStep d first space wider =
-      if d < 57 then [.inc,.emit] else if !first then [.zero,.back] else
-      [.zero] ++ (if space then [.grow,.one] else [.overflow]) ++
-      (if wider then [.widen] else []) ++ [.emit] := by
-  unfold digitStep
-  cases first <;> cases space <;> cases wider <;> split <;> rfl
+theorem nextPush (present : Bool) (d : Nat) :
+    digitStep present d =
+      if !present then [.grow,.pad,.emit,.tab] else if d = 57 then [.zero]
+      else [.inc,.pad,.emit,.tab] := by
+  cases present <;> simp [digitStep]
 
--- Least significant digit first. The empty suffix represents a new
--- leading digit when a carry passes the previous first digit.
+theorem columns (n : Nat) : padding n + n = max 6 n := by
+  unfold padding
+  omega
+
 def value : List Nat → Nat
   | [] => 0
   | d::ds => d + 10 * value ds
 
-def increment : List Nat → List Nat
-  | [] => [1]
-  | d::ds => if digitStep (48+d) ds.isEmpty true false = [.inc,.emit]
-             then (d+1)::ds else 0::increment ds
-
 theorem carry (digits : List Nat) (valid : ∀ d ∈ digits, d < 10) :
-    value (increment digits) = value digits + 1 := by
+    value (increment digits) = value digits + 1 ∧
+    (∀ d ∈ increment digits, d < 10) ∧ (increment digits).length ≤ digits.length + 1 := by
   induction digits with
-  | nil => rfl
+  | nil => simp [increment,value]
   | cons d ds ih =>
     have h := valid d (by simp)
-    have tail := ih (fun n mem => valid n (by simp [mem]))
-    by_cases small : 48 + d < 57
-    · simp [increment,nextPush,small,value]
-      omega
-    · have carryOut : digitStep (48+d) ds.isEmpty true false ≠ [.inc,.emit] := by
-        cases ds <;> simp [nextPush,small]
-      simp [increment,carryOut,value,tail]
-      omega
+    have tail := fun n mem => valid n (List.mem_cons_of_mem d mem)
+    obtain ⟨eq,small,len⟩ := ih tail
+    by_cases nine : 48 + d = 57
+    · simp [increment,nextPush,nine,value,eq,len]
+      exact ⟨by omega,small⟩
+    · simp [increment,nextPush,nine,value]
+      exact ⟨by omega,by omega,tail⟩
+
+theorem allNines (n : Nat) :
+    increment (List.replicate n 9) = List.replicate n 0 ++ [1] := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [List.replicate_succ,increment,nextPush,ih]
 
 -- Each successful read contributes its output buffer. None records
 -- an input failure with a serviced diagnostic. EOF just retires a file.

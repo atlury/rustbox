@@ -41,8 +41,7 @@ patterns = {
          "_3 = [const @byte@_u8; 3]; _4 = [const @word@_u64; 4]; _0 = BtLoop { kind: const @kind@_u8, b: copy _3, set: copy _4, "
          "rkind: const @rev@_u8, rb: copy _3, rset: copy _4, head: const false, nk: const @nk@_u8, nb: const @nb@_u8 }; return;")],
     "rustbox_primitives": [("::new() -> LineCounter", "initialLine",
-        "_1 = [const @pad@_u8; 20]; _1[17 of 18] = const @digit@_u8; _1[18 of 19] = const @tab@_u8; _1[19 of 20] = const @end@_u8; "
-        "_0 = LineCounter { buf: move _1, print_start: const @start@_usize, digit_start: const @lo@_usize, digit_end: const @hi@_usize }; return;")],
+        "_1 = alloc::vec::Vec::<u8>::new() =>\n_0 = LineCounter { digits: move _1 }; return;")],
 }
 
 
@@ -114,9 +113,7 @@ def claim(name, p, tables, arch):
     if name == "emptyLoop":
         return "%(byte)s + %(word)s + %(kind)s + %(rev)s + %(nk)s + %(nb)s = 0 := by decide" % p
     if name == "initialLine":
-        return """let buf := (((List.replicate 20 %(pad)s).set 17 %(digit)s).set 18 %(tab)s).set 19 %(end)s
-  (buf, buf.drop %(start)s, %(lo)s, %(hi)s) =
-  (List.replicate 17 32 ++ [48,9,0], [32,32,32,32,32,48,9,0], 17, 17) := by decide +kernel""" % p
+        return "let digits : List UInt8 := []; (digits.length, digits.isEmpty) = (0, true) := by decide"
     raise ValueError(name)
 
 
