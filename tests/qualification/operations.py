@@ -461,13 +461,20 @@ def contracts(name,covered):
                 yield from terminal_commands(command,command+' ')
         for route in users_cases.routes:
             entry,*args = route.split()
+            scan = 'userspath.session userspath.filterSession userspath.visit userspath.records '
+            for applet,label in [('who','live sessions'),('who','-q live sessions'),('uptime','live session count')]:
+                launch,*rest = [*route.split()[:-1],applet]
+                if launch==name:
+                    yield ' '.join((*rest,label)),'Session listings',(
+                        ('open','lognamepath.session '+scan+'userspath.'+applet),('open',''),
+                        ('open',scan+'userspath.'+applet),('open',''))
             if name==entry:
                 for operation in ('live sessions','named session file'):
                     yield ' '.join((*args,operation)),'Session listings',(
                         ('open','lognamepath.session userspath.users userspath.nonSpace userspath.endIndex '
                                 'userspath.selectSession userspath.listing userspath.duplicates userspath.delivery'),
                         ('open','userspath.independent userspath.beforeOutput'),
-                        ('open','userspath.beforeOutput userspath.delivery file-results.write_all_sys_failure'),
+                        ('open',scan+'userspath.beforeOutput userspath.delivery file-results.write_all_sys_failure'),
                         ('open','userspath.finiteOutput output.servicedWrite file-results.write_all_sys_bound'))
         for route in logname_cases.routes:
             entry,*args = route.split()

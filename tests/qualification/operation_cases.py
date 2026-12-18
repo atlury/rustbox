@@ -83,6 +83,8 @@ for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustb
     name,*args = (prefix+'users').split()
     for op in ('live sessions','named session file'):
         partial.add((name,' '.join((*args,op))))
+    for op in ('who live sessions','who -q live sessions','uptime live session count'):
+        partial.add(tuple((prefix+op).split(' ',1)))
     name,*args = (prefix+'logname').split()
     partial.add((name,' '.join((*args,'terminal login fallback'))))
     name,*args = (prefix+'sleep').split()
@@ -141,7 +143,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1069 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=1081 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=474 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')

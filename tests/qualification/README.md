@@ -170,12 +170,11 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `71516f3d`, all four installations passed the direct checks and
+At `adec5462`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
-byte. Compared with `d73ebe81`, only `rustbox-primitives` changed. It
-shrank by 80 bytes per ARM64 installation and 224 bytes per x86_64
-installation.
+byte. Compared with `71516f3d`, only `rustbox-primitives` changed, adding
+288 bytes on ARM64 and 480 on x86_64 per installation.
 The [toolchain replay](../toolchain/README.md#production-qualification)
 passed 561 cases per installation. The original archive retained 28
 differences per installation. All 3,444 adjusted cases passed without
@@ -305,7 +304,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 576 incomplete or misattributed reports.
+to check rejection of 588 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -351,7 +350,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes each terminal command
 advertisement and suppresses each referenced proof on each architecture.
-The 346 distinct references on this candidate give 712 incomplete reviews.
+The 352 distinct references on this candidate give 724 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -383,7 +382,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `71516f3d` executable set, 474 contracts pass all four checks.
+On the `adec5462` executable set, 474 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -399,7 +398,7 @@ four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 envi
 and 21 repeated output contracts.
 Other operations of those dispatchers remain open.
 
-The 303 partial rows cover 12 [terminal operations](#terminal-commands),
+The 315 partial rows cover 12 [terminal operations](#terminal-commands),
 four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
@@ -408,12 +407,12 @@ for `cp` and `mv`, five [move operations](#move-identity),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
-four for [terminal login fallback](#terminal-login-fallback) and eight
+four for [terminal login fallback](#terminal-login-fallback) and 20
 for [session listings](#session-listings).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
-present. Of the 292 incomplete inventories in 31 families, 40 have
-partial rows and 243 have no reviewed operations. The remaining nine
+present. Of the 292 incomplete inventories in 31 families, 42 have
+partial rows and 241 have no reviewed operations. The remaining nine
 names have passing rows and open inventories. They are `rustbox-fs`,
 `rust-init` and its seven aliases.
 Historical fixture results remain separate.
@@ -566,8 +565,21 @@ The [users checks](users_cli.py) run in the disposable guest with an
 unused `/var/run/utmp`. Invoke `--users-operations` for each installation.
 Exercise `users` directly, through `rustbox-env`, through
 `rustbox-primitives` and through both. The [reader](users_cases.py)
-requires 20 results per route and the corresponding executable digests.
-All 320 checks passed at `c4c4f964`.
+requires 26 results per route and the corresponding executable digests.
+
+At `71516f3d` all 64 injected I/O errors on live PID probes led to
+success. The commands printed a nonexistent session or included it in
+their counts. The regression puts a printable entry before that record,
+then checks `users`, `who`, `who -q` and `uptime` on all four routes.
+Require status 1, empty stdout, exactly `session probe: Linux errno 5`
+and LF on stderr and no change to the file or workspace. Explicit files
+bypass live probes. At `adec5462` all 416 checks passed.
+
+The live check uses signal zero for positive PIDs. Success or EPERM
+indicates a process at lookup time. ESRCH omits the record. Other errors
+stop the scan before output. A separate permission-denied case retains a
+live session. This assumes Linux returns those codes faithfully and that
+the PID namespace matches the database.
 
 For live sessions an absent database is empty. A missing explicit file
 is an error. Use type 7 records with nonempty names. For the default
@@ -593,8 +605,8 @@ Assume the same ABI as the [terminal tests](#terminal-login-fallback),
 stable PID observations, a finite stream, fair scheduling, procfs and
 serviced I/O. The [compiled checks](../release-mir/README.md#session-listings)
 cover selection, sequencing and individual output decisions. All four
-decisions remain open. Concurrent in-place edits, PID reuse, other
-probe failures, ambiguous blank names, allocation failures and general
+decisions remain open. Concurrent in-place edits, PID reuse,
+ambiguous blank names, allocation failures and general
 stream progress still need review.
 
 ### Terminal login fallback
