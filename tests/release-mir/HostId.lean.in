@@ -1,0 +1,33 @@
+import Std
+namespace Checked
+
+inductive Step where
+  | pin | check | size | openFile | read | next | fail | absent | ready | file | lookup
+  deriving DecidableEq
+
+def database (failed missing optional invalid : Bool) : List Step := @database@
+def prepare (failed present statError short openError : Bool) : List Step := @prepare@
+def chunk (failed eof : Bool) : List Step := @chunk@
+def choose (failed found : Bool) : List Step := @choose@
+
+theorem pin : ∀ failed missing optional invalid,
+    database failed missing optional invalid =
+      if failed then [.pin,if missing && optional then .absent else .fail]
+      else [.pin,.check,if invalid then .fail else .ready] := by decide
+
+theorem source : ∀ failed present statError short openError,
+    prepare failed present statError short openError =
+      if failed then [.pin,.fail] else if !present then [.pin,.absent] else
+      if statError then [.pin,.size,.fail] else if short then [.pin,.size,.absent] else
+      [.pin,.size,.openFile,if openError then .fail else .ready] := by decide
+
+theorem read : ∀ failed eof,
+    chunk failed eof = [.read,if failed || eof then .fail else .next] := by decide
+
+theorem fallback : ∀ failed found,
+    choose failed found = [if failed then .fail else if found then .file else .lookup] := by decide
+
+theorem progress (atByte n : Nat) (pos : 0 < n) (bound : atByte + n ≤ 4) :
+    chunk false false = [.read,.next] ∧ 4 - (atByte + n) < 4 - atByte := by
+  simp [read]
+  omega

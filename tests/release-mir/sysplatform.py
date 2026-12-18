@@ -51,7 +51,7 @@ def validate(arch, files, out):
              "each_elf edit_script edit_tree editor efi elf_input elf_reports emit_allow_tree "
              "emit_arg_in failure fd_num_cstr fd_path file file_reader filter_output for_files pinned_mount_id generate "
              "generator_inputs init_args input_fd kernel_log key_input key_pair limit_caps "
-             "limit_resources lock_directory login_database loop_free map_insert optional_open outputs "
+             "limit_resources lock_directory database_input loop_free map_insert optional_open outputs "
              "patch_files patch_output pin_directory pin_file pin_input pipe prepare_sort primitives "
              "private_index proc_fd_cstr read_bytes read_source read_var relabel_image relative_fd "
              "replaceable_raw_index report_limit restrict rewrite rooted_input rooted_reader ruleset run "

@@ -16,8 +16,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         return Err("hostid: extra operand".into());
     }
     let sys = Sys::confine(Access::NamedInputs)?;
-    let file = stream::Operand::explicit(b"/etc/hostid");
-    let id = if let Some(id) = read_id(&file) {
+    let id = if let Some(id) = read_id()? {
         stream::confine(&[])?;
         id
     } else {
@@ -45,21 +44,24 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     write_fd(1, &format_hostid(id))
 }
 
-fn read_id(file: &stream::Operand) -> Option<u32> {
-    if file.regular_size().ok()?? < 4 {
-        return None;
+fn read_id() -> Result<Option<u32>, String> {
+    let Some(file) = stream::database_input(b"/etc/hostid", true, "/etc/hostid")? else {
+        return Ok(None);
+    };
+    if file.regular_size()?.unwrap_or(0) < 4 {
+        return Ok(None);
     }
-    let reader = file.open().ok()?;
+    let reader = file.open()?;
     let mut bytes = [0; 4];
     let mut at = 0;
     while at < bytes.len() {
-        let n = reader.read(&mut bytes[at..]).ok()?;
+        let n = reader.read(&mut bytes[at..])?;
         if n == 0 {
-            return None;
+            return Err("hostid: truncated /etc/hostid".into());
         }
         at += n;
     }
-    hostid_from_file(&bytes)
+    Ok(hostid_from_file(&bytes))
 }
 
 fn lookup(name: &[u8], sys: &Sys) -> Result<Option<[u8; 4]>, String> {

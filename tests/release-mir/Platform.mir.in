@@ -5579,26 +5579,27 @@ drop(_4) -> [return: bb26, unwind unreachable];
 goto -> bb27;
 return;
 
-rustbox_sys login fn login_database(_1: &[u8], _2: bool) -> Result<Option<Operand>, alloc::string::String> {
-_4 = pin_file(move _1) -> [return: bb1, unwind unreachable];
-_5 = discriminant(_4); switchInt(move _5) -> [0: bb6, 1: bb3, otherwise: bb2];
+rustbox_sys login fn database_input(_1: &[u8], _2: bool, _3: &str) -> Result<Option<Operand>, alloc::string::String> {
+_5 = pin_file(move _1) -> [return: bb1, unwind unreachable];
+_6 = discriminant(_5); switchInt(move _6) -> [0: bb6, 1: bb3, otherwise: bb2];
 unreachable;
-switchInt(copy ((_4 as Err).0: i32)) -> [2: bb5, otherwise: bb4];
-_14 = copy ((_4 as Err).0: i32); _18 = &_14; _20 = core::fmt::rt::Argument::<'_>::new_display::<i32>(move _18) -> [return: bb13, unwind unreachable];
+switchInt(copy ((_5 as Err).0: i32)) -> [2: bb5, otherwise: bb4];
+_15 = copy ((_5 as Err).0: i32); _19 = &_3; _20 = &_15; _22 = core::fmt::rt::Argument::<'_>::new_display::<&str>(move _19) -> [return: bb13, unwind unreachable];
 switchInt(copy _2) -> [0: bb4, otherwise: bb12];
-_6 = move ((_4 as Ok).0: Fd); _10 = check_input(move _6) -> [return: bb7, unwind unreachable];
-_9 = <Result<Option<Fd>, alloc::string::String> as Try>::branch(move _10) -> [return: bb8, unwind unreachable];
-_11 = discriminant(_9); switchInt(move _11) -> [0: bb9, 1: bb10, otherwise: bb2];
-_13 = move ((_9 as Continue).0: core::option::Option<Fd>); _8 = Result::<Option<Fd>, alloc::string::String>::Ok(copy _13); _7 = Operand(move _8); _3 = Option::<Operand>::Some(move _7); goto -> bb17;
-_12 = move ((_9 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<Option<Operand>, alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _12) -> [return: bb11, unwind unreachable];
-goto -> bb18;
-_3 = Option::<Operand>::None; goto -> bb17;
-_19 = [move _20]; _21 = &_19; _17 = Arguments::<'_>::new::<35, 1>(const b" pin login database: Linux errno \xc0\x00", move _21) -> [return: bb14, unwind unreachable];
-_16 = alloc::fmt::format(move _17) -> [return: bb15, unwind unreachable];
-_15 = must_use::<alloc::string::String>(move _16) -> [return: bb16, unwind unreachable];
-_0 = Result::<Option<Operand>, alloc::string::String>::Err(move _15); goto -> bb18;
-_0 = Result::<Option<Operand>, alloc::string::String>::Ok(move _3); goto -> bb19;
+_7 = move ((_5 as Ok).0: Fd); _11 = check_input(move _7) -> [return: bb7, unwind unreachable];
+_10 = <Result<Option<Fd>, alloc::string::String> as Try>::branch(move _11) -> [return: bb8, unwind unreachable];
+_12 = discriminant(_10); switchInt(move _12) -> [0: bb9, 1: bb10, otherwise: bb2];
+_14 = move ((_10 as Continue).0: core::option::Option<Fd>); _9 = Result::<Option<Fd>, alloc::string::String>::Ok(copy _14); _8 = Operand(move _9); _4 = Option::<Operand>::Some(move _8); goto -> bb18;
+_13 = move ((_10 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<Option<Operand>, alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _13) -> [return: bb11, unwind unreachable];
 goto -> bb19;
+_4 = Option::<Operand>::None; goto -> bb18;
+_23 = core::fmt::rt::Argument::<'_>::new_display::<i32>(move _20) -> [return: bb14, unwind unreachable];
+_21 = [move _22, move _23]; _24 = &_21; _18 = Arguments::<'_>::new::<23, 2>(const b"\x04pin \xc0\x0e: Linux errno \xc0\x00", move _24) -> [return: bb15, unwind unreachable];
+_17 = alloc::fmt::format(move _18) -> [return: bb16, unwind unreachable];
+_16 = must_use::<alloc::string::String>(move _17) -> [return: bb17, unwind unreachable];
+_0 = Result::<Option<Operand>, alloc::string::String>::Err(move _16); goto -> bb19;
+_0 = Result::<Option<Operand>, alloc::string::String>::Ok(move _4); goto -> bb20;
+goto -> bb20;
 return;
 
 rustbox_sys pinInput fn pin_input(_1: &[u8]) -> Result<Option<Fd>, alloc::string::String> {

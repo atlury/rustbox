@@ -2,7 +2,7 @@
 import re
 from abi import graph, capture
 from sys_calls import check
-from values import bodies, check_lean, declarations, here
+from values import bodies, check_lean, declarations, here, instructions
 
 site = r"\{closure@([^:]+):\d+:\d+: \d+:\d+\}"
 labels = dict(decoded="F", nonzero="N", unsigned="U", linkNode="LINK", hosts="HOSTS", ipv4="V4",
@@ -61,6 +61,8 @@ def validate(arch,files,out):
             data = capture(code,obs)
             check(data is not None and not data.keys() & params.keys(),(sig,obs[:115]))
             params.update(data)
+            if claim=="four":
+                host_id(arch,files,out,path,instructions(body))
             # Recheck inputs to the proof even if a general rule owns the body.
             if claim=="nonzero" or not arm and claim in ("decoded","unsigned"):
                 continue
@@ -73,3 +75,31 @@ def validate(arch,files,out):
     check_lean(proof,claims)
     print(arch,len(hits),"system name and host identifier contracts")
     return hits
+
+
+def host_id(arch,files,out,path,read):
+    from launch_path import group, project, verify
+    app,_ = group([path],None,'ConsoleTools',1,__name__,lambda key:key=='hostid')
+    db,_ = group(files,None,'Platform',1,__name__,lambda key:key=='login')
+    def extract(c):
+        return dict(
+            database=project(c['login'],{1:'failed',3:('missing',2,5),5:'optional',8:'invalid'},
+                             {0:'pin',6:'check'},0,{4:'[.fail]',9:'[.ready]',10:'[.fail]',12:'[.absent]'}),
+            prepare=project(c['read'],{2:'failed',4:'present',10:'statError',14:'short',18:'openError'},
+                            {0:'pin',8:'size',16:'openFile'},0,
+                            {5:'[.fail]',7:'[.absent]',12:'[.fail]',15:'[.absent]',19:'[.ready]',20:'[.fail]'}),
+            chunk=project(c['read'],{26:'failed',27:('eof',0,1)},{24:'read'},24,
+                          {28:'[.fail]',31:'[.fail]',32:'[.next]'}),
+            choose=project(c['hostid'],{24:'failed',25:'found'},{},24,
+                           {26:'[.fail]',28:'[.file]',35:'[.lookup]'}))
+    verify(arch,out,'HostId',dict(app,**db,read=read),{},extract,'pin',(
+        ('login',3,'2: bb5','2: bb4','database true true true false = [.pin,.absent]'),
+        ('login',3,'otherwise: bb4','otherwise: bb5','database true false true false = [.pin,.fail]'),
+        ('login',5,'0: bb4','0: bb12','database true true false false = [.pin,.fail]'),
+        ('read',2,'1: bb5','1: bb7','prepare true false false false false = [.pin,.fail]'),
+        ('read',10,'1: bb12','1: bb15','prepare false true true false false = [.pin,.size,.fail]'),
+        ('read',18,'1: bb20','1: bb19','prepare false true false false true = [.pin,.size,.openFile,.fail]'),
+        ('read',26,'1: bb28','1: bb32','chunk true false = [.read,.fail]'),
+        ('read',27,'0: bb30','0: bb32','chunk false true = [.read,.fail]'),
+        ('hostid',24,'1: bb26','1: bb35','choose true false = [.fail]'),
+        ('hostid',25,'1: bb28','1: bb35','choose false true = [.file]')))

@@ -64,7 +64,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3814),('compact',3802)]:
+    for mode,count in [('full',3842),('compact',3830)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -113,6 +113,10 @@ for arch in ('aarch64','x86_64'):
                         v.isdecimal() and 0<=int(v)<=255 for v in values[:2]):
                     sys.exit('invalid pressure result '+line)
                 observed[key] = tuple(values)
+        host = {f'file-{i}-{label}' for i in range(4)
+                for label in ('absent','short','exact','long','exact-read','long-read','open')}
+        if {key for a,m,n,key in passed if (a,m,n)==(arch,mode,'hostid') and key.startswith('file-')}!=host:
+            sys.exit('incomplete host identifier checks')
         if len(passed)-before!=count:
             sys.exit('missing guest case '+arch+' '+mode)
 
@@ -470,6 +474,9 @@ for name,group in sorted(rows.items()):
             regular.append('reset applies sane and preserves unrelated terminal fields before output')
             race += ' + reset never overwrites peer settings after entering output'
             fault += ' + failed reset probe, read or set and locked ECHO readback mismatch'
+    if name in ('hostid','rustbox-env','rustbox-primitives'):
+        regular.append('hostid reads the first four bytes or falls back on a missing or short file')
+        fault += ' + hostid reports file open and read failures without printing an identifier'
     if name in ('sum','rustbox-hash','rustbox-primitives'):
         regular.append('BSD and System V checksums, block boundaries and option order')
         race += ' + sum retains a pinned input across replacement'

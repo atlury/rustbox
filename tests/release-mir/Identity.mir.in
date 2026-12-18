@@ -51,43 +51,49 @@ _8 = copy (*_9)[_10]; _14 = copy _2; _15 = Lt(copy _14, const 9_usize); assert(m
 _0[_14] = move _8; _2 = Add(copy _2, const 1_usize); goto -> bb1;
 return;
 
-four fn read_id(_1: &rustbox_sys::stream::Operand) -> core::option::Option<u32> {
-_6 = rustbox_sys::stream::Operand::regular_size(copy _1) =>
-_5 = core::result::Result::<core::option::Option<u64>, alloc::string::String>::ok(move _6) =>
-_4 = <core::option::Option<core::option::Option<u64>> as Try>::branch(move _5) =>
-_7 = discriminant(_4); switchInt(move _7) -> [0: bb5, 1: bb6, otherwise: bb4];
+four fn read_id() -> core::result::Result<core::option::Option<u32>, alloc::string::String> {
+_4 = const b"/etc/hostid" as &[u8] (PointerCoercion(Unsize, Implicit)); _3 = database_input(move _4, const true, const "/etc/hostid") =>
+_2 = <core::result::Result<core::option::Option<rustbox_sys::stream::Operand>, alloc::string::String> as Try>::branch(move _3) =>
+_5 = discriminant(_2); switchInt(move _5) -> [0: bb4, 1: bb5, otherwise: bb3];
 unreachable;
-_8 = copy ((_4 as Continue).0: core::option::Option<u64>); _3 = <core::option::Option<u64> as Try>::branch(move _8) -> [return: bb7, unwind unreachable];
-_0 = <core::option::Option<u32> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) -> [return: bb34, unwind unreachable];
-_9 = discriminant(_3); switchInt(move _9) -> [0: bb8, 1: bb9, otherwise: bb4];
-_10 = copy ((_3 as Continue).0: u64); _2 = Lt(copy _10, const @minLen@_u64); switchInt(move _2) -> [0: bb11, otherwise: bb10];
-_0 = <core::option::Option<u32> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) -> [return: bb34, unwind unreachable];
-_0 = const core::option::Option::<u32>::None; goto -> bb35;
-_14 = rustbox_sys::stream::Operand::open(move _1) =>
-_13 = core::result::Result::<Reader, alloc::string::String>::ok(move _14) =>
-_12 = <core::option::Option<Reader> as Try>::branch(move _13) =>
-_15 = discriminant(_12); switchInt(move _15) -> [0: bb15, 1: bb16, otherwise: bb4];
-_16 = move ((_12 as Continue).0: rustbox_sys::stream::Reader); _11 = move _16; _17 = [const 0_u8; 4]; _18 = const 0_usize; goto -> bb18;
-_0 = <core::option::Option<u32> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) =>
-goto -> bb33;
-_20 = copy _18; _19 = Lt(move _20, const 4_usize); switchInt(move _19) -> [0: bb29, otherwise: bb19];
-_24 = &_11; _26 = &mut _17; _28 = copy _18; _27 = core::ops::RangeFrom::<usize> { start: move _28 }; _25 = <[u8; 4] as IndexMut<core::ops::RangeFrom<usize>>>::index_mut(move _26, move _27) =>
-_23 = Reader::read(move _24, move _25) =>
-_22 = core::result::Result::<usize, alloc::string::String>::ok(move _23) =>
-_21 = <core::option::Option<usize> as Try>::branch(move _22) =>
-_29 = discriminant(_21); switchInt(move _29) -> [0: bb24, 1: bb25, otherwise: bb4];
-_30 = copy ((_21 as Continue).0: usize); switchInt(copy _30) -> [0: bb27, otherwise: bb28];
-_0 = <core::option::Option<u32> as FromResidual<core::option::Option<Infallible>>>::from_residual(const core::option::Option::<Infallible>::None) =>
-goto -> bb32;
-_0 = const core::option::Option::<u32>::None; goto -> bb32;
-_18 = Add(copy _18, copy _30); goto -> bb18;
-_32 = &_17; _31 = copy _32 as &[u8] (PointerCoercion(Unsize, Implicit)); _0 = hostid_from_file(move _31) =>
-drop(_11) -> [return: bb31, unwind unreachable];
-goto -> bb36;
-drop(_11) -> [return: bb33, unwind unreachable];
-goto -> bb36;
-goto -> bb35;
-goto -> bb36;
+_7 = move ((_2 as Continue).0: core::option::Option<rustbox_sys::stream::Operand>); _8 = discriminant(_7); switchInt(move _8) -> [1: bb8, 0: bb7, otherwise: bb3];
+_6 = move ((_2 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<core::option::Option<u32>, alloc::string::String> as FromResidual<core::result::Result<Infallible, alloc::string::String>>>::from_residual(move _6) =>
+goto -> bb42;
+_0 = core::result::Result::<core::option::Option<u32>, alloc::string::String>::Ok(const core::option::Option::<u32>::None); goto -> bb42;
+_1 = copy ((_7 as Some).0: rustbox_sys::stream::Operand); _13 = &_1; _12 = rustbox_sys::stream::Operand::regular_size(move _13) =>
+_11 = <core::result::Result<core::option::Option<u64>, alloc::string::String> as Try>::branch(move _12) =>
+_14 = discriminant(_11); switchInt(move _14) -> [0: bb11, 1: bb12, otherwise: bb3];
+_16 = copy ((_11 as Continue).0: core::option::Option<u64>); _10 = core::option::Option::<u64>::unwrap_or(move _16, const 0_u64) -> [return: bb14, unwind unreachable];
+_15 = move ((_11 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<core::option::Option<u32>, alloc::string::String> as FromResidual<core::result::Result<Infallible, alloc::string::String>>>::from_residual(move _15) =>
+goto -> bb39;
+_9 = Lt(move _10, const @minLen@_u64); switchInt(move _9) -> [0: bb16, otherwise: bb15];
+_0 = core::result::Result::<core::option::Option<u32>, alloc::string::String>::Ok(const core::option::Option::<u32>::None); goto -> bb39;
+_20 = &_1; _19 = rustbox_sys::stream::Operand::open(move _20) =>
+_18 = <core::result::Result<Reader, alloc::string::String> as Try>::branch(move _19) =>
+_21 = discriminant(_18); switchInt(move _21) -> [0: bb19, 1: bb20, otherwise: bb3];
+_23 = move ((_18 as Continue).0: rustbox_sys::stream::Reader); _17 = move _23; _24 = [const 0_u8; 4]; _25 = const 0_usize; goto -> bb22;
+_22 = move ((_18 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<core::option::Option<u32>, alloc::string::String> as FromResidual<core::result::Result<Infallible, alloc::string::String>>>::from_residual(move _22) =>
+goto -> bb38;
+_27 = copy _25; _26 = Lt(move _27, const 4_usize); switchInt(move _26) -> [0: bb33, otherwise: bb23];
+_30 = &_17; _32 = &mut _24; _34 = copy _25; _33 = core::ops::RangeFrom::<usize> { start: move _34 }; _31 = <[u8; 4] as IndexMut<core::ops::RangeFrom<usize>>>::index_mut(move _32, move _33) =>
+_29 = Reader::read(move _30, move _31) =>
+_28 = <core::result::Result<usize, alloc::string::String> as Try>::branch(move _29) =>
+_35 = discriminant(_28); switchInt(move _35) -> [0: bb27, 1: bb28, otherwise: bb3];
+_37 = copy ((_28 as Continue).0: usize); switchInt(copy _37) -> [0: bb30, otherwise: bb32];
+_36 = move ((_28 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<core::option::Option<u32>, alloc::string::String> as FromResidual<core::result::Result<Infallible, alloc::string::String>>>::from_residual(move _36) =>
+goto -> bb37;
+_38 = <&str as Into<alloc::string::String>>::into(const "hostid: truncated /etc/hostid") =>
+_0 = core::result::Result::<core::option::Option<u32>, alloc::string::String>::Err(move _38); goto -> bb37;
+_25 = Add(copy _25, copy _37); goto -> bb22;
+_41 = &_24; _40 = copy _41 as &[u8] (PointerCoercion(Unsize, Implicit)); _39 = hostid_from_file(move _40) =>
+_0 = core::result::Result::<core::option::Option<u32>, alloc::string::String>::Ok(move _39); drop(_17) =>
+drop(_1) =>
+goto -> bb42;
+drop(_17) =>
+goto -> bb40;
+goto -> bb40;
+drop(_1) =>
+goto -> bb42;
 return;
 
 hosts fn hostid::run::{closure#1}(_1: HOSTS) -> core::option::Option<[u8; 4]> {

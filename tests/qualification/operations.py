@@ -460,6 +460,13 @@ def contracts(name,covered):
     else:
         yield from concatenation(name)
         yield from checksums(name)
+        for route in ('hostid','rustbox-env hostid','rustbox-primitives hostid','rustbox-primitives rustbox-env hostid'):
+            entry,_,args = route.partition(' ')
+            if entry==name:
+                claims = 'hostid.pin hostid.source hostid.read hostid.fallback'
+                yield (args+' identifier file').lstrip(),'Host identifier',(
+                    ('open',claims+' identity.four identity.hexLine'),('open',''),
+                    ('open',claims),('open','hostid.progress'))
         if name in help_replay.info_names:
             path = 'optionsteps.directInfo optionsteps.info output.returnedWrite'
             for op in ('--help','--version'):
@@ -723,7 +730,7 @@ def write_reports(names,surfaces,covered):
     for arch in arches:
         verified[arch] = set()
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
-                     'standardpath','identity','accounts','linktrace','linkparents','removalpath',
+                     'standardpath','identity','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
                      'initusage','catpath','sumpath','words','terminalpath','sanepath','userspath','lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):

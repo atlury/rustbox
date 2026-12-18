@@ -218,16 +218,16 @@ pub(super) fn generator_inputs(
 }
 /// Only the implicit live database may be absent. A dash is a literal filename here.
 pub fn login_records(name: &[u8], live: bool) -> Result<Option<Operand>, String> {
-    let file = login_database(name, live)?;
+    let file = database_input(name, live, "login database")?;
     let pins: Vec<_> = file.iter().filter_map(Operand::pin).collect();
     if live { sandbox::for_sessions(&pins)?; } else { sandbox::for_streams(&pins, None)?; }
     Ok(file)
 }
-pub fn login_database(name: &[u8], live: bool) -> Result<Option<Operand>, String> {
+pub fn database_input(name: &[u8], optional: bool, label: &str) -> Result<Option<Operand>, String> {
     let file = match pin_file(name) {
         Ok(fd) => Some(Operand(Ok(check_input(fd)?))),
-        Err(libc::ENOENT) if live => None,
-        Err(e) => return Err(alloc::format!("pin login database: Linux errno {e}")),
+        Err(libc::ENOENT) if optional => None,
+        Err(e) => return Err(alloc::format!("pin {label}: Linux errno {e}")),
     };
     Ok(file)
 }

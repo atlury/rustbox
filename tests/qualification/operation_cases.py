@@ -150,6 +150,8 @@ for prefix in ('','rustbox-hash ','rustbox-primitives ','rustbox-primitives rust
         partial.add(tuple((prefix+'cksum '+op).split(' ',1)))
     for size in (224,256,384,512):
         partial.add(tuple((prefix+f'sha{size}sum SHA-2 length').split(' ',1)))
+for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
+    partial.add(tuple((prefix+'hostid identifier file').split(' ',1)))
 partial.add(('sed','undefined branch before input'))
 partial.update((name,'preserve symlink ownership and times') for name in ('cp','mv'))
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
@@ -158,7 +160,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1357 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=1361 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=714 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')

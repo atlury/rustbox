@@ -436,6 +436,7 @@ with TemporaryDirectory() as tmp:
             ('EFFECT link symlink pass','missing guest case'),
             ('EFFECT unlink arity2 pass','missing guest case'),
             ('EFFECT link entry-resume pass','missing guest case'),
+            ('EFFECT hostid file-3-long-read pass','incomplete host identifier checks'),
             ('EFFECT whoami missing-uid pass','missing guest case'),
             ('GRAMMAR dirname 255 36 7','incomplete path option checks'),
             ('EFFECT basename route-rustbox-fs pass','missing guest case'),

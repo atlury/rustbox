@@ -917,6 +917,7 @@ standard_cli.copy_link_attributes(stage, workspace, files, snapshot, record, env
 standard_cli.move_tree_batch(stage, workspace, files, snapshot, record, env)
 standard_cli.move_metadata_fault(stage, workspace, files, snapshot, record, env)
 standard_cli.move_mixed_limits(stage, workspace, files, snapshot, record, env)
+standard_cli.host_identifier(stage, workspace, record, env)
 standard_cli.move_rebind(stage, workspace, files, snapshot, record, env, mixed=True)
 standard_cli.move_rebind(stage, workspace, files, snapshot, record, env)
 standard_cli.move_exchange(stage, workspace, files, snapshot, record, env)

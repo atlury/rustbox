@@ -990,6 +990,48 @@ def fail_call(nr,stdin_ioctl=None,*,error=None,read_size=None):
         raise OSError(c.get_errno(),'cannot inject syscall failure')
 
 
+def host_identifier(stage,workspace,record,env):
+    """Only a missing or undersized ID may use the address fixture after a file lookup."""
+    from pathlib import Path
+    arm = os.uname().machine=='aarch64'
+    host,hosts = Path('/etc/hostid'),Path('/etc/hosts')
+    assert not host.is_symlink() and not hosts.is_symlink() and not host.exists()
+    original = hosts.read_bytes() if hosts.exists() else None
+    address = b'192.0.2.71 '+os.uname().nodename.encode()+b'\n'
+    def read_error():
+        fail_call(63 if arm else 0,read_size=4)
+    def open_error():
+        fail_call(56 if arm else 257)
+    try:
+        hosts.write_bytes(address)
+        with workspace():
+            for i,prefix in enumerate(('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env ')):
+                cmd = (str(stage)+'/'+prefix+'hostid').split()
+                def test(label,data,out,err=b'',fault=None):
+                    if data is None:
+                        host.unlink(missing_ok=True)
+                    else:
+                        host.write_bytes(data)
+                    p = subprocess.run(cmd,env=env,capture_output=True,timeout=6,preexec_fn=fault)
+                    got,want = (p.returncode,p.stdout,p.stderr),(int(bool(err)),out,err)
+                    same = host.read_bytes()==data if data is not None else not host.exists()
+                    ok = got==want and same and hosts.read_bytes()==address and not os.listdir()
+                    record('hostid',f'file-{i}-{label}',ok,(got,want))
+                for label,data in [('absent',None),('short',b'abc')]:
+                    test(label,data,b'00c04702\n')
+                for label,data in [('exact',b'\x78\x56\x34\x12'),('long',b'\xfe\xdc\xba\x98extra')]:
+                    test(label,data,b'%08x\n'%int.from_bytes(data[:4],'little'))
+                    test(label+'-read',data,b'',b'read: Linux errno 5\n',read_error)
+                op = b'pin /etc/hostid' if arm else b'open input'
+                test('open',b'abcd',b'',op+b': Linux errno 5\n',open_error)
+    finally:
+        host.unlink(missing_ok=True)
+        if original is None:
+            hosts.unlink(missing_ok=True)
+        else:
+            hosts.write_bytes(original)
+
+
 def move_metadata_fault(stage,workspace,files,snapshot,record,env,*,operation="timestamps"):
     """A failed metadata request must prevent publishing the staged inode."""
     from pathlib import Path
