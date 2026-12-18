@@ -1,4 +1,5 @@
-"""Observe the pinned host ID file between the size check and the first read."""
+"""Check pinned host ID and resolver files in a disposable Linux guest."""
+from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 import errno, fcntl, os, signal, subprocess, time
@@ -7,33 +8,39 @@ import boundary
 routes = ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env ')
 
 
-def change(cmd,env,path,size):
+@contextmanager
+def pinned(cmd,env,path,fault=None):
     # O_PATH does not break a Linux write lease. Reopening for read does.
     old = signal.pthread_sigmask(signal.SIG_BLOCK,{signal.SIGIO})
     try:
         with boundary.deadline(cmd) as stack:
             file = stack.enter_context(path.open('r+b'))
             fcntl.fcntl(file,fcntl.F_SETLEASE,fcntl.F_WRLCK)
-            task = stack.enter_context(subprocess.Popen(cmd,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+            task = stack.enter_context(subprocess.Popen(cmd,env=env,preexec_fn=fault,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
             stack.callback(task.kill)
             if not signal.sigtimedwait({signal.SIGIO},4):
                 raise TimeoutError(('missing lease break',cmd,task.poll()))
-            if size<4:
-                os.ftruncate(file.fileno(),size)
-                want = (1,b'',b'hostid: truncated /etc/hostid\n')
-            else:
-                new = path.with_suffix('.new')
-                new.write_bytes(b'WXYZ')
-                new.replace(path)
-                peer = subprocess.run(cmd,env=env,capture_output=True,timeout=4)
-                assert (peer.returncode,peer.stdout,peer.stderr)==(0,b'5a595857\n',b'')
-                want = (0,b'64636261\n',b'')
-            file.close()
-            out,err = task.communicate()
-            got = task.returncode,out,err
-            return got==want and path.read_bytes()==(b'abcd'[:size] if size<4 else b'WXYZ'),got
+            yield file,task
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK,old)
+
+
+def change(cmd,env,path,size):
+    with pinned(cmd,env,path) as (file,task):
+        if size<4:
+            os.ftruncate(file.fileno(),size)
+            want = (1,b'',b'hostid: truncated /etc/hostid\n')
+        else:
+            new = path.with_suffix('.new')
+            new.write_bytes(b'WXYZ')
+            new.replace(path)
+            peer = subprocess.run(cmd,env=env,capture_output=True,timeout=4)
+            assert (peer.returncode,peer.stdout,peer.stderr)==(0,b'5a595857\n',b'')
+            want = (0,b'64636261\n',b'')
+        file.close()
+        out,err = task.communicate()
+        got = task.returncode,out,err
+        return got==want and path.read_bytes()==(b'abcd'[:size] if size<4 else b'WXYZ'),got
 
 
 def check(stage,workspace,snapshot,record,env):
@@ -96,6 +103,32 @@ def fifo_readers(cmd,path,env):
         return ('unexpected FIFO reader',opened) if opened else (p.returncode,out,err)
 
 
+def replace_table(cmd,env,path,fault,twice):
+    # The first read still hits the regular inode. A new opener sees the FIFO.
+    new = path.with_suffix('.new')
+    os.mkfifo(new)
+    replacement = new.stat().st_ino
+    with pinned(cmd,env,path,fault) as (file,task):
+        new.replace(path)
+        # A download can hold the output directory lock while resolving.
+        # Start its peer now but release the lease before waiting for either.
+        with subprocess.Popen(cmd,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as p:
+            file.close()
+            try:
+                out,err = p.communicate()
+                peer = p.returncode,out,err
+            finally:
+                p.kill()
+        out,err = task.communicate()
+        got = task.returncode,out,err
+    fifo = f'expected regular file: {path}\n'.encode()
+    read = f'read {path}: Linux errno 5\n'.encode()
+    # A and AAAA use separate dig processes, each with its own pin.
+    tail = fifo+b'host lookup failed\n' if twice else b''
+    intact = path.is_fifo() and path.stat().st_ino==replacement
+    return intact and peer==(1,b'',fifo+tail) and got==(1,b'',read+tail),(got,peer)
+
+
 def tables(stage,workspace,snapshot,record,env):
     """All readers must distinguish an absent table from a failed read."""
     from standard_cli import fail_call
@@ -118,30 +151,35 @@ def tables(stage,workspace,snapshot,record,env):
         Path('out').write_bytes(b'unchanged')
         before = snapshot()
         for path,names in ((hosts,'hostid who pinky curl wget'),(conf,'hostid who pinky dig host nslookup curl wget')):
-            for case in ('read','fifo'):
-                if case=='fifo':
-                    os.mkfifo(path)
-                    err = f'expected regular file: {path}\n'
-                else:
-                    data = b'192.0.2.71 box.invalid\n' if path==hosts else b'nameserver 127.0.0.1\n'
-                    path.write_bytes(data)
-                    err = f'read {path}: Linux errno 5\n'
-                inode = path.stat().st_ino
+            data = b'192.0.2.71 box.invalid\n' if path==hosts else b'nameserver 127.0.0.1\n'
+            for case in ('read','fifo','replace'):
                 for name in names.split():
+                    twice = path==conf and name in ('curl','wget')
                     for i,prefix in enumerate(routes):
-                        cmd = (str(stage)+'/'+prefix+name).split()
-                        want = err.encode()
-                        if path==conf and name in ('curl','wget'):
-                            want = want*2+b'host lookup failed\n'
+                        cmd = (str(stage)+'/'+prefix+name).split()+args[name]
                         if case=='fifo':
-                            got = fifo_readers(cmd+args[name],path,env)
+                            os.mkfifo(path)
                         else:
-                            p = subprocess.run(cmd+args[name],env=env,capture_output=True,timeout=6,preexec_fn=fault)
-                            got = p.returncode,p.stdout,p.stderr
-                        intact = (path.stat().st_ino==inode and db.read_bytes()==row and snapshot()==before and
-                                  (path.is_fifo() if case=='fifo' else path.read_bytes()==data))
-                        record(name,f'{i}-{path.name}-{case}',intact and got==(1,b'',want),got)
-                path.unlink()
+                            path.write_bytes(data)
+                        inode = path.stat().st_ino
+                        if case=='replace':
+                            ok,got = replace_table(cmd,env,path,fault,twice)
+                        else:
+                            if case=='fifo':
+                                got = fifo_readers(cmd,path,env)
+                                err = f'expected regular file: {path}\n'.encode()
+                                intact = path.is_fifo()
+                            else:
+                                p = subprocess.run(cmd,env=env,capture_output=True,timeout=6,preexec_fn=fault)
+                                got = p.returncode,p.stdout,p.stderr
+                                err = f'read {path}: Linux errno 5\n'.encode()
+                                intact = path.read_bytes()==data
+                            if twice:
+                                err = err*2+b'host lookup failed\n'
+                            ok = intact and path.stat().st_ino==inode and got==(1,b'',err)
+                        ok = ok and db.read_bytes()==row and snapshot()==before
+                        record(name,f'{i}-{path.name}-{case}',ok,got)
+                        path.unlink()
     db.unlink()
 
 

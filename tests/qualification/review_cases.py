@@ -178,6 +178,7 @@ with TemporaryDirectory() as tmp:
                        'hostid 0-hosts-read pass','who 1-hosts-fifo pass','pinky 3-resolv.conf-read pass',
                        'curl 2-hosts-fifo pass','wget 0-resolv.conf-fifo pass','dig 1-resolv.conf-read pass',
                        'host 2-resolv.conf-read pass','nslookup 3-resolv.conf-fifo pass',
+                       'who 0-hosts-replace pass','wget 3-resolv.conf-replace pass',
                        'ADDRESS 0 literal pass','ADDRESS 1 local pass','ADDRESS 2 retry pass','ADDRESS 3 tcp pass'),
             'rev': ('REV '+arch+' compact 1 rustbox-primitives ','rev 0-files pass','rev 0-scalars pass','rev 0-split2 pass',
                     'rev 1-zero-utf8 pass','rev 1-later pass','rev 1-prefix pass','rev 0-resume pass',
