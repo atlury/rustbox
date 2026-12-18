@@ -271,6 +271,10 @@ pub fn parse_f80(input: &[u8], dec_pt: u8) -> Option<ParsedFloat> {
                     b'a'..=b'f' => b - b'a' + 10,
                     _ => b - b'A' + 10,
                 };
+                // Leading fractional zeros change the scale without using significand bits.
+                if seen_dot && sig_nibs < 24 {
+                    frac_nibs += 1;
+                }
                 if d != 0 || sig_nibs > 0 {
                     if d != 0 {
                         any_nonzero = true;
@@ -278,9 +282,6 @@ pub fn parse_f80(input: &[u8], dec_pt: u8) -> Option<ParsedFloat> {
                     if sig_nibs < 24 {
                         mant = (mant << 4) | u128::from(d);
                         sig_nibs += 1;
-                        if seen_dot {
-                            frac_nibs += 1;
-                        }
                     } else {
                         if d != 0 {
                             sticky = true;

@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -249,6 +249,7 @@ printenv_cases.check(sweep,binaries)
 context_cases.check(sweep,binaries)
 radix_cases.check(sweep,binaries)
 echo_cases.check(sweep,binaries)
+hexfloat_cases.check(sweep,binaries)
 compression_cases.check(sweep,binaries)
 compression_cases.check_workers(sweep,binaries)
 advertised.collect(sweep,rows)
@@ -442,6 +443,8 @@ for name,group in sorted(rows.items()):
         regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
     if name=='sed':
         regular.append('9 branch input checks')
+    if name in hexfloat_cases.entries:
+        regular.append('hexadecimal scale after leading fractional zeros')
     if name in ('echo','rustbox-text','rustbox-primitives'):
         regular.append('248 echo checks across four routes, including all byte values')
         race += ' + echo peer with different option rules during a blocked write'

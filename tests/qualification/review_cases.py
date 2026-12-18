@@ -77,6 +77,21 @@ with TemporaryDirectory() as tmp:
             check(root,'incomplete processor evidence '+arch)
         for item in root.iterdir():
             item.unlink()
+        log = arch+'-hexfloat.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('HEXFLOAT '+arch+' compact m4 m4 ',
+                       'HEXFLOAT '+arch+' full rustbox-text rustbox-primitives ',
+                       'printf 0-scale pass','seq 1-first pass','seq 3-step pass','m4 format pass',
+                       'timeout 1-scale pass','sleep 2-scale pass','watch 3-power pass','sleep 1-decimal pass'):
+            if marker not in source:
+                sys.exit('missing hexadecimal scale marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete hexadecimal scale evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-echo.log'
         for item in sweep.iterdir():
             if item.name!=log:
