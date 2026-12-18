@@ -459,31 +459,44 @@ def contracts(name,covered):
         if name=='rustbox-primitives':
             for command in ('clear','reset'):
                 yield from terminal_commands(command,command+' ')
+        framing = 'userspath.readEnd userspath.records '
+        advance = 'userspath.readProgress userspath.fullRecord'
+        progress = advance+' output.servicedWrite file-results.write_all_sys_bound'
+        live = 'userspath.session userspath.filterSession '
         for route in users_cases.routes:
             entry,*args = route.split()
-            scan = 'userspath.session userspath.filterSession userspath.visit userspath.records '
-            for applet,label in [('who','live sessions'),('who','-q live sessions'),('uptime','live session count')]:
+            scan = framing+'userspath.visit '
+            for applet,label in [('who','live sessions'),('who','-q live sessions'),
+                                 ('uptime','live session count'),('pinky','short listing')]:
                 launch,*rest = [*route.split()[:-1],applet]
                 if launch==name:
+                    path = scan+('' if applet=='pinky' else live)+'userspath.'+applet
                     yield ' '.join((*rest,label)),'Session listings',(
-                        ('open','lognamepath.session '+scan+'userspath.'+applet),('open',''),
-                        ('open',scan+'userspath.'+applet),('open',''))
+                        ('open','lognamepath.session '+path),('open',''),
+                        ('open',path),('open',advance))
             if name==entry:
                 for operation in ('live sessions','named session file'):
                     yield ' '.join((*args,operation)),'Session listings',(
                         ('open','lognamepath.session userspath.users userspath.nonSpace userspath.endIndex '
                                 'userspath.selectSession userspath.listing userspath.duplicates userspath.delivery'),
                         ('open','userspath.independent userspath.beforeOutput'),
-                        ('open',scan+'userspath.beforeOutput userspath.delivery file-results.write_all_sys_failure'),
-                        ('open','userspath.finiteOutput output.servicedWrite file-results.write_all_sys_bound'))
+                        ('open',scan+(live if operation=='live sessions' else '')+
+                                'userspath.beforeOutput userspath.delivery file-results.write_all_sys_failure'),
+                        ('open','userspath.finiteOutput '+progress))
+        if name in ('utmpdump','rustbox-primitives'):
+            prefix = '' if name=='utmpdump' else 'utmpdump '
+            dump = framing+'userspath.dump userspath.dumpArg'
+            yield prefix+'named session file','Session listings',(
+                ('open',dump),('open',''),('open',dump+' file-results.write_all_sys_failure'),
+                ('open',progress))
         for route in logname_cases.routes:
             entry,*args = route.split()
             if name==entry:
                 yield ' '.join((*args,'terminal login fallback')),'Terminal login fallback',(
                     ('open','lognamepath.session lognamepath.loginArg lognamepath.first lognamepath.logname'),
                     ('open','lognamepath.retained lognamepath.isolated'),
-                    ('open','lognamepath.logname file-results.write_all_sys_failure'),
-                    ('open','lognamepath.logname output.servicedWrite file-results.write_all_sys_bound'))
+                    ('open',framing+'userspath.visit lognamepath.logname file-results.write_all_sys_failure'),
+                    ('open','lognamepath.logname '+progress))
         yield from numeric_fields(name)
         if name in radix_cases.entries:
             for applet,selectors in radix_cases.formats.items():

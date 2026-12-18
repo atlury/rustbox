@@ -350,7 +350,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes each terminal command
 advertisement and suppresses each referenced proof on each architecture.
-The 352 distinct references on this candidate give 724 incomplete reviews.
+The 358 distinct references on this candidate give 736 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -398,7 +398,7 @@ four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 envi
 and 21 repeated output contracts.
 Other operations of those dispatchers remain open.
 
-The 315 partial rows cover 12 [terminal operations](#terminal-commands),
+The 321 partial rows cover 12 [terminal operations](#terminal-commands),
 four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
@@ -407,12 +407,12 @@ for `cp` and `mv`, five [move operations](#move-identity),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
-four for [terminal login fallback](#terminal-login-fallback) and 20
+four for [terminal login fallback](#terminal-login-fallback) and 26
 for [session listings](#session-listings).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
-present. Of the 292 incomplete inventories in 31 families, 42 have
-partial rows and 241 have no reviewed operations. The remaining nine
+present. Of the 292 incomplete inventories in 31 families, 44 have
+partial rows and 239 have no reviewed operations. The remaining nine
 names have passing rows and open inventories. They are `rustbox-fs`,
 `rust-init` and its seven aliases.
 Historical fixture results remain separate.
@@ -616,10 +616,11 @@ or disconnect the reader and check the broken pipe error.
 Assume the same ABI as the [terminal tests](#terminal-login-fallback),
 stable PID observations, a finite stream, fair scheduling, procfs and
 serviced I/O. The [compiled checks](../release-mir/README.md#session-listings)
-cover selection, sequencing and individual output decisions. All four
+cover selection, sequencing, finite record reads and individual output
+decisions. All four
 decisions remain open. Concurrent in-place edits, PID reuse,
-ambiguous blank names, allocation failures and general
-stream progress still need review.
+ambiguous blank names, allocation failures and progress when reads or
+callbacks stall still need review.
 
 ### Terminal login fallback
 

@@ -2585,12 +2585,22 @@ For `users`, the reader also projects file selection, trimming, collection,
 sort entry and one output iteration. The active record predicate comes
 from the [terminal login check](#terminal-login-fallback).
 
-The [16 theorems](UsersPath.lean.in) include preservation of duplicate
+The record loop reads into the remaining slice of a 400-byte ARM64
+or 384-byte x86_64 buffer. Assume finite input, returning callbacks
+and serviced reads that return an error, EOF or a positive count within
+the requested size. The measure is twice the unread byte count plus
+one for a full buffer. A positive read decreases it even when the buffer
+fills. A successful callback clears the buffer count and spends the extra
+step. A read error stops immediately. EOF succeeds only at a record
+boundary. The caller checks include `pinky` and the direct return of the
+`utmpdump` write result through the callback.
+
+The [22 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 29 individual changes, including accepting
+the loop. Each target rejects 38 individual changes, including accepting
 an unexpected probe error as a live session, dropping a permission-denied
 session, continuing after a failed scan and ignoring a failed separator.
 

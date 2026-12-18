@@ -4,6 +4,27 @@ from compose import require
 from launch_path import group, project, verify
 
 
+def framing(code,callback):
+    size, = re.findall(r'_3 = \[const 0_u8; (\d+)\];',code[0][0])
+    reset, = re.findall(r'_4 = const (\d+)_usize;',code[1][0])
+    bound, = re.findall(r'_5 = Lt\(move _6, const (\d+)_usize\)',code[2][1])
+    require(code[2][0],'_6 = copy _4;')
+    require(code[3][2],'_13 = copy _4;')
+    require('RangeFrom::<usize> { start: move _13 }' in code[3][3],True)
+    require(f'[u8; {size}] as IndexMut' in code[3][-1],True)
+    require('Reader::read(move _9, move _10)' in code[4][-1],True)
+    require('::from_residual(' in code[9][-1],True)
+    require(code[11][0],'_17 = Gt(move _4, const 0_usize);')
+    require('"truncated utmp record"' in code[12][-1],True)
+    require('::Err(' in code[13][0] and '::Ok(' in code[14][0],True)
+    require(code[15],['_4 = Add(copy _4, copy _16);','goto -> bb2;'])
+    require(code[callback+3],['goto -> bb1;'])
+    return dict(width=size,reset=reset,
+        frame=project(code,{2:f'filled < {bound}',6:'failed',8:('n = 0',0,1),11:'filled > 0'},
+                      {4:'read',9:'error',13:'truncated',14:'done'},2,
+                      {15:'[.advance]',callback:'[.visit]'}))
+
+
 def extract(c):
     take = c['selectSession']
     require(take[0][0],'_3 = copy (_2.6: &[u8]);')
@@ -34,6 +55,11 @@ def extract(c):
         return project(code,{pc:'failed'},{pc+2:'error'},pc,{pc+1:'[.next]'})
     for name,pc,flag in [('who',97,'_170'),('uptime',48,'_163')]:
         require('visit::<' in c[name][pc][-1] and ', move '+flag+', move' in c[name][pc][-1],True)
+    require('visit::<' in c['pinky'][85][-1] and 'const false' in c['pinky'][85][-1],True)
+    require('_0 = records::<' in c['dump'][29][-1],True)
+    require('::from_residual(' in c['dump'][30][-1],True)
+    write, = [i for i,b in enumerate(c['dumpArg']) if '_0 = rustbox_sys::write_fd(' in b[-1]]
+    fd, = re.findall(r'const (\d+)_i32',c['dumpArg'][write][-1])
 
     p = c['users']
     require(p[14][0],'_19 = PtrMetadata(copy _17);')
@@ -50,10 +76,12 @@ def extract(c):
     require(p[51][0],'_60 = Eq(move _61, move _62);')
     require('const b"\\n"' in p[52][0] and 'const b" "' in p[53][0],True)
     require(p[57][-1],'goto -> bb41;')
-    return dict(pad=pad,step=step,
+    return dict(pad=pad,step=step,**framing(c['records'],callback),
         visit=project(c['visit'],{2:'failed'},{4:'visit',5:'error'},2),
         records=propagate('records',callback+2),
-        who=propagate('who',99),uptime=propagate('uptime',50),
+        who=propagate('who',99),uptime=propagate('uptime',50),pinky=propagate('pinky',87),
+        dump=project(c['dump'],{28:'failed'},{29:'visit',30:'error'},28),
+        dumpFd=fd,
         probe=project(probe,{0:0,3:('success',0,1)},{4:'found'},0,{6:reply}),
         choose=project(gate,{0:'live',2:'active',3:'nonpositive',7:'failed',9:'existsNow'},
                        {5:'probe',10:'error'},0,{13:collect}),
@@ -68,7 +96,7 @@ def extract(c):
 
 def validate(arch,files,out):
     inputs = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn users(' in p.read_text()]
-    names = {'users','records','who','uptime'}
+    names = {'users','records','who','uptime','pinky','dump','dumpArg'}
     code,hits = group(inputs,arch,'ConsoleTools',len(names),__name__,names.__contains__)
     more,closures = group(inputs,None,'UsersPath',5,__name__)
     system,probes = group(files,arch,'Platform',1,__name__,lambda n:n=='session')
@@ -77,11 +105,22 @@ def validate(arch,files,out):
     hits.update(closures)
     pc = 44 if arch=='aarch64' else 46
     flip = ('records',pc,f'bb{pc+2}',f'bb{pc+1}','recordResult true = [.error]')
-    verify(arch,out,'UsersPath',code|more,hits,extract,'nonSpace',(*changes,flip))
+    size,write = (400,52) if arch=='aarch64' else (384,53)
+    require(code['records'][0][0],f'_3 = [const 0_u8; {size}];')
+    verify(arch,out,'UsersPath',code|more,hits,extract,'nonSpace',(*changes,flip,
+        ('records',(2,1),f'{size}_usize',f'{size-1}_usize','frame (width-1) 1 false = [.read,.advance]'),
+        ('dumpArg',write,'1_i32','2_i32','dumpFd = 1')))
     return hits
 
 
 changes = (
+    ('records',(1,0),'0_usize','1_usize','reset = 0'),
+    ('records',6,'bb9','bb8','frame 1 0 true = [.read,.error]'),
+    ('records',8,'bb15','bb11','frame 0 1 false = [.read,.advance]'),
+    ('records',11,'bb12','bb14','frame 1 0 false = [.read,.truncated]'),
+    ('records',11,'bb14','bb12','frame 0 0 false = [.read,.done]'),
+    ('pinky',87,'bb89','bb88','pinkyResult true = [.error]'),
+    ('dump',28,'bb30','bb29','dumpStart true = [.error]'),
     ('nonSpace',(0,1),'32_u8','9_u8','keep 32 = false'),
     ('endIndex',(0,0),'1_usize','0_usize','endPos 31 = 32'),
     ('selectSession',1,'bb9','bb2','choose false false true true = []'),

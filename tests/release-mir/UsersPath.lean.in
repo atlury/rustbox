@@ -3,7 +3,7 @@ namespace Checked
 
 inductive Event where
   | live | file | openDb | visit | sort | probe | found | absent | next | trim | save
-  | name | space | newline | separator | iterate | error | done
+  | name | space | newline | separator | iterate | error | done | read | truncated | advance
   deriving DecidableEq
 abbrev Trace := List Event
 def keep (byte : Nat) := byte != @pad@
@@ -13,6 +13,12 @@ def start (failed : Bool) : Trace := @visit@
 def recordResult (failed : Bool) : Trace := @records@
 def whoResult (failed : Bool) : Trace := @who@
 def uptimeResult (failed : Bool) : Trace := @uptime@
+def pinkyResult (failed : Bool) : Trace := @pinky@
+def dumpStart (failed : Bool) : Trace := @dump@
+def dumpFd : Nat := @dumpFd@
+def width : Nat := @width@
+def reset : Nat := @reset@
+def frame (filled n : Nat) (failed : Bool) : Trace := @frame@
 def probe (success : Bool) (err : Nat) : Trace := @probe@
 def gate (active live nonpositive existsNow failed : Bool) : Trace := @choose@
 def choose (active live nonpositive existsNow : Bool) : Trace :=
@@ -33,6 +39,37 @@ theorem visit : start true = [.error] ∧ start false = [.visit] := by decide
 theorem records : recordResult true = [.error] ∧ recordResult false = [.next] := by decide
 theorem who : whoResult true = [.error] ∧ whoResult false = [.next] := by decide
 theorem uptime : uptimeResult true = [.error] ∧ uptimeResult false = [.next] := by decide
+theorem pinky : pinkyResult true = [.error] ∧ pinkyResult false = [.next] := by decide
+theorem dump : dumpStart true = [.error] ∧ dumpStart false = [.visit] := by decide
+theorem dumpArg : dumpFd = 1 ∧ recordResult true = [.error] := by decide
+
+theorem readEnd (filled : Nat) (h : filled < width) :
+    frame filled 0 false = [.read, if filled = 0 then .done else .truncated] ∧
+    (∀ n, frame filled n true = [.read,.error]) := by
+  unfold width at h
+  by_cases z : filled = 0
+  · simp [frame,z]
+  · have pos : filled > 0 := by omega
+    simp [frame,h,z,pos]
+
+-- Reserve one step for a callback even when no unread bytes remain.
+def fuel (left filled : Nat) := 2 * left + if filled = width then 1 else 0
+
+theorem readProgress (left filled n : Nat) (positive : 0 < n)
+    (available : n ≤ left) (fits : filled + n ≤ width) :
+    frame filled n false = [.read,.advance] ∧
+    filled + n + (left - n) = filled + left ∧
+    fuel (left - n) (filled + n) < fuel left filled := by
+  have h : filled < width := by omega
+  unfold width at h
+  simp [frame,h,Nat.ne_of_gt positive,fuel]
+  split <;> split <;> omega
+
+theorem fullRecord (left rows : Nat) (n : Nat) (failed : Bool) :
+    frame width n failed = [.visit] ∧ recordResult false = [.next] ∧
+    (rows+1)*width + reset = rows*width + width ∧
+    fuel left reset < fuel left width := by
+  simp [frame,width,reset,recordResult,fuel,Nat.add_mul]
 
 theorem session (success : Bool) (err : Nat) :
     probe success err = if success || err == 1 then [.found]
