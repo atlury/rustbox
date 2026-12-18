@@ -160,6 +160,7 @@ import utilities
 import volumes
 import systemtools
 import consoletools
+import sum_path
 import interfaces
 import systemcalls
 import filebindings
@@ -663,7 +664,7 @@ def inventory(arch, inputs, files, jobs=1):
                    primitive_bytes, option_values, sys_calls, ordering, bit_fields, bit_reader, bzip_bits, primitive_switch, names, linebreak, sedes, arm_tables, two_way, regex_bytes, scanner, compat, archives, objects, libraries, dwarf, diffs, generators, calculator, pkgconfig, awktools, jqtools, compressiontools, zstddecode, zstdencode, compcoltools, filemagic, timetools, ordertools, archivecmd, numbertools, armslices, armoutput, x86output, initconfig, coretools, coredata, initevents, initplatform, initboot, initadmin, macros, predicates, textstreams, operands, fileops, listings, utilities, volumes, systemtools, consoletools, interfaces, systemcalls, filebindings, sysplatform, fetchaccounts, runs, sed_script, sys_init,
                    byte_rules, digits, fs_ops, packed, text_ops, cli_ops, file_results, reports, generator_scan, dispatch, classes, name_selectors,
                    iteration, trim, byte_iter, radix, records, system_io, vectors, numeric, parse_ops, accounts, identity, stream_ops,
-                   elf_words, elf_records, elf_ranges, elf_headers, elf_meta, elf_notes, elf_sections, link_metadata)
+                   elf_words, elf_records, elf_ranges, elf_headers, elf_meta, elf_notes, elf_sections, link_metadata, sum_path)
     # Independent proof families write separate artifacts. Preserve the
     # serial merge order and require every result before linking callbacks.
     with ProcessPoolExecutor(jobs) if jobs > 1 else nullcontext() as pool:

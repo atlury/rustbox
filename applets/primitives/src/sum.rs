@@ -20,7 +20,12 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
     let inputs = stream::confine(names)?;
     let mut failed = false;
     for (&name, input) in names.iter().zip(inputs) {
-        let result = input.open().and_then(|reader| checksum(&reader, sysv));
+        let result = input.open().and_then(|reader| {
+            checksum(&reader, sysv).map_err(|e| match e {
+                SumError::Read(message) => message,
+                SumError::Overflow => "input length overflow".into(),
+            })
+        });
         match result {
             Ok((sum, bytes)) => {
                 let blocks = bytes.div_ceil(if sysv { 512 } else { 1024 });
@@ -47,17 +52,22 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn checksum(reader: &stream::Reader, sysv: bool) -> Result<(u16, u64), String> {
+pub(crate) enum SumError {
+    Read(String),
+    Overflow,
+}
+
+pub(crate) fn checksum(reader: &stream::Reader, sysv: bool) -> Result<(u16, u64), SumError> {
     let mut buf = [0; 8192];
     let mut bytes = 0u64;
     let mut bsd = 0;
     let mut sum = 0u32;
     loop {
-        let n = reader.read(&mut buf)?;
+        let n = reader.read(&mut buf).map_err(SumError::Read)?;
         if n == 0 {
             break;
         }
-        bytes += n as u64;
+        bytes = bytes.checked_add(n as u64).ok_or(SumError::Overflow)?;
         if sysv {
             sum = buf[..n]
                 .iter()

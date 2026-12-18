@@ -1,0 +1,20 @@
+rustbox_primitives errno fn compute_digest::{closure#3}(_1: {closure@applets/primitives/src/../ports/cksum.rs:535:78: 535:81}, _2: SumError) -> i32 {
+_3 = discriminant(_2); switchInt(move _3) -> [0: bb3, 1: bb2, otherwise: bb1];
+unreachable;
+_0 = const 75_i32; goto -> bb4;
+_0 = const 5_i32; goto -> bb4;
+drop(_2) -> [return: bb5, unwind unreachable];
+return;
+
+rustbox_primitives caller fn sum::run::{closure#0}(_1: {closure@applets/primitives/src/sum.rs:23:44: 23:52}, _2: Reader) -> core::result::Result<(u16, u64), alloc::string::String> {
+_4 = &_2; _6 = no_retag copy (_1.0: &bool); _5 = copy (*_6); _3 = checksum(move _4, move _5) -> [return: bb1, unwind unreachable];
+_0 = core::result::Result::<(u16, u64), SumError>::map_err::<alloc::string::String, {closure@applets/primitives/src/sum.rs:24:45: 24:48}>(move _3, const ZeroSized: {closure@applets/primitives/src/sum.rs:24:45: 24:48}) -> [return: bb2, unwind unreachable];
+drop(_2) -> [return: bb3, unwind unreachable];
+return;
+
+rustbox_primitives message fn sum::run::{closure#0}::{closure#0}(_1: {closure@applets/primitives/src/sum.rs:24:45: 24:48}, _2: SumError) -> alloc::string::String {
+_3 = discriminant(_2); switchInt(move _3) -> [0: bb3, 1: bb2, otherwise: bb1];
+unreachable;
+_0 = <&str as Into<alloc::string::String>>::into(const "input length overflow") -> [return: bb4, unwind unreachable];
+_0 = move ((_2 as Read).0: alloc::string::String); goto -> bb4;
+return;

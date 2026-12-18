@@ -1,0 +1,79 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | read | count | error | accept | finish | feed | next | add | rotate | fold | bsd | sysv
+  | overflow | original | stdin | files | name | compare | pin | openFile | attempt | diagnose
+  | line | failure | lf | write | intro | detail | record
+  deriving DecidableEq
+abbrev Trace := List Event
+
+def scan (failed empty overflow : Bool) : Trace := @sums@
+def chunks (failed empty overflow : Bool) : Trace := @chunks@
+def deliver (failed : Bool) : Trace := @feed@
+def digest (sysv : Bool) : Trace := @digest@
+def result (sysv : Bool) : Trace := @finish@
+def code (overflow : Bool) : Nat := @mapper@
+def reason (overflow : Bool) : Trace := @message@
+def tooLarge := @large@
+def inputs (empty many failed : Bool) : Trace := @names@
+def operand (more failed prior : Bool) : Trace := @operand@
+def width (sysv : Bool) : Nat := @width@
+def unitSize (sysv : Bool) : Nat := @block@
+def line (named broken : Bool) : Trace := @line@
+def diagnose (intro name detail : Bool) : Trace := @diagnostic@
+
+theorem checksum : ∀ failed empty overflow,
+    scan failed empty overflow = if failed then [.read,.error] else
+      if empty then [.read,.finish] else [.read,.count,if overflow then .error else .accept] := by decide
+
+theorem chunksRead : ∀ failed empty overflow,
+    chunks failed empty overflow = scan failed empty overflow ∧
+    deliver failed = [.feed,if failed then .error else .next] := by decide
+
+theorem message : reason true = [.overflow] ∧ reason false = [.original] := by decide
+theorem errno : code true = 75 ∧ code false = 5 ∧ tooLarge = 75 := by decide
+
+theorem caller : ∀ sysv, digest sysv = [if sysv then .add else .rotate,.next] ∧
+    result sysv = (if sysv then [.fold,.sysv] else [.bsd]) := by decide
+
+theorem sum : ∀ more failed prior, operand more failed prior =
+    if more then [.openFile,.attempt,if failed then .diagnose else .line]
+    else [if prior then .failure else .finish] := by decide
+
+theorem pin : ∀ empty many failed, inputs empty many failed =
+    [if empty then .stdin else .files,if many then .name else .compare,.pin,if failed then .error else .next] := by decide
+
+theorem blocks : ∀ sysv, (unitSize sysv,width sysv) = if sysv then (512,1) else (1024,5) := by decide
+
+theorem output : ∀ named broken, line named broken =
+    (if named then [.name] else []) ++ [.lf,.write,if broken then .error else .next] := by decide
+
+theorem failedInput : ∀ intro name detail, diagnose intro name detail =
+    if intro then [.intro,.error] else if name then [.intro,.name,.error] else
+    if detail then [.intro,.name,.detail,.error] else [.intro,.name,.detail,.record,.next] := by decide
+
+-- Model successful nonempty reads, followed by EOF. Both loops branch on
+-- u64::checked_add before the bytes can reach either accumulator.
+def accumulate (n : Nat) : List Nat → Option Nat
+  | [] => some n
+  | size::rest =>
+      if scan false false (decide (2^64 ≤ n+size)) == [.read,.count,.accept]
+      then accumulate (n+size) rest else none
+
+theorem byteCount (sizes : List Nat) (n : Nat) (valid : n < 2^64) :
+    accumulate n sizes = if n + sizes.sum < 2^64 then some (n+sizes.sum) else none := by
+  induction sizes generalizing n with
+  | nil => simp [accumulate,valid]
+  | cons size rest ih =>
+      by_cases ok : n+size < 2^64
+      · simp [accumulate,checksum,Nat.not_le.mpr ok,ih _ ok,Nat.add_assoc] <;> rfl
+      · have large : ¬ n + (size + rest.sum) < 2^64 := by omega
+        simp [accumulate,checksum,Nat.le_of_not_lt ok,large]
+
+theorem progress (left files n : Nat) (positive : 0 < n) (available : n ≤ left) :
+    scan false false false = [.read,.count,.accept] ∧ left-n + files < left + files ∧
+    scan false true false = [.read,.finish] ∧ (line true false).getLast? = some .next ∧
+    (diagnose false false false).getLast? = some .next ∧ files < files+1 := by
+  simp [checksum,output,failedInput]
+  omega

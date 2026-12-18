@@ -500,8 +500,8 @@ fn read_chunks(reader: &Reader, mut feed: impl FnMut(&[u8]) -> Result<(), i32>) 
         if n == 0 {
             return Ok(length);
         }
+        length = length.checked_add(n as u64).ok_or(75)?;
         feed(&buf[..n])?;
-        length += n as u64;
     }
 }
 
@@ -531,7 +531,11 @@ fn compute_digest(alg: DigestAlg, bits: usize, reader: Reader) -> Result<(Vec<u8
             (ctx.finalize().to_be_bytes().to_vec(), n)
         }
         (DigestAlg::Bsd | DigestAlg::Sysv, _) => {
-            let (sum, n) = crate::sum::checksum(&reader, alg == DigestAlg::Sysv).map_err(|_| 5)?;
+            use crate::sum::{checksum, SumError};
+            let (sum, n) = checksum(&reader, alg == DigestAlg::Sysv).map_err(|e| match e {
+                SumError::Read(_) => 5,
+                SumError::Overflow => 75,
+            })?;
             (sum.to_be_bytes().to_vec(), n)
         }
         (DigestAlg::Sha1, _) => sha1(&mut read)?,
