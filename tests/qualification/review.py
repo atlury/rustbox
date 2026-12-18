@@ -494,7 +494,12 @@ for name,group in sorted(rows.items()):
         progress += ' + mcookie write resumed or disconnected'
     if name in ('hostid','rustbox-env','rustbox-primitives'):
         regular.append('hostid reads the first four bytes or falls back on a missing or short file')
+        regular.append('hostid checks literal and local address precedence, missing tables, retry and TCP fallback')
         fault += ' + hostid reports file open and read failures without printing an identifier'
+    if name in ('hostid','who','pinky','dig','host','nslookup','curl','wget','rustbox-env','rustbox-primitives'):
+        race += ' + a pinned resolver read sees the old file after replacement while a peer rejects the new FIFO'
+        fault += ' + resolver file read errors and FIFOs produce diagnostics'
+        progress += ' + no FIFO reader and both callers finish after lease release'
     if name in ('rev','rustbox-primitives'):
         regular.append('rev reverses bytes or UTF-8 scalars within LF or NUL records')
         race += ' + rev reads the pinned second input after replacement'

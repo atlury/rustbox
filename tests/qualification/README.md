@@ -253,6 +253,19 @@ All 3,444 adjusted cases passed. The six executables using the
 on ARM64 and 960 on x86_64 in each profile. All 54 executable hashes
 matched the independent builds.
 
+At `2aea719d`, only `rustbox-primitives` changed from `f53011b3`, growing by
+1,168 bytes on ARM64 and 1,504 on x86_64 per profile. All 54 executables
+matched the independent builds. The four installations passed 15,360
+direct checks and all 37 workload markers per installation. The archive
+retained all 3,332 passes and 112 differences. All 3,444 adjusted cases
+passed. Each installation passed the [toolchain references](../toolchain/README.md#production-qualification)
+and [patch replays](../toolchain/README.md#recursive-diff-and-unified-patch-sets).
+All eight [Linux 6.12 boots](../toolchain/developer/README.md#rebuild-the-test-kernel)
+passed with the new installations and previously built kernels, including
+both disk and swap fixtures, 26 modules and seven stream checks per boot.
+The namespace and module trace checks passed. Fresh toolchain rebuilds
+remain open.
+
 Every installed name must have a separate boundary case. These cover missing
 operands or files, malformed data, rejected actions and valid limits. Each
 checks exit status, stdout, a diagnostic rule and the workspace snapshot.
@@ -332,7 +345,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 747 incomplete or misattributed reports.
+to check rejection of 775 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -378,7 +391,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 482 distinct references on this candidate give 1,056 incomplete reviews.
+The 489 distinct references on this candidate give 1,070 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -410,7 +423,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `f53011b3` executable set, 798 contracts across 104 names pass all four checks.
+On the `2aea719d` executable set, 798 contracts across 104 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -436,8 +449,8 @@ four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 envi
 13 record reversal, 15 host identifier and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 368 partial rows cover 11 [map index checks](#map-indices),
-four [host identifier address fallbacks](#host-identifier),
+The 396 partial rows cover 11 [map index checks](#map-indices),
+32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
 four [staged outputs](#staged-outputs)
@@ -451,7 +464,7 @@ for `cp` and `mv`, five [move operations](#move-identity),
 four for [terminal login fallback](#terminal-login-fallback) and 26
 for [session listings](#session-listings).
 All four dimensions remain open on each of these rows. Of the 287
-incomplete inventories in 31 families, 57 have partial rows and 164 have
+incomplete inventories in 31 families, 62 have partial rows and 159 have
 no reviewed operations. The remaining 66 names have passing rows and open
 inventories. Of those, 57 use the shared help and version parser, seven
 are init aliases and the other two are `rust-init` and `rustbox-fs`.
@@ -853,7 +866,50 @@ stable regular file after pinning except for the truncations above,
 sufficient memory, fair scheduling, finite interruptions and eventual
 I/O completion or failure. Arbitrary in-place writes can mix versions.
 Missing or short files enter address lookup. All four decisions for
-that fallback remain open, including resolver failures and DNS waits.
+that fallback remain open. See [resolver inputs](#resolver-inputs).
+
+### Resolver inputs
+
+[Run the guest checks](hostid_cli.py) with `--hostid-operations`. Exercise
+`hostid` address fallback, `who --lookup`, `pinky --lookup`, the default
+resolver in `dig`, `host` and `nslookup`, and hostname downloads in
+`curl` and `wget`. Each uses the four routes above. All eight can read
+`/etc/resolv.conf`. All except the three query commands can read
+`/etc/hosts`. That gives 13 caller and file pairs per route.
+
+* **Correctness.** A missing optional table supplies empty input. A failed
+  read cannot stand for an absent file. The [loopback fixture](../rootfs/dns.py)
+  checks a numeric kernel name with both tables unusable, a local alias
+  with multiple answers and an unusable resolver, default service with
+  both files absent, search and retry, and TCP after a truncated UDP reply.
+  The expected ID uses the first IPv4 answer in host byte order with its
+  two halves exchanged.
+* **Races.** Hold a write lease until the pinned file is reopened for
+  reading. Atomically replace its pathname with a FIFO and start a peer.
+  The original read must still see the injected EIO on the regular file.
+  The peer must reject the FIFO. Downloads run separate A and AAAA
+  queries, so a second query after replacement also sees the FIFO.
+* **Faults.** Fail an 8 KiB read or supply a FIFO from the outset. Require
+  status 1, empty stdout and the exact diagnostic for the selected file.
+  For downloads check both child diagnostics when applicable, the final
+  error and preservation of the previous output. Check the workspace,
+  login record and table identity after each invocation.
+* **Deadlocks.** A nonblocking writer detects and releases an unexpected
+  FIFO reader. During replacement, release the lease before waiting for
+  either process. Waiting for the peer first timed out on both targets
+  because the original download held the output directory lock while
+  waiting for the test to release its lease.
+
+At `f53011b3` all 208 read faults failed the checks, including 96 false
+successes, and all 208 FIFO cases admitted a reader. At `2aea719d` all
+416 passed, along with 208 replacements, 80 address cases and the 400
+identifier controls. The [compiled decisions](../release-mir/README.md#system-names-and-host-identifiers)
+reject sending a read failure down a success path or opening a nonregular
+file. Assume Linux pin and lease semantics, finite files, sufficient
+memory, fair scheduling and eventual I/O service. The 32 routes stay
+open in all four dimensions. Separate opens may observe different versions.
+In-place changes, arbitrary DNS replies, partial success across address
+families and progress with stalled services still need review.
 
 ### Stream checksums
 
@@ -1881,6 +1937,21 @@ python3 tests/qualification/help_replay.py "$stage" "$packages" "$guests" "$help
 python3 tests/qualification/help_cases.py "$help" "$out" "$stage"
 ```
 
+The counts below refer to `/usr/bin`. Each installation has another 21
+[links](help_replay.py) in the root, `/bin` and `/sbin`. Nineteen repeat
+an existing name. Both `/init` and `/sbin/init` use the additional basename
+`init`. Run them outside PID 1 and compare them with `rust-init`. For
+the others, compare with the same basename in `/usr/bin`. Require the
+exact set of links and the same executable at each destination.
+
+The 331 full and 330 compact paths per architecture give 1,322 paths
+in all. The additional links contribute 84 help replays and 40 version
+replays on the applicable links. Each runs the four paired schedules
+and the one-byte limit. The readers compare each `ALIAS` log entry with
+its ordinary result, including executable and output hashes. Missing,
+extra or changed entries invalidate the report. The links add no
+independent operation passes. PID 1 behavior remains a separate review.
+
 The [version checks](versions.py) follow the 79 names that print the
 literal option `--version` in response to `--help`. Also follow all eight
 names that reach the version check in `rust-init` before helper dispatch,
@@ -1894,7 +1965,7 @@ status (one for `false`, zero otherwise), then the selected failure code
 (1, 2, 3 or 125) and exact stderr bytes for each injected error. The
 `rust-init` routes report a failed version write with status 1 and empty
 stderr. The four installations passed 628 cases with 2,512 paired
-schedules and 628 one-byte limits. The checker rejected 94 damaged reports.
+schedules and 628 one-byte limits. The checker rejected 100 damaged reports.
 
 **Standalone `--version` on the eight init routes.** Run outside PID 1
 with valid startup arguments and stable, usable standard descriptors.
@@ -1936,7 +2007,7 @@ For stdout, use the [version failure codes](versions.py) where applicable,
 Commands rejecting the option on stderr retain their status, including
 3 for `jq`. The [controls](help_cases.py) substitute a wrong result
 for each of 310 names in turn, including a spurious write result for
-silent `test`. All 404 damaged reports were rejected.
+silent `test`. All 410 damaged reports were rejected.
 
 **Direct help and version through the shared option parser.** The 70 names in
 [`info_names`](help_replay.py) include `cal` and `ncal` sharing one

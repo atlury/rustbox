@@ -258,9 +258,22 @@ def host_identifier(name):
             ('pass',source+' identity.four output.scheduledReplies'),
             ('pass',source+' hostid.output file-results.reader_read file-results.write_all_sys_failure output.errorResult'),
             ('pass',wait+' hostid.progress'))
-        yield prefix+'address fallback','Host identifier',(
-            ('open','hostid.fallback identity.hosts identity.answers'),('open',''),
-            ('open','hostid.source hostid.fallback'),('open',''))
+
+
+def resolver_inputs(name):
+    files = 'hostid.pin hostid.resolverFiles catpath.source'
+    errors = 'hostid.propagate identity.resolver identity.readError file-results.reader_read'
+    for cmd,op in (('hostid','address fallback'),('who','--lookup'),('pinky','--lookup'),
+                   ('dig','default resolver'),('host','default resolver'),('nslookup','default resolver'),
+                   ('curl','hostname lookup'),('wget','hostname lookup')):
+        local = ' hostid.fallback identity.hosts identity.answers' if cmd=='hostid' else ''
+        child = ' hostid.child hostid.reply' if cmd in ('curl','wget') else ''
+        for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
+            entry,_,operation = (prefix+cmd+' '+op).partition(' ')
+            if name==entry:
+                yield operation,'Resolver inputs',(
+                    ('open',files+' identity.table'+local),('open',files),
+                    ('open',files+' '+errors+child),('open','hostid.resolverFiles'+child))
 
 
 def reversal(name):
@@ -557,6 +570,7 @@ def contracts(name,covered):
         yield from graph_ordering(name)
         yield from reversal(name)
         yield from host_identifier(name)
+        yield from resolver_inputs(name)
         for route in ('ptx','rustbox-text ptx','rustbox-primitives ptx','rustbox-primitives rustbox-text ptx',
                       'awk','gawk','bc','flex','m4','sed','shuf'):
             entry,*args = route.split()
