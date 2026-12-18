@@ -7254,6 +7254,28 @@ These checks leave effective rights of overlapping rules, filesystem
 behavior and full command refinement open. See [move identity](../qualification/README.md#move-identity)
 for the release tests and remaining symlink metadata failures.
 
+## Move metadata errors
+
+The [reader](move_metadata.py) checks the release wrapper for
+`finish_mv_attrs` and the metadata, fallback and move graphs.
+[Five Lean theorems](MoveMetadata.lean.in) check the preservation
+flags, timestamp failure and ownership EIO paths, propagation of the
+result for symlinks and regular files, and the failed copy branch
+without a backup. A failed copy bypasses the publication and source
+removal paths. It requests cleanup of the staging name if created
+and records failure. Both targets rejected 20 changed paths, including
+the previous optional preservation flag, incorrect diagnostic and
+cleanup operands, and a branch to publication after failure.
+
+The projections take the syscall results and the presence of a staging
+file as inputs. The ownership error uses errno 5 on a newly created
+regular file and checks both effective-user branches. Assume returning
+diagnostics, drops and cleanup calls. A cleanup request alone does not
+establish removal. Non-root ownership exceptions, extended attributes,
+failed backup restoration, directory rollback and complete caller
+refinement remain open. See [metadata failures](../qualification/README.md#metadata-failures)
+for the model, fault injections and peer schedules.
+
 ## Copy error destinations
 
 [The reader](copy_names.py) checks eight release graphs and projects
