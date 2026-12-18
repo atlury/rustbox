@@ -11,8 +11,14 @@ def check(stage,workspace,snapshot,record,env):
             argv = [*route,*cmd]
             p = subprocess.run([stage/argv[0],*argv[1:]],input=data,capture_output=True,env=env,timeout=8)
             good = expected(p.stdout) if callable(expected) else p.stdout==expected
-            record(cmd[0],tag,
-                   good and not p.returncode and not p.stderr and snapshot()==before,p)
+            intact = snapshot()==before
+            # Long matching prefixes otherwise hide duplicate names or missing macros.
+            offset = 0
+            if not good and isinstance(expected,bytes):
+                offset = next((i for i,(a,b) in enumerate(zip(p.stdout,expected)) if a!=b),
+                              min(len(p.stdout),len(expected)))
+            record(cmd[0],tag,good and not p.returncode and not p.stderr and intact,
+                   (p.returncode,intact,offset,p.stdout[offset:offset+32],p.stderr[:64]))
 
         for name in ('rustbox-primitives','awk','bc','flex','m4','sed'):
             print('SLOTS',stage.parts[1],name,sha256((stage/name).read_bytes()).hexdigest())
