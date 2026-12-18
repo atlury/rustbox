@@ -1,6 +1,6 @@
 """Installed printenv tests with synthetic environments and bounded memory."""
 from contextlib import ExitStack
-import hashlib, os, resource, signal, subprocess, tempfile
+import hashlib, os, resource, select, signal, subprocess, tempfile, termios
 import booleans, boundary, standard_cli
 
 
@@ -86,6 +86,31 @@ def check(stage,workspace,files,snapshot,record):
                 run('style-'+style,[],env,out=(expected%style).encode(),err=warning)
                 run('style-null-'+style,['-0'],env,out=b'A=x y\0EMPTY=\0QUOTING_STYLE='+style.encode()+b'\0')
                 run('style-named-'+style,['A'],env,out=b'x y\n')
+
+            # Access::Output leaves the terminal flags clear. Named values
+            # must stay raw even on a terminal. Disable kernel LF expansion.
+            with ExitStack() as terminal:
+                master,slave = os.openpty()
+                terminal.callback(os.close,master)
+                terminal.callback(os.close,slave)
+                settings = termios.tcgetattr(slave)
+                settings[1] &= ~termios.OPOST
+                termios.tcsetattr(slave,termios.TCSANOW,settings)
+                settings = termios.tcgetattr(slave)
+                for label,args,expected in [('all',[],b"A='x y'\nB='a=b'\n"),
+                                            ('named',['A','B'],b'x y\na=b\n'),
+                                            ('null',['-0'],b'A=x y\0B=a=b\0')]:
+                    p = subprocess.run([*cmd,*args],env={'A':'x y','B':'a=b'},timeout=6,
+                                       stdin=idle,stdout=slave,stderr=subprocess.PIPE)
+                    data = b''
+                    while len(data)<len(expected) and select.select([master],[],[],2)[0]:
+                        chunk = os.read(master,4096)
+                        if not chunk:
+                            break
+                        data += chunk
+                    actual = p.returncode,data,p.stderr
+                    result('tty-'+label,actual==(0,expected,b'') and termios.tcgetattr(slave)==settings
+                           and not select.select([master],[],[],0)[0],actual)
 
             for word,data in [('help',HELP),('version',VERSION),('null',ordered.replace(b'\n',b'\0'))]:
                 for width in range(1,len(word)+1):

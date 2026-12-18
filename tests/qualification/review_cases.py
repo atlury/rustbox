@@ -25,14 +25,15 @@ def check(folder,reason=None,proofs=models):
 check(sweep)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
-    for name in ('ContextRead','EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+    for name in ('Printenv','ContextRead','EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
         (root/name).symlink_to(models/name)
         for log in models.glob(name+'.*.log'):
-            if name in ('ContextRead','EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+            if name in ('Printenv','ContextRead','EncodingPipe','FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
                 (root/log.name).write_bytes(log.read_bytes())
             else:
                 (root/log.name).symlink_to(log)
-    for name,tags in [('ContextRead',('tlc','Replace','Stuck')),
+    for name,tags in [('Printenv',('tlc','Replace','Stuck')),
+                      ('ContextRead',('tlc','Replace','Stuck')),
                       ('EncodingPipe',('tlc','Stuck','Write')),
                       ('FlushBatch',('tlc','Pinned','ReleaseAll','Stuck')),
                       ('CodecBatch',('tlc','JoinAll','InOrder','Stuck')),
@@ -49,6 +50,22 @@ with TemporaryDirectory() as tmp:
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     for arch in ('aarch64','x86_64'):
+        log = arch+'-printenv.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('PRINTENV '+arch+' compact printenv rustbox-primitives ',
+                       'PRINTENV '+arch+' full rustbox-env rustbox-primitives ',
+                       'printenv 0-repeat pass','printenv 3-reject pass','printenv 1-stop pass',
+                       'printenv 2-style-bogus pass','printenv 3-raw pass','printenv 0-mixed-limit5 pass',
+                       'printenv 3-tty-named pass','printenv 1-close pass','printenv 2-nonblock pass'):
+            if marker not in source:
+                sys.exit('missing control marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete printenv evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-context.log'
         for item in sweep.iterdir():
             if item.name!=log:

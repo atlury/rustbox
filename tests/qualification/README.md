@@ -170,7 +170,7 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `f792f7dc`, all four installations passed the direct checks and
+At `ec249ce0`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
 byte. The [toolchain replay](../toolchain/README.md#production-qualification)
@@ -271,7 +271,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 214 incomplete or misattributed reports.
+to check rejection of 239 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -314,8 +314,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 174 proof results
-on each architecture. All 355 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 186 proof results
+on each architecture. All 379 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -335,13 +335,13 @@ on each architecture. All 355 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `f792f7dc` executable set, 97 contracts pass all four checks.
+On the `ec249ce0` executable set, 107 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
-[repeated output](#repeated-output) covers seven and
+[repeated output](#repeated-output) covers seven,
 [directory and terminal observations](#directory-and-terminal-observations)
-cover 18.
+cover 18 and [environment output](#environment-output) covers ten.
 The 229 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
@@ -349,8 +349,99 @@ for `cp` and `mv`, five [move operations](#move-identity),
 48 [parallel encodes](#compression-workers) and 88 [encoding operations](#encoding-pipes).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
-present. There are 297 names in 31 families with incomplete inventories.
+present. There are 296 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
+
+### Processor counts
+
+At `ec249ce0`, the two-CPU guests report `0-1` in
+`/sys/devices/system/cpu/present` and allow both CPUs. With only CPU 1
+allowed for the child, `nproc` correctly reports 1 but `nproc --all`
+also returns 1 with status 0 and empty stderr. Its advertised installed
+count is 2. The same failure occurs with `OMP_NUM_THREADS=7` and
+`OMP_THREAD_LIMIT=3`. The direct, environment, primitives and nested
+routes failed both cases on each installation. The parent retained
+both CPUs. All 32 failures remain open outside the scoped passes.
+
+### Environment output
+
+[The installed checks](printenv_cli.py) exercise `printenv` directly,
+via `rustbox-env`, via `rustbox-primitives` and through both dispatchers.
+Each of the four installations runs 117 cases per route. The
+[review](printenv_cases.py) requires the three entry hashes, all 468
+observations in order and the completion markers. The ten decisions
+cover help, version, rejected options, listings and selections with LF
+or NUL terminators, repeated names, missing names and option order.
+These decisions cover `printenv` only. Both dispatchers still have open
+inventories.
+
+At `f792f7dc`, requesting one 65,535-byte value 512 times with `-0`
+buffered the whole 32 MiB answer. With a 24 MiB address-space limit the
+process panicked with status 101, even when the first write should have
+failed on `/dev/full`. The regular file stayed empty. One request worked.
+Both failures occurred on every route in every installation. At
+`ec249ce0`, [each loop](../../applets/primitives/ports/printenv.rs)
+writes the complete current record before advancing. The same tests
+compare every byte, including each NUL and final EOF, or require status
+2 and the exact no-space diagnostic. They check for changes to unrelated
+files, links, metadata and contents throughout.
+
+* **Correctness.** The first operand ends option processing. A preceding
+  `--` allows a flag as the first name. Listings preserve environment order.
+  A named request compares the entire key byte for byte and emits the
+  value for every occurrence, including empty values. An absent key or
+  an operand containing `=` contributes no bytes and makes the final
+  status 1. Other names still produce output. Successful complete requests
+  return 0. The checks include option prefixes, bundles, conflicting
+  requests for information, invalid arguments and non-UTF-8 bytes.
+* **Races.** Each invocation reads its own immutable environment and
+  uses a private record buffer. A second process with different values
+  finishes while the first waits on a full pipe. The original process
+  retains its own values when drained. This assumes independent output
+  streams. It gives no atomicity for competing writers to one stream.
+* **Faults.** A failed data or information write takes precedence over
+  missing names. Status 2 survives diagnostic loss. File limits stop
+  before, at and inside record boundaries and preserve the exact accepted
+  prefix. Tests also close a waiting reader, deny a nonblocking write
+  and reject both output streams. An entirely missing selection performs
+  no data write.
+* **Deadlocks.** The command never reads stdin. The environment and
+  operand lists are finite. Each successful write drops the live
+  record length to zero and advances the iterator. Each failed write
+  leaves the loop. This requires fair scheduling and eventual service
+  or failure of each output and diagnostic write, including eventual
+  resolution of interruptions. An unserviced blocking pipe can wait
+  indefinitely.
+
+Rustbox uses LF listings for display. For example, with only `A=x y`
+and `B=a=b`, the default listing emits `A='x y'` and `B='a=b'`.
+GNU printenv 9.12 sent the values unquoted to a pipe. The Rustbox
+contract keeps visible quoting for ambiguous values and a separate
+lossless listing format with `-0`. The expected bytes are fixed
+independently in the guest. All ten `QUOTING_STYLE` settings are exercised,
+including literal output and empty values. An invalid style warns and
+falls back to shell-escape. NUL listings and selected values bypass
+the style lookup. The installed Output access mode leaves the terminal
+flag clear. Pseudo-terminal checks cover listing, selection and NUL
+output with kernel newline expansion disabled and unchanged settings.
+
+The scope assumes successful startup, C locale, a stable well-formed
+Linux environment with unique nonempty keys, space for parsed arguments,
+the environment snapshot, the largest rendered record and formatting
+scratch space, and the shared quoting and allocation contracts. The
+bound covers live output bytes. It excludes spare vector capacity and
+does not establish recovery from allocator exhaustion. Error returns
+assume write failures are delivered to the process. Tests ignore
+SIGPIPE or SIGXFSZ when checking the corresponding errno.
+
+The [compiled checks](../release-mir/README.md#environment-output)
+cover selection, both publication loops and error edges. The
+[model](../../proofs/Printenv.tla) explores 1,184 states for three
+requests of zero to three bytes each, where zero means absent. With
+weak fairness it checks byte accounting, bounded pending output, final
+status and eventual completion across partial writes and failures.
+Deferring publication violates the bound. Removing error completion
+produces a deadlock. The model abstracts byte contents and allocation.
 
 ### Directory and terminal observations
 

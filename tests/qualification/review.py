@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, compression_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, compression_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -9,7 +9,7 @@ if len(sys.argv) not in (3,4):
     sys.exit('review.py SWEEP MODELS [STAGE]')
 sweep, proofs = map(Path, sys.argv[1:3])
 installed = inventory(Path(sys.argv[3]).resolve()) if len(sys.argv)==4 else None
-for model in ('ContextRead','EncodingPipe','FlushBatch','CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+for model in ('Printenv','ContextRead','EncodingPipe','FlushBatch','CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
     for suffix in ('.tla','.cfg'):
         src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
         if src.read_bytes() != (proofs/model/src.name).read_bytes():
@@ -241,6 +241,7 @@ for arch in ('aarch64','x86_64'):
     log = (sweep/f'{arch}-sync.log').read_text().splitlines()
     if [s.rstrip() for s in log if s.strip()]!=expected+['WAVE_PASS']:
         sys.exit('incomplete sync evidence '+arch)
+printenv_cases.check(sweep,binaries)
 context_cases.check(sweep,binaries)
 radix_cases.check(sweep,binaries)
 compression_cases.check(sweep,binaries)
@@ -436,6 +437,11 @@ for name,group in sorted(rows.items()):
         regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
     if name=='sed':
         regular.append('9 branch input checks')
+    if name=='printenv':
+        regular.append('468 environment, selection, display and delivery checks')
+        race += ' + independent environments while output blocked'
+        fault += ' + bounded address space, failed sinks and retained short writes'
+        progress += ' + serviced record writes and fair Printenv model'
     if name=='pwd':
         regular.append('384 physical, logical and diagnostic checks')
         race += ' + rename before lookup and during delivery, independent peer'

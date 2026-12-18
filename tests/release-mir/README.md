@@ -565,8 +565,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,326 | 14,326 |
-| Blocks | 276,260 | 276,242 |
-| Blocks in bodies with local checks | 276,260 | 276,242 |
+| Blocks | 276,266 | 276,248 |
+| Blocks in bodies with local checks | 276,266 | 276,248 |
 | Acyclic bodies | 12,457 | 12,458 |
 | Cyclic bodies | 1,869 | 1,868 |
 | Acyclic without local checks | 0 | 0 |
@@ -2413,6 +2413,26 @@ There is no guarantee of detecting truncation followed by regrowth
 between samples, or of delivering bytes concurrently rewritten during
 a read. A short positional read is an error.
 
+### Environment output
+
+The [reader](printenv_path.py) uses the installed operation review to
+match seven release bodies on each architecture. It checks the command
+graph, parser, quoting decision, three environment iteration functions
+and the key comparison closure. It binds the compiled style tags, key
+and value slots, separator, terminators, match counter and return codes.
+Both record paths use the same buffer for the checked write and clear.
+The failed edges return the error before advancing.
+
+The [12 theorems](PrintenvPath.lean.in) cover the projected choices,
+environment index decrease, selection count, publication order, a bound
+on live output bytes for arbitrary record lengths and the prefix retained
+on failure. Each target rejects 41 changed decisions in isolation,
+including skipping the write in either loop, omitting a clear and
+advancing after an error. These projections assume the slice iterator,
+equality, formatting and write contracts and the correspondence between
+MIR values and abstract inputs. See the [installed checks](../qualification/README.md#environment-output)
+for byte examples, process isolation, model bounds and operating assumptions.
+
 ### Directory and terminal observations
 
 The [reader](context_path.py) checks seven release bodies in Utilities,
@@ -2625,7 +2645,7 @@ decreased by 544 on x86_64 for either profile.
 
 ## Transfers and command operands
 
-The [reader](operands.py) checks 103 functions, 7,083 blocks and 118 promoted
+The [reader](operands.py) checks 103 functions, 7,089 blocks and 118 promoted
 constants, including four graphs with target-specific operations. It resolves
 the pending-byte selector to the input and output fields in DdState and
 checks both the cache modulus and the named decimal step limit. [Lean](Operands.lean.in)

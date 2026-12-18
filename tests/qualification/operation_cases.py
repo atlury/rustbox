@@ -43,6 +43,8 @@ passed = covered | {(name,op) for name,ops in (
         ('dirname','help version single zero multiple interspersed invalid'))
         for op in ops.split()}
 for name,ordinary in {
+    'printenv':['all variables','selected variables','--null all','--null selected',
+                'repeated names','missing names','option order'],
     'pwd':['default','--physical','--logical','last option','POSIX option order',
            'ignored operands','directory unavailable'],
     'tty':['terminal name','nonterminal','--silent','--quiet','name unavailable'],
@@ -80,8 +82,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-{n for n,_ in passed}:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=623 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=97 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=632 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=107 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -108,6 +110,8 @@ with TemporaryDirectory() as tmp:
                 ('identity','kernel'),('identity','field'),('accounts','byId'),
                 ('linktrace','link'),('linktrace','unlink'),('removalpath','unlink'),
                 ('removalpath','directoryOnly')]
+    controls.extend(('printenvpath',claim) for claim in (
+        'printenv getopt dispatch quoteStyle visit eachEnv vars key publication bounded selected failedPrefix').split())
     controls.extend(('contextpath',claim) for claim in (
         'pwd pwdOptions lastFlag logical lookupOrder dot scanBound cwd retryBound confine terminal '
         'ttyOptions tty quietNameIndependent').split())
