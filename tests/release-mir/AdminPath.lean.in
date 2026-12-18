@@ -1,5 +1,6 @@
 import Std
-namespace Checked
+
+-- Share the event type and its derived equality across all isolated mutations.
 inductive Event where
   | ok | error | check | send | stop | start | restart | write | trigger | mkdir | result
   | set | load | lookup | unchanged | changed | remove | cache | live | fetch | print
@@ -11,6 +12,19 @@ inductive Event where
   | validate | stderr | enable | reload | exit1
   deriving DecidableEq
 
+-- Each row marks the source and destination as reachable without the
+-- required edge, followed by whether this is the edge itself. The reader
+-- checks entry and effect are on opposite sides and the effect is reachable.
+abbrev Edges := List (Bool × Bool × Bool)
+def safe (edges : Edges) : Bool :=
+  edges.all fun (src, dst, passed) => !src || dst || passed
+
+-- Any finite path avoiding that edge, including paths traversing loops.
+inductive Avoids (edges : Edges) : Bool → Prop
+  | entry : Avoids edges true
+  | step {s t} : Avoids edges s → (s,t,false) ∈ edges → Avoids edges t
+
+namespace Checked
 def helpOutput (failed : Bool) : List Event := @usage@
 def accept (named : Bool) : List Event := @accept@
 def bare : List Event := @bare@
@@ -56,18 +70,6 @@ def rotateCall (prior early : Bool) : List Event := @rotate@
 def launch (bad empty denied failed : Bool) : List Event := @run@
 def calendarCall (valid clock hour minute prior : Bool) : List Event := @due@
 def commit (dirErr busy unreadable install invalid createErr failed : Bool) : List Event := @publish@
-
--- Each row marks the source and destination as reachable without the
--- required edge, followed by whether this is the edge itself. The reader
--- checks entry and effect are on opposite sides and the effect is reachable.
-abbrev Edges := List (Bool × Bool × Bool)
-def safe (edges : Edges) : Bool :=
-  edges.all fun (src, dst, passed) => !src || dst || passed
-
--- Any finite path avoiding that edge, including paths traversing loops.
-inductive Avoids (edges : Edges) : Bool → Prop
-  | entry : Avoids edges true
-  | step {s t} : Avoids edges s → (s,t,false) ∈ edges → Avoids edges t
 
 def rule_invalid : Edges := @rule_invalid@
 def rule_commandError : Edges := @rule_commandError@

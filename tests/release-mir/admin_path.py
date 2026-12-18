@@ -101,6 +101,14 @@ def extract(c):
                      26:"error",38:"create",42:"error",44:"write",48:"cleanup",54:"remove",59:"error",61:"sync"}))
 
 
+def observation(body,witness):
+    # Each mutant observes one independent MIR projection. Compile that
+    # definition verbatim, without all the unrelated graphs and routes.
+    name = witness.removeprefix("safe ").split()[0]
+    line, = (s for s in body.splitlines(True) if s.startswith("def "+name+" "))
+    return line
+
+
 def validate(arch,files,out):
     code,hits = group(files,arch,"InitAdmin",93,__name__)
     check_layouts(arch,out,("rust_init",),{"signal::ControlError":"Rejected1 Unavailable1"})
@@ -143,7 +151,7 @@ def validate(arch,files,out):
         ("rotation",6,"otherwise: bb7","otherwise: bb8","rotateCall true true = [.clock,.lock,.unlock]"),
         ("timer",22,"1: bb23","1: bb24","launch false false true false = [.parse,.credentials,.log]"),
         ("due",7,"0: bb14","0: bb8","calendarCall true true true false false = [.skip]"),
-        ("publish",47,"1: bb48","1: bb51","commit false false false true false false true = [.openDir,.lock,.read,.parse,.create,.write,.cleanup]")))
+        ("publish",47,"1: bb48","1: bb51","commit false false false true false false true = [.openDir,.lock,.read,.parse,.create,.write,.cleanup]")),select=observation)
     return hits
 
 

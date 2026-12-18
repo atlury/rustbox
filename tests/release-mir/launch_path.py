@@ -189,7 +189,7 @@ def validate(arch,files,out):
     return hits
 
 
-def verify(arch,out,title,c,hits,extract,first,changes):
+def verify(arch,out,title,c,hits,extract,first,changes,select=None):
     template = (here/(title+".lean.in")).read_text()
     names = re.findall(r"^theorem (\w+)",template,re.M)
     require({n for _,n in hits.values()} <= set(names),True)
@@ -223,6 +223,8 @@ def verify(arch,out,title,c,hits,extract,first,changes):
         block[index] = term.replace(old,new)
         body = emit().split("theorem "+first)[0].split("namespace Checked")[1]
         block[index] = term
+        if select:
+            body = select(body,witness)
         changed += f"namespace Change{i}\n"+body
         lines.append(str(changed.count("\n")+1))
         changed += example(witness)+f"end Change{i}\n"
