@@ -285,8 +285,7 @@ impl GroupDecoder {
                 _ => b.checked_sub(b'0').filter(|&n| n < 2).map(u32::from),
             };
             let Some(digit) = digit else {
-                // GNU passes NUL through the Z85 garbage filter, then rejects it.
-                if ignore && !(format == Format::Z85 && b == 0) {
+                if ignore {
                     continue;
                 }
                 return false;

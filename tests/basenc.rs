@@ -65,6 +65,25 @@ fn expected(gnu: &Path, opts: &[&str], input: &[u8]) -> (i32, Vec<u8>) {
         prefix.truncate(prefix.len() / 4 * 4);
         return (1, run(gnu, false, opts, &prefix).1);
     }
+    // GNU 9.12 interprets W..Z as standard Base32 digits even for
+    // Base32hex. Use an unambiguous non-digit at each such position.
+    if opts == ["--base32hex", "-d"] && input.iter().any(|b| matches!(b, b'W'..=b'Z')) {
+        let mut invalid = input.to_vec();
+        for b in &mut invalid {
+            if matches!(*b, b'W'..=b'Z') {
+                *b = b'!';
+            }
+        }
+        let expected = run(gnu, false, opts, &invalid);
+        assert_eq!(expected.0, 1);
+        return expected;
+    }
+    // NUL is outside the Z85 alphabet. Keep GNU's checks on the
+    // remaining stream, including overflow and incomplete groups.
+    if opts == ["--z85", "-di"] && input.contains(&0) {
+        let filtered: Vec<_> = input.iter().copied().filter(|&b| b != 0).collect();
+        return run(gnu, false, opts, &filtered);
+    }
     result
 }
 fn seed_case(bin: &Path, gnu: &Path, seed: &[u8]) {
@@ -193,6 +212,10 @@ fn main() {
     }
     check(&["--base64url", "-d"], b"-___+");
     check(&["--base64url", "-d"], b"-___/");
+    assert_eq!(check(&["--base32hex", "-d"], b"WWWWWWWW"), (1, vec![]));
+    assert_eq!(check(&["--base32hex", "-d"], b"W0======"), (1, vec![]));
+    assert_eq!(check(&["--z85", "-di"], b"He\0llo"), (0, vec![0x86, 0x4f, 0xd2, 0x6f]));
+    assert_eq!(check(&["--z85", "-di"], b"He\0ll").0, 1);
     let scratch = env::temp_dir().join(format!("rb-basenc-{}", std::process::id()));
     fs::create_dir(&scratch).unwrap();
     let input = scratch.join("input");

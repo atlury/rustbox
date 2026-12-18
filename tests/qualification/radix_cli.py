@@ -107,12 +107,53 @@ def encode(fmt,data):
     return b'1'*(len(data)-len(data.lstrip(b'\0')))+result[::-1]
 
 
+def alphabets(stage,snapshot,record,env):
+    # Alphabet membership is byte-based. W through Z are outside Base32hex,
+    # and NUL has no Z85 digit value. Check every dispatch route.
+    prefix = b'CPNMUOJ1'
+    hello = bytes.fromhex('864fd26f')
+    routes = ([],['rustbox-encode'],['rustbox-primitives'],['rustbox-primitives','rustbox-encode'])
+    for index,route in enumerate(routes):
+        cmd = [*route,'basenc']
+        cmd[0] = stage/cmd[0]
+        def sample(label,fmt,flag,source,expected,invalid=False,named=False):
+            path = Path('alphabet')
+            path.write_bytes(source)
+            before = snapshot()
+            args = [*cmd,'--'+fmt,flag]
+            if named:
+                args.append(str(path))
+            p = subprocess.run(args,input=b'' if named else source,capture_output=True,env=env,timeout=5)
+            want = int(invalid),expected,b'basenc: invalid input\n' if invalid else b''
+            actual = p.returncode,p.stdout,p.stderr
+            record('basenc',f'{index}-alphabet-{label}',actual==want and before==snapshot(),(actual,want))
+            path.unlink()
+
+        for letter in b'WXYZ':
+            bad = bytes([letter])
+            tag = 'hex'+chr(letter)
+            sample(tag,'base32hex','-d',prefix+bad*8,b'fooba',True)
+            sample(tag+'-padded','base32hex','--decode',bad+b'0======',b'',True,True)
+            sample(tag+'-skip','base32hex','-di',prefix[:3]+bad+prefix[3:],b'fooba')
+        sample('hex-last','base32hex','-d',b'0000000W',bytes(4),True)
+        sample('hex-edge','base32hex','-d',b'VVVVVVVV',b'\xff'*5)
+        sample('hex-buffer','base32hex','-d',prefix*1024+b'Z0000000',b'fooba'*1024,True,True)
+        sample('z85-strict','z85','-d',b'Hello\0Hello',hello,True)
+        for pos in range(6):
+            sample(f'z85-nul{pos}','z85','-di',b'Hello'[:pos]+b'\0'+b'Hello'[pos:],hello,named=pos==5)
+        sample('z85-only','z85','-di',bytes(8193),b'')
+        sample('z85-buffer','z85','-di',b'Hello'*1638+b'He\0llo',hello*1639,named=True)
+        sample('z85-overflow','z85','-di',b'##\0###',b'',True)
+        sample('z85-partial','z85','-di',b'He\0ll',b'',True)
+
+
 def vectors(stage,workspace,files,snapshot,record,env):
     def wrapped(data,width):
         return b''.join(data[i:i+width]+b'\n' for i in range(0,len(data),width))
 
     with workspace():
         files()
+        alphabets(stage,snapshot,record,env)
         for name in ('base32','base64','basenc'):
             for fmt,_,_ in (*VECTORS,('base58',b'',b'')):
                 if name!='basenc' and fmt!=name:

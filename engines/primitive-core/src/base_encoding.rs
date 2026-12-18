@@ -184,14 +184,15 @@ impl Base32Decoder {
             if b == b'\n' || (ignore && b != b'=' && !is_base32_symbol(b, hex_alphabet)) {
                 continue;
             }
-            // GNU `basenc --base32hex -d` translates `0-9A-V` into RFC 4648 `A-Z2-7`,
-            // then passes remaining bytes (such as `W..=Z` in strict mode) through to
-            // its RFC 4648 decoder.
+            // Translate only Base32hex digits. Preserve padding and map
+            // every other byte to a non-digit, since W..Z would otherwise
+            // be accepted by the standard decoder. Keep the decodable prefix.
             self.block[self.len] = if hex_alphabet {
                 match b {
                     b'0'..=b'9' => B32_STD[(b - b'0') as usize],
                     b'A'..=b'V' => B32_STD[(b - b'A' + 10) as usize],
-                    other => other,
+                    b'=' => b'=',
+                    _ => b'!',
                 }
             } else {
                 b

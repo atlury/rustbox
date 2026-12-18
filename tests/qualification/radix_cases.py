@@ -15,6 +15,13 @@ def labels():
             for fmt in selectors:
                 for op in ('encode','decode'):
                     yield name,f'{route}-{fmt}-{op}'
+    for route in range(4):
+        for letter in 'WXYZ':
+            for suffix in ('','-padded','-skip'):
+                yield 'basenc',f'{route}-alphabet-hex{letter}{suffix}'
+        for label in ('hex-last hex-edge hex-buffer z85-strict z85-nul0 z85-nul1 z85-nul2 '
+                      'z85-nul3 z85-nul4 z85-nul5 z85-only z85-buffer z85-overflow z85-partial').split():
+            yield 'basenc',f'{route}-alphabet-{label}'
     for name,selectors in formats.items():
         for fmt in selectors:
             cases = 'empty empty-decode default named width decode ignore invalid full decode-full'
@@ -39,7 +46,7 @@ def check(sweep,binaries):
             for entry in entries:
                 expected.append(f'RADIX {arch} {mode} {entry} rustbox-primitives {digest}')
             expected.extend(f'EFFECT {name} {label} pass' for name,label in labels())
-            expected.extend(['RADIX_OPERATIONS 230 0','END '+mode])
+            expected.extend(['RADIX_OPERATIONS 334 0','END '+mode])
         log = (sweep/f'{arch}-radix.log').read_text().splitlines()
         if [s.rstrip() for s in log if s.strip()]!=expected+['WAVE_PASS']:
             sys.exit('incomplete radix evidence '+arch)

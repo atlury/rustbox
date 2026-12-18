@@ -117,7 +117,11 @@ with TemporaryDirectory() as tmp:
                        'basenc 3-z85-encode pass','basenc 0-base64url-decode pass',
                        'basenc z85-tail3 pass','basenc base64url-skip47 pass',
                        'basenc base58-source-over pass','basenc base16-decode-full pass',
-                       'basenc 2-base58-encode pass','basenc 3-base58-decode pass'):
+                       'basenc 2-base58-encode pass','basenc 3-base58-decode pass',
+                       'basenc 0-alphabet-hexW pass','basenc 1-alphabet-hexZ-padded pass',
+                       'basenc 3-alphabet-hex-buffer pass','basenc 2-alphabet-hex-last pass',
+                       'basenc 1-alphabet-z85-nul3 pass','basenc 3-alphabet-z85-buffer pass',
+                       'basenc 0-alphabet-z85-overflow pass','basenc 2-alphabet-z85-partial pass'):
             (root/log).write_text(source.replace(marker,marker+'X',1))
             check(root,'incomplete radix evidence '+arch)
         for item in root.iterdir():
