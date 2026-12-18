@@ -61,6 +61,15 @@ def extract(c):
     write, = [i for i,b in enumerate(c['dumpArg']) if '_0 = rustbox_sys::write_fd(' in b[-1]]
     fd, = re.findall(r'const (\d+)_i32',c['dumpArg'][write][-1])
 
+    require('session_input(move _21, copy _170)' in c['who'][90][-1],True)
+    require('session_input(const sessions::UTMP, const true)' in c['pinky'][78][-1],True)
+    require('login_records(move _21, copy _163)' in c['uptime'][41][-1],True)
+    db,login = c['sessionInput'],c['loginRecords']
+    require('database_input(move _1, copy _2,' in db[0][-1],True)
+    require('Operand::regular_size(move _10)' in db[8][-1],True)
+    require('Option::<u64>::is_none(' in db[11][-1],True)
+    require('session_input(move _1, copy _2)' in login[0][-1],True)
+    require('for_sessions(' in login[11][-1] and 'for_streams(' in login[18][-1],True)
     p = c['users']
     require('options(move _1, move _5, const false, move _6)' in p[0][-1] and '::info(' in p[4][-1],True)
     require(p[14][0],'_19 = PtrMetadata(copy _17);')
@@ -78,6 +87,10 @@ def extract(c):
     require('const b"\\n"' in p[52][0] and 'const b" "' in p[53][0],True)
     require(p[57][-1],'goto -> bb41;')
     return dict(pad=pad,step=step,**framing(c['records'],callback),
+        admit=project(db,{2:'failed',4:'live',7:'present',10:'statFailed',14:'special'},
+                      {0:'pin',5:'error',8:'stat',12:'error',16:'error',18:'next'}),
+        confine=project(login,{2:'failed',9:'live',13:'denied',20:'denied'},
+                        {5:'error',11:'sessions',15:'error',18:'streams',22:'error',24:'next'}),
         entry=project(p,{2:'bad',8:'failed',9:'printed'},{0:'parse',4:'info'},0,
                       {5:'[.error]',10:'[.error]',12:'[.done]',13:'[.next]'}),
         visit=project(c['visit'],{2:'failed'},{4:'visit',5:'error'},2),
@@ -101,7 +114,7 @@ def validate(arch,files,out):
     inputs = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn users(' in p.read_text()]
     names = {'users','records','who','uptime','pinky','dump','dumpArg'}
     code,hits = group(inputs,arch,'ConsoleTools',len(names),__name__,names.__contains__)
-    more,closures = group(inputs,None,'UsersPath',5,__name__)
+    more,closures = group(inputs+[p for p in files if p.name.startswith('rustbox_sys-')],None,'UsersPath',7,__name__)
     system,probes = group(files,arch,'Platform',1,__name__,lambda n:n=='session')
     hits.update(probes)
     code.update(system)
@@ -113,10 +126,23 @@ def validate(arch,files,out):
     verify(arch,out,'UsersPath',code|more,hits,extract,'nonSpace',(*changes,flip,
         ('records',(2,1),f'{size}_usize',f'{size-1}_usize','frame (width-1) 1 false = [.read,.advance]'),
         ('dumpArg',write,'1_i32','2_i32','dumpFd = 1')))
-    return hits
+    # The other functions already have owners in the full release inventory.
+    return {k:v for k,v in hits.items() if v[1]=='sessionInput'}
 
 
 changes = (
+    ('sessionInput',2,'bb5','bb4','admit true true false false false = [.pin,.error]'),
+    ('sessionInput',4,'bb18','bb7','admit false false true false true = [.pin,.next]'),
+    ('sessionInput',4,'bb7','bb18','admit false true true false true = [.pin,.stat,.error]'),
+    ('sessionInput',7,'bb18','bb8','admit false true false true true = [.pin,.next]'),
+    ('sessionInput',10,'bb12','bb11','admit false true true true false = [.pin,.stat,.error]'),
+    ('sessionInput',14,'bb15','bb17','admit false true true false true = [.pin,.stat,.error]'),
+    ('sessionInput',14,'bb17','bb15','admit false true true false false = [.pin,.stat,.next]'),
+    ('loginRecords',2,'bb5','bb4','confine true true false = [.error]'),
+    ('loginRecords',9,'bb17','bb10','confine false false false = [.streams,.next]'),
+    ('loginRecords',9,'bb10','bb17','confine false true false = [.sessions,.next]'),
+    ('loginRecords',13,'bb15','bb14','confine false true true = [.sessions,.error]'),
+    ('loginRecords',20,'bb22','bb21','confine false false true = [.streams,.error]'),
     ('users',2,'1: bb5','1: bb4','entry true false false = [.parse,.error]'),
     ('users',8,'1: bb10','1: bb9','entry false true true = [.parse,.info,.error]'),
     ('users',9,'bb12','bb13','entry false false true = [.parse,.info,.done]'),

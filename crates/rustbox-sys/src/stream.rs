@@ -232,9 +232,19 @@ pub fn login_inputs(utmp: &[u8]) -> Result<(Option<Operand>, Operand, Operand), 
     Ok((uid, passwd, sessions))
 }
 
+/// Check the pinned live database before opening it. Only an explicit input
+/// can assume a cooperating pipe writer.
+pub fn session_input(name: &[u8], live: bool) -> Result<Option<Operand>, String> {
+    let file = database_input(name, live, "login database")?;
+    if live && let Some(input) = &file && input.regular_size()?.is_none() {
+        return Err("expected regular login database".into());
+    }
+    Ok(file)
+}
+
 /// Only the implicit live database may be absent. A dash is a literal filename here.
 pub fn login_records(name: &[u8], live: bool) -> Result<Option<Operand>, String> {
-    let file = database_input(name, live, "login database")?;
+    let file = session_input(name, live)?;
     let pins: Vec<_> = file.iter().filter_map(Operand::pin).collect();
     if live { sandbox::for_sessions(&pins)?; } else { sandbox::for_streams(&pins, None)?; }
     Ok(file)

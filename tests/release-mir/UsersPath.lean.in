@@ -2,6 +2,7 @@ import Std
 namespace Checked
 
 inductive Event where
+  | pin | stat | sessions | streams
   | live | file | openDb | visit | sort | probe | found | absent | next | trim | save
   | name | space | newline | separator | iterate | error | done | read | truncated | advance | parse | info
   deriving DecidableEq
@@ -9,6 +10,8 @@ abbrev Trace := List Event
 def keep (byte : Nat) := byte != @pad@
 def endPos (index : Nat) := index + @step@
 def entry (bad failed printed : Bool) : Trace := @entry@
+def admit (failed live present statFailed special : Bool) : Trace := @admit@
+def confine (failed live denied : Bool) : Trace := @confine@
 def source (zero one : Bool) : Trace := @source@
 def start (failed : Bool) : Trace := @visit@
 def recordResult (failed : Bool) : Trace := @records@
@@ -36,6 +39,16 @@ theorem endIndex (i : Nat) (h : i < 32) : endPos i = i+1 ∧ endPos i ≤ 32 := 
 theorem options : ∀ bad failed printed, entry bad failed printed =
     if bad then [.parse,.error] else [.parse,.info,
     if failed then .error else if printed then .done else .next] := by decide
+
+theorem sessionInput : ∀ failed live present statFailed special,
+    admit failed live present statFailed special =
+    if failed then [.pin,.error] else if live && present then
+      [.pin,.stat,if statFailed || special then .error else .next]
+    else [.pin,.next] := by decide
+
+theorem loginRecords : ∀ failed live denied, confine failed live denied =
+    if failed then [.error] else
+      [if live then .sessions else .streams, if denied then .error else .next] := by decide
 
 theorem users : ∀ zero one, source zero one =
     if zero then [.live,.openDb] else if one then [.file,.openDb] else [.error] := by decide

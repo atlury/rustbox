@@ -7,6 +7,7 @@ options = ('short-option long-option attached help help-sink version version-sin
            'pair diagnostic-pair close-first diagnostic-close-first drain-first diagnostic-drain-first '
            'nonblock diagnostic-nonblock').split()
 labels = options + ('marker literal missing named-missing extra directory empty inactive live explicit dash bytes '
+          'users-fifo who-fifo who--q-fifo who--m-fifo who-am-i-fifo uptime-fifo pinky-fifo '
           'users-probe who-probe uptime-probe count-probe denied archive-probe partial '
           'late users-read who-read uptime-read pinky-read count-read').split()
 output = 'sink space middle newline named-replace resume disconnect split truncate'.split()

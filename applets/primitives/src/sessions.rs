@@ -247,7 +247,7 @@ pub fn pinky(args: &[&[u8]]) -> Result<(), String> {
             suffix: Vec::new(),
         });
     }
-    if let Some(db) = stream::database_input(UTMP, true, "login database")? {
+    if let Some(db) = stream::session_input(UTMP, true)? {
         visit(&db, false, |r| {
             if !r.user_session() || !opt.operands.is_empty() && !opt.operands.contains(&r.user) {
                 return;
@@ -548,7 +548,7 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
         };
         rows.push(row);
     };
-    if let Some(db) = stream::database_input(name, live, "login database")? {
+    if let Some(db) = stream::session_input(name, live)? {
         visit(&db, live, &mut render)?;
     }
     if f(b'q') {

@@ -526,6 +526,9 @@ for name,group in sorted(rows.items()):
         progress += ' + blocked cat continues on drain or exits on disconnect'
     if name in ('users','who','uptime','rustbox-env','rustbox-primitives'):
         fault += ' + failed live PID probe before any session output'
+    if name in ('users','who','uptime','pinky','rustbox-env','rustbox-primitives'):
+        fault += ' + rejected a FIFO at the live login database path'
+        progress += ' + returned before connecting to a session FIFO'
     if name in ('users','who','uptime','pinky','logname','rustbox-env','rustbox-primitives'):
         fault += ' + late session read failure before buffered output'
     if name in ('utmpdump','rustbox-primitives'):

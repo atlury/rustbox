@@ -4295,7 +4295,7 @@ _89 = &mut _66; _91 = move _69; _92 = alloc::vec::Vec::<u8>::new() -> [return: b
 _93 = alloc::vec::Vec::<u8>::new() -> [return: bb76, unwind unreachable];
 _90 = sessions::Row { line: move _91, host: move _92, suffix: move _93 }; _88 = alloc::vec::Vec::<sessions::Row>::push(move _89, move _90) -> [return: bb77, unwind unreachable];
 goto -> bb78;
-_95 = database_input(const sessions::UTMP, const true, const "login database") -> [return: bb79, unwind unreachable];
+_95 = session_input(const sessions::UTMP, const true) -> [return: bb79, unwind unreachable];
 _94 = <core::result::Result<core::option::Option<rustbox_sys::stream::Operand>, alloc::string::String> as Try>::branch(move _95) -> [return: bb80, unwind unreachable];
 _96 = discriminant(_94); switchInt(move _96) -> [0: bb81, 1: bb82, otherwise: bb3];
 _98 = move ((_94 as Continue).0: core::option::Option<rustbox_sys::stream::Operand>); _99 = discriminant(_98); switchInt(move _99) -> [1: bb85, 0: bb84, otherwise: bb3];
@@ -4546,7 +4546,7 @@ _84 = &mut _78; _86 = &_33; _87 = const b"NAME" as &[u8] (PointerCoercion(Unsize
 _83 = alloc::vec::Vec::<sessions::Row>::push(move _84, move _85) -> [return: bb88, unwind unreachable];
 goto -> bb90;
 goto -> bb90;
-_96 = &_23; _97 = &mut _79; _98 = &mut _80; _99 = &_49; _100 = &_60; _101 = &_25; _102 = &_27; _103 = &_72; _104 = &_73; _105 = &_62; _106 = &mut _77; _107 = &_33; _108 = &mut _78; _95 = {closure@applets/primitives/src/sessions.rs:440:22: 440:33} { f: copy _96, count: copy _97, names: copy _98, my_tty: copy _99, zone: copy _100, all: copy _101, defaults: copy _102, devices: copy _103, tty_gid: copy _104, now: copy _105, boot: copy _106, settings: copy _107, rows: copy _108 }; _110 = database_input(move _21, copy _170, const "login database") -> [return: bb91, unwind unreachable];
+_96 = &_23; _97 = &mut _79; _98 = &mut _80; _99 = &_49; _100 = &_60; _101 = &_25; _102 = &_27; _103 = &_72; _104 = &_73; _105 = &_62; _106 = &mut _77; _107 = &_33; _108 = &mut _78; _95 = {closure@applets/primitives/src/sessions.rs:440:22: 440:33} { f: copy _96, count: copy _97, names: copy _98, my_tty: copy _99, zone: copy _100, all: copy _101, defaults: copy _102, devices: copy _103, tty_gid: copy _104, now: copy _105, boot: copy _106, settings: copy _107, rows: copy _108 }; _110 = session_input(move _21, copy _170) -> [return: bb91, unwind unreachable];
 _109 = <core::result::Result<core::option::Option<rustbox_sys::stream::Operand>, alloc::string::String> as Try>::branch(move _110) -> [return: bb92, unwind unreachable];
 _111 = discriminant(_109); switchInt(move _111) -> [0: bb93, 1: bb94, otherwise: bb3];
 _113 = move ((_109 as Continue).0: core::option::Option<rustbox_sys::stream::Operand>); _114 = discriminant(_113); switchInt(move _114) -> [1: bb97, 0: bb96, otherwise: bb3];

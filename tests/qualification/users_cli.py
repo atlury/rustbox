@@ -80,6 +80,19 @@ def check(stage,workspace,files,snapshot,record,env):
             def invoke(name):
                 return [*cmd[:-1],name] if i else [stage/name]
 
+            # A default session database cannot rely on an external FIFO writer.
+            for request in ('users','who','who -q','who -m','who am i','uptime','pinky'):
+                app,*args = request.split()
+                os.mkfifo(db)
+                try:
+                    inode = db.stat().st_ino
+                    got = boundary.fifo_readers([*invoke(app),*args],db,env)
+                    ok = db.is_fifo() and db.stat().st_ino==inode
+                finally:
+                    db.unlink()
+                expected = (1,b'',b'expected regular login database\n')
+                report(request.replace(' ','-')+'-fifo',ok and got==expected,got)
+
             for name in ('users','who','uptime'):
                 test(name+'-probe',mixed,error=b'session probe: Linux errno 5\n',
                      command=invoke(name),preexec_fn=probe)

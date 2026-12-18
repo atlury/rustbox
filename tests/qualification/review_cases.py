@@ -211,7 +211,9 @@ with TemporaryDirectory() as tmp:
         source = (sweep/log).read_text()
         for marker in ('USERS '+arch+' compact 1 rustbox-env ','USERS '+arch+' full 3 rustbox-primitives ',
                        'users 1-literal pass','users 0-help-sink pass','users 2-diagnostic-close-first pass',
-                       'users 3-named-replace pass',
+                       'users 3-named-replace pass','users 0-users-fifo pass','users 1-who-fifo pass',
+                       'users 2-who--q-fifo pass','users 3-who--m-fifo pass','users 0-who-am-i-fifo pass',
+                       'users 1-uptime-fifo pass','users 2-pinky-fifo pass',
                        'users 0-live pass','users 1-explicit pass','users 2-split pass',
                        'users 3-truncate pass','users 2-middle pass','users 1-resume pass',
                        'users 0-disconnect pass','users 1-users-probe pass','users 2-who-probe pass',
