@@ -85,8 +85,6 @@ for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustb
         partial.add(tuple((prefix+op).split(' ',1)))
     name,*args = (prefix+'sleep').split()
     partial.add((name,' '.join((*args,'wait and cancellation'))))
-partial.add(('utmpdump','named session file'))
-partial.add(('rustbox-primitives','utmpdump named session file'))
 partial.update(('m4',kind) for kind in ('decimal fields','hexadecimal fractions'))
 for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeout watch flock')]:
     for command in commands.split():
@@ -95,7 +93,10 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             partial.add((entry,' '.join((*args,'decimal fields'))))
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
-complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev','logname','users'}
+complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev','logname','users','utmpdump'}
+for op in ('--help','--version','extra operand','invalid option','standard input','named session file'):
+    passed.add(('utmpdump',op))
+    passed.add(('rustbox-primitives','utmpdump '+op))
 passed.update((name,op) for name in operations.help_replay.info_names for op in ('--help','--version'))
 for name in 'rust-init agetty getty crontab klogd logger syslogd udhcpc'.split():
     passed.update((name,op) for op in ('--version','--help'))
@@ -178,8 +179,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1527 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=842 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1534 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=852 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -230,6 +231,9 @@ with TemporaryDirectory() as tmp:
     controls.extend(('userspath',claim) for claim in (
         'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '
         'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())
+    controls.extend(('dumppath',claim) for claim in (
+        'options source filterInput identity regularMode sameFile layout ipv4 printable padding iteration '
+        'fields timestamp native').split())
     controls.extend(('lognamepath',claim) for claim in (
         'options session loginArg logname first retained isolated sources pins regular audit propagate account row accounts').split())
     controls.extend(('decimalpath',claim) for claim in (

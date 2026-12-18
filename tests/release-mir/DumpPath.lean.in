@@ -1,0 +1,67 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | parse | info | args | error | done | stdin | operand | pin | openFile | read
+  | identity | input | output | distinct | compare | ipv4 | ipv6 | keep | replace
+  | left | bytes | pad | right | again | time
+  deriving DecidableEq
+abbrev Trace := List Event
+def entry (bad failed printed : Bool) : Trace := @entry@
+def input (zero one denied failed : Bool) : Trace := @source@
+def guardInput (failed fault same : Bool) : Trace := @check@
+def stat (failed regular fault : Bool) : Trace := @stat@
+def regular (mode : Nat) := (mode &&& @mode@) == @regular@
+def same (a b : Nat × Nat) := a @op@ b
+def columns : List (Nat × Nat) := @fields@
+def v4start : Nat := @offset@
+def address (zero : Bool) : Trace := @ip@
+def showByte (printable : Bool) : Trace := @display@
+def display (b : Nat) := if showByte (decide (@low@ ≤ b ∧ b ≤ @high@)) == [.keep] then b else @sub@
+def column (w : Nat) (data : List Nat) :=
+    [@left@] ++ data.map display ++ List.replicate (w - data.length) @blank@ ++ [93,32]
+def render (more : Bool) : Trace := @render@
+def ranges : List (Nat × Nat) := @ranges@
+def signed : Bool := @signed@
+def x86 : Bool := @abi@
+def seconds (raw : Int) := if signed && decide (2^31 ≤ raw) then raw - 2^32 else raw
+def nul : Nat := @nul@
+
+theorem options : ∀ bad failed printed, entry bad failed printed =
+    if bad then [.parse,.error] else [.parse,.info,if failed then .error else if printed then .done else .args] := by decide
+theorem source : ∀ zero one denied failed, input zero one denied failed =
+    if !zero && !one then [.error] else
+    [if zero then .stdin else .operand,.pin] ++
+    if denied then [.error] else [.openFile,if failed then .error else .read] := by decide
+theorem filterInput : ∀ failed fault same, guardInput failed fault same =
+    if failed then [.openFile,.error] else [.openFile,.identity,if fault || same then .error else .read] := by decide
+theorem identity : ∀ failed reg fault, stat failed reg fault =
+    if failed then [.output,.error] else if reg then [.output,.input,if fault then .error else .compare]
+    else [.output,.distinct] := by decide
+theorem regularMode (mode : Nat) : regular mode = ((mode &&& 0xf000) == 0x8000) := by rfl
+theorem sameFile (a b : Nat × Nat) : same a b = true ↔ a.1 = b.1 ∧ a.2 = b.2 := by
+  simp [same, Prod.ext_iff]
+theorem layout : columns = [(8,4),(6,8),(5,12),(7,20)] ∧ nul = 0 := by decide
+theorem ipv4 : v4start = 4 ∧ address true = [.ipv4] ∧ address false = [.ipv6] := by decide
+theorem printable (b : Nat) : display b = if 32 ≤ b ∧ b < 127 then b else 63 := by
+  by_cases h : 32 ≤ b ∧ b ≤ 126
+  · simp [display,showByte,h,show b < 127 by omega]
+  · simp [display,showByte,h,show ¬ (32 ≤ b ∧ b < 127) by omega]
+theorem padding (w : Nat) (bs : List Nat) :
+    column w bs = [91] ++ bs.map display ++ List.replicate (w - bs.length) 32 ++ [93,32] ∧
+    (column w bs).length = max w bs.length + 3 := by
+  constructor
+  · rfl
+  · simp [column]
+    omega
+theorem iteration : render true = [.left,.bytes,.pad,.right,.again] ∧ render false = [.time] := by decide
+theorem fields : ranges =
+    (if x86 then [(340,344),(344,348),(348,364)] else [(344,352),(352,360),(360,376)]) ++
+    [(4,8),(8,40),(40,44),(76,332),(44,76)] := by decide
+theorem timestamp (t : Int) (_lo : -2^31 ≤ t) (_hi : t < 2^31) :
+    seconds (if x86 then t % 2^32 else t) = t := by
+  simp [seconds,x86,signed]
+  <;> split <;> omega
+theorem native (h : x86 = false) (t : Int) : seconds t = t := by
+  have e : signed = x86 := by decide
+  simp [seconds,e,h]

@@ -2662,6 +2662,27 @@ cover concrete sorting, split reads, blocked output and visible prefixes.
 The model starts from the rows each reader saw and makes no claim of
 an atomic filesystem snapshot.
 
+### Native session dump
+
+The [reader](dump_path.py) projects the option exits, single operand,
+descriptor check, file identity and record rendering from the installed
+`utmpdump` code. The [14 theorems](DumpPath.lean.in) cover both ABIs.
+A stat error stops the command. For regular stdout compare the device
+and inode before reading. The guest checks the same inode through a
+hard link. The [record loop](#session-listings) supplies framing,
+progress and immediate propagation of write errors.
+
+Check the native field ranges, NUL test, display order, widths,
+padding, printable byte mapping and address choice. On x86_64 the
+record reader widens the raw seconds without sign extension. The
+renderer converts the low word to a signed integer before converting
+to UTC. The proof recovers every signed 32-bit value from its residue.
+ARM64 passes the native signed seconds through. These checks assume
+the ABI layout, Rust slice and formatting semantics, address formatting
+and UTC calendar conversion. They do not validate the contents of a
+session file. Lean rejected 28 altered decisions on ARM64 and 29 on
+x86_64, including removal of the signed conversion.
+
 ### Terminal login fallback
 
 The [reader](logname_path.py) projects three ConsoleTools graphs and

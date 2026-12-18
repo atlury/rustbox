@@ -367,7 +367,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 865 incomplete or misattributed reports.
+to check rejection of 885 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -413,7 +413,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 510 distinct references on this candidate give 1,112 incomplete reviews.
+The 524 distinct references on this candidate give 1,140 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -445,7 +445,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `d6f32df8` executable set, 842 contracts across 104 names pass all four checks.
+On the `d6f32df8` executable set, 852 contracts across 104 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -466,15 +466,16 @@ for 70 names. [Concatenation](#concatenation) adds 62 beyond those two.
 [Host identifiers](#host-identifier) add 18 beyond the two direct information requests.
 [Login lookup](#audit-uid-lookup) adds 22 and [session listings](#session-listings)
 add 22 beyond their direct information requests.
-Twenty-five names have complete scoped inventories. Five multicall names
+[Native session dumps](#native-session-dump) add ten beyond the direct
+information requests. Twenty-six names have complete scoped inventories. Five multicall names
 account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
 21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering,
-13 record reversal, 15 host identifier, 18 login lookup, 18 session listing
-and five random identifier contracts.
+13 record reversal, 15 host identifier, 18 login lookup, 18 session listing,
+six native session dump and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 400 partial rows cover 11 [map index checks](#map-indices),
+The 398 partial rows cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -485,10 +486,10 @@ for `cp` and `mv`, five [move operations](#move-identity),
 48 [parallel encodes](#compression-workers),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
-[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields) and 34
+[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields) and 32
 for [session listings](#session-listings).
-All four dimensions remain open on each of these rows. Of the 285
-incomplete inventories in 31 families, 60 have partial rows and 159 have
+All four dimensions remain open on each of these rows. Of the 284
+incomplete inventories in 31 families, 59 have partial rows and 159 have
 no reviewed operations. The remaining 66 names have passing rows and open
 inventories. Of those, 57 use the shared help and version parser, seven
 are init aliases and the other two are `rust-init` and `rustbox-fs`.
@@ -1111,6 +1112,37 @@ finite input. Each listing uses its own input and output descriptors.
   no pipe writer. Named streams require service. Record reads consume
   bytes or terminate, callbacks return and output consumes a finite list.
   A permanently stalled external service has no completion guarantee.
+
+### Native session dump
+
+The [guest checks](utmpdump_cli.py) use `--utmpdump-operations` for each
+installation. The [reader](users_cases.py) requires 37 checks directly
+and 37 through `rustbox-primitives`, including executable digests. All
+296 passed at `d6f32df8`. The [compiled checks](../release-mir/README.md#native-session-dump)
+use the same kernel and input assumptions as [session listings](#session-listings).
+
+* **Correctness.** Read stdin by default or with `-`. After `--`, accept
+  a filename beginning with a dash. Reject extra operands. Use the
+  [shared option rules](#session-listings). Pack both Linux layouts
+  independently. Compare exact UTC output against Python calendar
+  arithmetic for signed seconds including both 32-bit endpoints,
+  the leap day in 2000 and dates outside that range on ARM64. Check
+  IPv4 and IPv6, a negative PID, field widths, first NUL, full fields
+  and replacement of bytes outside printable ASCII with `?`.
+* **Races.** Replace a named input during the lease break. A second
+  process reads the replacement while the first retains the original.
+  A stalled reader on a separate pipe cannot delay its peer. Assume
+  independent descriptors and stable underlying contents.
+* **Faults.** Compare status, stderr, output and the workspace snapshot.
+  Reject an output hard link to the input before writing. Inject stat
+  and read errors. Require the accepted prefix on a file size limit.
+  A late error preserves earlier complete lines as specified in the
+  [shared reader tests](#session-listings).
+* **Deadlocks.** Observe the first complete line before completing
+  the next record. Check the reader in the input syscall, run a peer,
+  then finish the record or close the stream. Exercise blocked writes,
+  disconnects and nonblocking output. Assume finite records, fair
+  scheduling and eventual I/O service, EOF or error.
 
 ### Audit UID lookup
 

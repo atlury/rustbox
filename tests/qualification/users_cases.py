@@ -17,18 +17,30 @@ dump = 'dump dump-short dump-read dump-write'.split()
 
 
 def check(sweep,binaries):
+    cases = [(r.split()[0],labels + (dump if i in (0,2) else []) + output) for i,r in enumerate(routes)]
+    verify(sweep,binaries,'users','session listing',cases)
+
+
+def check_dump(sweep,binaries):
+    checks = options + ('empty stdin dash full-fields named unused missing directory extra same short prefix '
+                        'stat read partial data-pair data-close-first data-drain-first data-nonblock '
+                        'replace resume truncate').split()
+    verify(sweep,binaries,'utmpdump','utmpdump',[(name,checks) for name in ('utmpdump','rustbox-primitives')])
+
+
+def verify(sweep,binaries,name,label,cases):
+    tag = name.upper()
     for arch in ('aarch64','x86_64'):
         expected = []
         for mode in ('full','compact'):
             expected.append('BEGIN '+mode)
             digest = binaries[arch,mode,'rustbox-primitives']
             count = 0
-            for i,route in enumerate(routes):
-                expected.append(f'USERS {arch} {mode} {i} {route.split()[0]} {digest}')
-                checks = labels + (dump if i in (0,2) else []) + output
-                expected.extend(f'EFFECT users {i}-{label} pass' for label in checks)
+            for i,(entry,checks) in enumerate(cases):
+                expected.append(f'{tag} {arch} {mode} {i} {entry} {digest}')
+                expected.extend(f'EFFECT {name} {i}-{key} pass' for key in checks)
                 count += len(checks)
-            expected.extend([f'USERS_OPERATIONS {count} 0','END '+mode])
-        actual = (sweep/f'{arch}-users.log').read_text().splitlines()
+            expected.extend([f'{tag}_OPERATIONS {count} 0','END '+mode])
+        actual = (sweep/f'{arch}-{name}.log').read_text().splitlines()
         if [line.rstrip() for line in actual if line.strip()]!=expected+['WAVE_PASS']:
-            sys.exit('incomplete session listing evidence '+arch)
+            sys.exit(f'incomplete {label} evidence {arch}')
