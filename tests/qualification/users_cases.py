@@ -9,7 +9,7 @@ options = ('short-option long-option attached help help-sink version version-sin
 labels = options + ('marker literal missing named-missing extra directory empty inactive live explicit dash bytes '
           'users-fifo who-fifo who--q-fifo who--m-fifo who-am-i-fifo uptime-fifo pinky-fifo '
           'two-files bad-am bad-i mine am-i mine-count mine-no-tty mine-read '
-          'metadata padding named-padding padding-probe who-padding count-padding pinky-padding uptime-padding '
+          'metadata padding named-padding padding-probe who-padding count-padding pinky-padding who-time who-boot who-minimum pinky-time uptime-padding '
           'users-probe who-probe uptime-probe count-probe denied archive-probe partial '
           'late users-read who-read uptime-read pinky-read count-read').split()
 output = 'sink space middle newline named-replace live-replace named-fifo resume disconnect split truncate'.split()
@@ -22,7 +22,7 @@ def check(sweep,binaries):
 
 
 def check_uptime(sweep,binaries):
-    checks = 'empty stale archive-stale future archive-future'.split()
+    checks = 'empty stale archive-stale future archive-future archive-negative archive-zero'.split()
     checks += ['load-'+x for x in 'valid read fifo short junk joined dot empty overflow stat replace'.split()]
     verify(sweep,binaries,'uptime','uptime',[(r.split()[0].replace('users','uptime'),checks) for r in routes])
 

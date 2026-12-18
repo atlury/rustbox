@@ -18,6 +18,8 @@ def metadata (failed : Bool) : Trace := @metadata@
 def connect (failed : Bool) : Trace := @connect@
 def admit (failed live present statFailed special : Bool) : Trace := @admit@
 def confine (failed live denied : Bool) : Trace := @confine@
+def saveBoot (boot : Bool) (stamp : Int) : Option Int := @saveBoot@
+def infer (absent all requested mine available : Bool) : Trace := @infer@
 def request (n left right a m i : Nat) : Trace := @request@
 def tty (pair flag : Bool) : Trace := @terminal@
 def render (mine different quick active first : Bool) : Trace := @count@
@@ -103,6 +105,15 @@ theorem users : ∀ zero one, source zero one =
 
 theorem visit : start true = [.error] ∧ start false = [.visit] := by decide
 theorem records : recordResult true = [.error] ∧ recordResult false = [.next] := by decide
+theorem whoBoot (stamp : Int) :
+    saveBoot true stamp = some stamp ∧ saveBoot false stamp = none ∧
+    infer (saveBoot true stamp).isNone true false false true = [] := by
+  simp [saveBoot, infer]
+
+theorem whoFallback : ∀ absent all requested mine available,
+    infer absent all requested mine available =
+      if absent && (all || requested) && !mine && available then [.save] else [] := by decide
+
 theorem whoOperands (n left right a m i : Nat) :
     request n left right a m i =
     if n = 0 then [.live] else if n = 1 then [.file] else

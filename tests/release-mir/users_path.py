@@ -28,20 +28,32 @@ def framing(code,callback):
 def who_paths(code,row):
     # The slice pattern checks arity and both lengths before indexing.
     require('extra operand' in code[15][-1] and '::Err(' in code[26][0],True)
-    require(code[23][:3],['_23 = const sessions::UTMP;','_180 = const true;','_181 = const true;'])
-    require(code[24][-3:-1],['_180 = const false;','_181 = const false;'])
-    require(code[25][:3],['_23 = const sessions::UTMP;','_180 = const true;','_181 = const false;'])
+    require(code[23][:3],['_23 = const sessions::UTMP;','_181 = const true;','_182 = const true;'])
+    require(code[24][-3:-1],['_181 = const false;','_182 = const false;'])
+    require(code[25][:3],['_23 = const sessions::UTMP;','_181 = const true;','_182 = const false;'])
     tests = {}
     for pc,key in zip((14,*range(16,23)),('n','n','n','left','right','a','m','i')):
         tag, = map(int,re.findall(r'(\d+): bb',code[pc][-1]))
         tests[pc] = (f'{key} = {tag}',tag,tag+1)
     require('const (109_u8,)' in code[59][-1] and '::input_terminal(' in code[62][-1],True)
-    require('(_2.5: &[u8])' in row[1][1] and '::Some(copy _140)' in row[1][2],True)
-    require('as PartialEq>::ne(move _139, move _5)' in row[1][-1],True)
+    require('(_2.5: &[u8])' in row[1][1] and '::Some(copy _144)' in row[1][2],True)
+    require('as PartialEq>::ne(move _143, move _5)' in row[1][-1],True)
     require('const (113_u8,)' in row[5][-1] and '::user_session(' in row[7][-1],True)
     require('::trim_ascii_end(' in row[12][-1] and '::extend::' in row[13][-1],True)
-    require('Add(copy (*_147), const 1_usize)' in row[14][-2],True)
-    return dict(request=project(code,tests,{},14,
+    require('Add(copy (*_151), const 1_usize)' in row[14][-2],True)
+    require('Option::<i64>::None' in code[90][0],True)
+    require('_112 = &mut _82;' in code[98] and 'boot: copy _112' in ' '.join(code[98]),True)
+    require(row[17][0],'_15 = copy (_2.1: i64);')
+    require('Option::<i64>::Some(copy _15)' in row[28][0] and '((*_1).11:' in row[28][1],True)
+    require(row[28][2],'(*_158) = move _66;')
+    require(code[133][0],'_153 = &_82;')
+    require('::is_none(move _153)' in code[133][-1] and '::insert(' in code[146][-1],True)
+    require('const (98_u8,)' in code[136][-1] and 'discriminant(_73)' in code[140][0],True)
+    return dict(
+                saveBoot=project(row,{22:('boot',2,0)},{},22,{28:'some stamp',151:'none'}),
+                infer=project(code,{134:'absent',135:'all',137:'requested',139:'mine',140:'available'},
+                              {146:'save'},133,{151:'[]'}),
+                request=project(code,tests,{},14,
                     {23:'[.mine]',24:'[.file]',25:'[.live]',26:'[.error]'}),
                 terminal=project(code,{57:'pair',61:None},{62:'terminal'},57,{66:'[]'},
                                  writes={58:'true',59:'flag'}),
@@ -115,7 +127,7 @@ def extract(c):
         code = c[name]
         require('::from_residual(' in code[pc+2][-1],True)
         return project(code,{pc:'failed'},{pc+2:'error'},pc,{pc+1:'[.next]'})
-    for name,pc,flag in [('who',105,'move _180'),('uptime',57,'copy _17')]:
+    for name,pc,flag in [('who',105,'move _181'),('uptime',57,'copy _17')]:
         require('visit::<' in c[name][pc][-1] and ', '+flag+', move' in c[name][pc][-1],True)
     require('visit::<' in c['pinky'][85][-1] and 'const false' in c['pinky'][85][-1],True)
     require('_0 = records::<' in c['dump'][29][-1],True)
@@ -123,7 +135,7 @@ def extract(c):
     write, = [i for i,b in enumerate(c['dumpArg']) if '_0 = rustbox_sys::write_fd(' in b[-1]]
     fd, = re.findall(r'const (\d+)_i32',c['dumpArg'][write][-1])
 
-    require('session_input(move _23, copy _180)' in c['who'][98][-1],True)
+    require('session_input(move _23, copy _181)' in c['who'][98][-1],True)
     require('session_input(const sessions::UTMP, const true)' in c['pinky'][78][-1],True)
     require('login_records(move _22, copy _17)' in c['uptime'][50][-1],True)
     db,login = c['sessionInput'],c['loginRecords']
@@ -202,16 +214,21 @@ def validate(arch,files,out):
     hits.update(closures)
     pc = 44 if arch=='aarch64' else 46
     flip = ('records',pc,f'bb{pc+2}',f'bb{pc+1}','recordResult true = [.error]')
-    size,write = (400,52) if arch=='aarch64' else (384,53)
+    size = 400 if arch=='aarch64' else 384
     require(code['records'][0][0],f'_3 = [const 0_u8; {size}];')
     verify(arch,out,'UsersPath',code|more,hits,extract,'loadInput',(*changes,flip,
         ('records',(2,1),f'{size}_usize',f'{size-1}_usize','frame (width-1) 1 false = [.read,.advance]'),
-        ('dumpArg',write,'1_i32','2_i32','dumpFd = 1')))
+        ('dumpArg',52,'1_i32','2_i32','dumpFd = 1')))
     # The other functions already have owners in the full release inventory.
     return {k:v for k,v in hits.items() if v[1]=='sessionInput'}
 
 
 changes = (
+    ('whoArg',22,'2: bb28','2: bb151','saveBoot true (-2^63) = some (-2^63)'),
+    ('who',134,'bb150','bb135','infer false true false false true = []'),
+    ('who',134,'bb135','bb150','infer true false true false true = [.save]'),
+    ('who',139,'bb151','bb140','infer true true false true true = []'),
+    ('who',140,'bb151','bb141','infer true true false false false = []'),
     ('who',17,'bb18','bb15','request 2 2 1 97 109 105 = [.mine]'),
     ('who',18,'bb15','bb19','request 2 3 1 97 109 105 = [.error]'),
     ('who',19,'bb15','bb20','request 2 2 2 97 109 105 = [.error]'),

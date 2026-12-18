@@ -202,11 +202,7 @@ fn dump(args: &[&[u8]]) -> Result {
             line.resize(line.len() + width.saturating_sub(field.len()), 32);
             line.extend(b"] ");
         }
-        let mut sec = r.time;
-        if cfg!(target_arch = "x86_64") {
-            sec = i64::from(sec as i32)
-        }
-        let (y, m, d, h, min, s) = unix_to_ymd_hms_utc(sec);
+        let (y, m, d, h, min, s) = unix_to_ymd_hms_utc(r.time);
         line.extend(
             format!(
                 "[{addr:<15}] [{y:04}-{m:02}-{d:02}T{h:02}:{min:02}:{s:02},{:06}+00:00]\n",

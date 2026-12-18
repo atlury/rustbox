@@ -18,7 +18,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import ordertools, topology, cell_path, rev_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path
+import ordertools, topology, cell_path, rev_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -41,7 +41,7 @@ def implementation(arch,messages):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     ordertools.slots(arch,files,work)
-    for reader in (init_usage,ordertools,topology,cell_path,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,dump_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,ordertools,topology,cell_path,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -689,6 +689,8 @@ def contracts(name,covered):
         advance = 'userspath.readProgress userspath.fullRecord'
         progress = advance+' output.servicedWrite file-results.write_all_sys_bound'
         live = 'userspath.session userspath.filterSession '
+        stamp = 'dumppath.layout dumppath.timestamp dumppath.native '
+        zone = 'zonepath.timezone zonepath.regularInput zonepath.dateZone '
         database = 'hostid.pin userspath.pinFile userspath.sessionInput userspath.size '
         pinned = 'catpath.source userspath.reopen userspath.replacement '
         confined = database+'userspath.loginRecords '
@@ -706,18 +708,24 @@ def contracts(name,covered):
                         load = 'hostid.resolverFiles userspath.loadInput userspath.decimalEnd userspath.overflow '
                         for operation,checks in ((label,path),('named session file',scan+'userspath.uptime')):
                             yield ' '.join((*rest,operation)),'Session listings',(
-                                ('open',clock+load+checks),('open',load+pinned),
-                                ('open',load+confined+checks),('open',load+confined+advance))
+                                ('open',stamp+clock+load+checks),('open',zone+load+pinned),
+                                ('open',zone+load+confined+checks),('open',zone+load+confined+advance))
                         continue
                     if applet=='who':
+                        if label=='live sessions':
+                            boot = stamp+scan+'userspath.who userspath.whoBoot userspath.whoFallback'
+                            for source in ('-b live boot','-b named boot'):
+                                yield ' '.join((*rest,source)),'Session listings',(
+                                    ('open',boot),('open',zone+pinned),
+                                    ('open',zone+database+boot),('open',zone+database+advance))
                         path += ' userspath.whoOperands userspath.whoTerminal userspath.whoArg'
                         if label=='am i':
                             yield ' '.join((*rest,'invalid operand pair')),'Session listings',(
                                 ('open','userspath.whoOperands'+parse),('open',''),
                                 ('open','userspath.whoOperands output.errorResult'),('open',wait))
                     yield ' '.join((*rest,label)),'Session listings',(
-                        ('open','lognamepath.session '+path),('open',pinned),
-                        ('open',database+path),('open',database+advance))
+                        ('open',stamp+'lognamepath.session '+path),('open',zone+pinned),
+                        ('open',zone+database+path),('open',zone+database+advance))
             if name==entry:
                 prefix = ' '.join(args)+' ' if args else ''
                 yield from standard_options(prefix,'Session listings','userspath.options userspath.users'+parse,wait)
@@ -919,7 +927,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','dumppath','lognamepath','decimalpath','hexfloatpath','durationpath',
+                     'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','zonepath','dumppath','lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

@@ -67,7 +67,7 @@ pub(super) fn records(
             filled += n;
         }
         #[cfg(target_arch = "x86_64")]
-        let time = i64::from(u32::from_le_bytes(record[340..344].try_into().unwrap()));
+        let time = i64::from(i32::from_le_bytes(record[340..344].try_into().unwrap()));
         #[cfg(target_arch = "aarch64")]
         let time = i64::from_le_bytes(record[344..352].try_into().unwrap());
         #[cfg(target_arch = "x86_64")]

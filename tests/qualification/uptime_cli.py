@@ -25,8 +25,8 @@ def check(stage,workspace,files,snapshot,record,env):
                                   ['rustbox-primitives','rustbox-env','uptime'])):
             exe = stage/route[0]
             print('UPTIME',arch,stage.parts[1],i,exe.name,hashlib.sha256(exe.resolve().read_bytes()).hexdigest())
-            def test(label,seconds,explicit):
-                data = boot(seconds) if seconds else b''
+            def test(label,seconds,explicit,tail=b''):
+                data = (boot(seconds) if seconds else b'')+tail
                 with db.open('xb') as f:
                     f.write(data)
                 try:
@@ -65,6 +65,9 @@ def check(stage,workspace,files,snapshot,record,env):
             for kind,stamp in [('stale',now-176400),('future',now+86400)]:
                 test(kind,stamp,False)
                 test('archive-'+kind,stamp,True)
+
+            test('archive-negative',now-176400,True,boot(-1))
+            test('archive-zero',now-176400,True,boot(0))
 
             with ExitStack() as stack:
                 load_cases(stack,[exe,*route[1:]],env,arch,i,record,snapshot,before)

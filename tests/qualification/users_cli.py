@@ -14,7 +14,7 @@ def check(stage,workspace,files,snapshot,record,env):
     if os.path.lexists(db):
         raise ValueError('requires an unused guest session database')
 
-    def row(name=b'tess',kind=7,pid=0,line=b''):
+    def row(name=b'tess',kind=7,pid=0,line=b'',sec=0):
         if len(name)>32 or len(line)>32:
             raise ValueError(name)
         block = bytearray(size)
@@ -22,6 +22,8 @@ def check(stage,workspace,files,snapshot,record,env):
         block[4:8] = pid.to_bytes(4,'little',signed=True)
         block[8:8+len(line)] = line
         block[44:44+len(name)] = name
+        start,width = (344,8) if size==400 else (340,4)
+        block[start:start+width] = sec.to_bytes(width,'little',signed=True)
         return bytes(block)
 
     def buffered(stream):
@@ -122,6 +124,23 @@ def check(stage,workspace,files,snapshot,record,env):
             test('count-padding',padding,b'amy zed\n# users=2\n',command=invoke('who'),args=['-q'])
             test('pinky-padding',blank,command=invoke('pinky'),args=['-f'])
             count = re.compile(rb' \d\d:\d\d:\d\d  up [^\n]*,  2 users(?:,  load average: [0-9., ]+)?\n')
+            # Signed native seconds are shared by the session readers and utmpdump.
+            seconds = [-2147483648,-1,0,2147483647]
+            if size==400:
+                seconds += [-2208988801,2147483648,4107542400]
+            stamps = [time.strftime('%b %e %H:%M',time.gmtime(t)).encode() for t in seconds]
+            people = b''.join(row(line=b'pts/zz',sec=t) for t in seconds)
+            boots = b''.join(row(b'',kind=2,sec=t) for t in seconds)
+            test('who-time',people,b''.join(b'tess     pts/zz       '+t+b'\n' for t in stamps),command=invoke('who'))
+            test('who-boot',boots,b''.join(b'         system boot  '+t+b'\n' for t in stamps),
+                 command=invoke('who'),args=['-b',db])
+            # The minimum signed timestamp must not select an inferred second boot.
+            minimum = -(1 << (63 if size==400 else 31))
+            stamp = time.strftime('%b %e %H:%M',time.gmtime(minimum % (146097*86400))).encode()
+            test('who-minimum',row(b'',kind=2,sec=minimum),b'         system boot  '+stamp+b'\n',
+                 command=invoke('who'),args=['-b'])
+            test('pinky-time',people,b''.join(b'tess     ?pts/zz   '+t+b'\n' for t in stamps),
+                 command=invoke('pinky'),args=['-fq'])
             test('uptime-padding',padding,count,command=invoke('uptime'))
             for name in ('users','who','uptime'):
                 test(name+'-probe',mixed,error=b'session probe: Linux errno 5\n',

@@ -426,7 +426,7 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
     let tty_gid = Sys::named_read(b"/etc/group")
         .ok()
         .and_then(|data| lookup_group_by_name(&data, b"tty"));
-    let mut boot = i64::MIN;
+    let mut boot = None;
     let mut rows = Vec::new();
     let mut count = 0usize;
     let mut names = Vec::new();
@@ -464,7 +464,7 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
                 let idle = match meta {
                     Some((_, _, t)) if t != 0 => {
                         let d = now.saturating_sub(t);
-                        if t <= boot || d < 0 || d >= 86400 {
+                        if matches!(boot, Some(start) if t <= start) || d < 0 || d >= 86400 {
                             " old ".into()
                         } else if d < 60 {
                             "  .  ".into()
@@ -487,7 +487,7 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
                 )
             }
             2 => {
-                boot = r.time;
+                boot = Some(r.time);
                 if !all && !f(b'b') {
                     return;
                 }
@@ -549,7 +549,7 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
         write_fd(1, &names)?;
         return write_fd(1, format!("\n# users={count}\n").as_bytes());
     }
-    if boot == i64::MIN
+    if boot.is_none()
         && (all || f(b'b'))
         && !mine
         && let Some(t) = inferred_boot

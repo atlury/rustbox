@@ -19,7 +19,7 @@ def extract(c):
     mode, = re.findall(r'const (\d+)_u32',c['same'][4][-2])
     regular, = re.findall(r'(\d+): bb',c['same'][4][-1])
     op, = re.findall(r'::(\w+)\(move _13, move _15\)',c['same'][12][-1])
-    narrow = 'as i32 (IntToInt)' in r[36][1]
+    narrow = 'impl i32>::from_le_bytes' in c['records'][19][-1]
     ranges = [(int(a),int(b)) for a,b in re.findall(r'start: (\d+)_usize, end: (\d+)_usize',
                                                     ' '.join(b[-1] for b in c['records']))]
     return dict(
@@ -76,20 +76,18 @@ def validate(arch,files,out):
     require('const b"] "' in r[34][-1],True)
     require('Ipv4Addr::new(move _11, move _12, move _13, move _14)' in r[3][-1],True)
     require('Ipv6Addr as From<[u8; 16]>' in r[9][-1],True)
-    require('unix_to_ymd_hms_utc(move _64)' in r[36+(arch=='x86_64')][-1],True)
-    if arch=='x86_64':
-        require('<i64 as From<i32>>::from(move _65)' in r[36][-1],True)
+    require('unix_to_ymd_hms_utc(move _71)' in r[36][-1],True)
     # Layout in the record reader and the subsequent reference to the UTC converter.
     x86 = arch=='x86_64'
     rec = code['records']
-    require('impl '+('u32' if x86 else 'i64')+'>::from_le_bytes' in rec[19][-1],True)
+    require('impl '+('i32' if x86 else 'i64')+'>::from_le_bytes' in rec[19][-1],True)
     require('impl '+('i32' if x86 else 'i64')+'>::from_le_bytes' in rec[23+x86][-1],True)
     if x86:
-        require('<i64 as From<u32>>::from(move _20)' in rec[20][-1],True)
+        require('<i64 as From<i32>>::from(move _20)' in rec[20][-1],True)
         require('<i64 as From<i32>>::from(move _26)' in rec[25][-1],True)
     require('time: copy _19, usec: copy _'+('25' if x86 else '24')+',' in rec[42+2*x86][0],True)
-    require(r[36][0],'_64 = copy (_2.1: i64);')
-    require('&(_2.2: i64)' in ' '.join(r[37+x86]),True)
+    require(r[36][0],'_71 = copy (_2.1: i64);')
+    require('&(_2.2: i64)' in ' '.join(r[37]),True)
     require('::unwrap_or_default(move _2)' in code['field'][2][-1],True)
     require('::as_slice(const b"-")' in code['dump'][18][-1],True)
     require('::call_mut(' in rec[42+2*x86][-1],True)
@@ -98,7 +96,7 @@ def validate(arch,files,out):
     extra = [('records',16,f'{start}_usize',f'{start+1}_usize',f'ranges[0]?.map Prod.fst = some {start}'),
              ('records',40+2*x86,'44_usize','45_usize','ranges[7]? = some (44,76)')]
     if x86:
-        extra.append(('dumpArg',(36,1),'as i32','as u32','seconds 4294967295 = -1'))
+        extra.append(('records',19,'impl i32','impl u32','seconds 4294967295 = -1'))
     verify(arch,out,'DumpPath',code,{},lambda c:extract(c)|{'abi':signed},'options',changes+tuple(extra))
 
 

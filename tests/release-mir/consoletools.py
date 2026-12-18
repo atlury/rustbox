@@ -32,7 +32,7 @@ def validate(arch, files, out):
              "translation unquote users vi wc who").split()
     files = [p for p in files if p.name.startswith("rustbox_primitives-") and "fn read_counts(" in p.read_text()]
     hits = certify(arch, out, files, "consoletools", "ConsoleTools", "ConsoleToolsConstants",
-                   crates, 141, names, ["dumpArg", "records"], scope)
+                   crates, 141, names, ["records"], scope)
     # The Linux utmp time fields have different widths on the two ABIs.
     size, start, width = (400, 344, 8) if arch == "aarch64" else (384, 340, 4)
     records, = [graph(b) for _, s, b in bodies(files[0].read_text()) if s.startswith("fn records(")]
