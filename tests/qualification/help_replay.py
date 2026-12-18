@@ -7,26 +7,41 @@ from pathlib import Path
 usage = 'df31da90cd0298fb3bfdcd2cc6e67d934040bbb11894c168cb1fbef309470ac9'
 
 
+helper_usage = dict.fromkeys(('agetty','getty','logger','syslogd','klogd'),
+    b'agetty [-l LOGIN] [BAUD] TTY\nlogger [-t TAG] [-p PRIORITY] [-u SOCKET] [MESSAGE...]\n'
+    b'syslogd -n [-O FILE]\nklogd -n\n')
+helper_usage['crontab'] = b'crontab -l|-r|FILE|- (root, UTC)\n'
+helper_usage['udhcpc'] = b'udhcpc -q [-n] [-i IFACE] [-s HOOK]\n'
+invalid = b'ERROR: invalid command, option, or argument count; run rust-init --help\n'
+
+
 def init_usage(path,env):
-    """Cover both the aliases and the error caller of the same writer."""
+    """Exercise the other usage callers and the argument check before dispatch."""
     import boundary
-    for args in (['-h'],['help'],[]):
+    for label,args in (('-h',['-h']),('help',['help']),('missing',[]),('unknown',['unknown']),
+                       ('long',['--help','extra']),('short',['-h','extra']),('word',['help','extra']),
+                       ('version',['--version','extra'])):
         cmd = [path,*args]
-        expected = int(not args)
+        expected = int(label not in ('-h','help'))
         p = subprocess.run(cmd,env=env,input=b'',capture_output=True,timeout=8)
-        if (p.returncode!=expected or p.stdout or hashlib.sha256(p.stderr).hexdigest()!=usage
-                or os.listdir()):
-            raise ValueError((args,'unexpected usage'))
+        digest = hashlib.sha256(p.stderr).hexdigest()
+        wrong = digest!=usage if label in ('-h','help','missing') else p.stderr!=invalid
+        if p.returncode!=expected or p.stdout or wrong or os.listdir():
+            raise ValueError((args,'unexpected usage',p))
         codes = []
         for order in boundary.schedules(True):
             good,bad = boundary.paired(cmd,b'',env,2,True,order)
-            if good!=[expected,b'',p.stderr] or bad[1:]!=[b'',b''] or os.listdir():
+            if good!=[expected,b'',p.stderr] or bad!=[1,b'',b''] or os.listdir():
                 raise ValueError((args,order,good,bad))
             codes.append(bad[0])
         valid,rc,out,err,part = boundary.partial(cmd,b'',env,2,p.stderr)
-        if not valid or out or err or part!=b'r' or os.listdir():
+        if not valid or rc!=1 or out or err or part!=p.stderr[:1] or os.listdir():
             raise ValueError((args,'partial usage'))
-        print('INITUSAGE',path.parents[2].name,*(args or ['missing']),expected,*codes,rc)
+        print('INITUSAGE',path.parents[2].name,label,expected,digest,*codes,rc)
+
+
+def helper_failure(name,number):
+    return f'{name}: write: Linux errno {number}\n'.encode()
 
 
 def exercise(stage):
@@ -48,13 +63,19 @@ def exercise(stage):
                 output = p.stdout or p.stderr
                 codes = []
                 if stream:
-                    for order in boundary.schedules(True):
+                    if name in helper_usage and good!=[0,helper_usage[name],b'']:
+                        raise ValueError((name,'helper usage',good))
+                    for order,number in zip(boundary.schedules(True),(28,32,32,11),strict=True):
                         ok,bad = boundary.paired(cmd,b'',env,stream,True,order)
+                        if name in helper_usage and bad!=[1,b'',helper_failure(name,number)]:
+                            raise ValueError((name,order,bad))
                         if (ok!=good or bad[1] or bool(bad[2])!=(stream==1) or
                                 not 0<=bad[0]<126 or os.listdir()):
                             raise ValueError((name,order,ok[0],ok==good,bad[0],bad[1][:40],bad[2][:72]))
                         codes.append(bad[0])
                     valid,rc,out,err,part = boundary.partial(cmd,b'',env,stream,output)
+                    if name in helper_usage and (rc!=1 or err!=helper_failure(name,27)):
+                        raise ValueError((name,'helper prefix',rc,err))
                     if (not valid or out or bool(err)!=(stream==1) or part!=output[:1] or os.listdir()):
                         raise ValueError((name,'prefix',rc,out,err,part))
                     codes.append(rc)
@@ -65,7 +86,8 @@ def exercise(stage):
                         raise ValueError((name,'silent'))
                 if name=='rust-init':
                     init_usage(path,env)
-                print('HELPCASE',stage.parts[1],name,stream,p.returncode,hashlib.sha256(output).hexdigest(),*codes)
+                print('HELPCASE',stage.parts[1],name,stream,p.returncode,hashlib.sha256(path.read_bytes()).hexdigest(),
+                      hashlib.sha256(output).hexdigest(),*codes)
             finally:
                 os.chdir('/tmp')
 
@@ -77,15 +99,24 @@ def collect(logs,before):
         if logs[arch].count('WAVE_PASS')!=1 or 'WAVE_FAIL' in logs[arch]:
             raise ValueError('incomplete guest '+arch)
         extra = [line for line in logs[arch] if line.startswith('INITUSAGE ')]
-        wanted = [f'INITUSAGE {mode} {arg} {int(arg=="missing")} 1 1 1 1 1'
-                  for mode in profiles for arg in ('-h','help','missing')]
+        wanted = []
+        for mode in profiles:
+            for arg in ('-h','help','missing','unknown','long','short','word','version'):
+                code = int(arg not in ('-h','help'))
+                digest = usage if arg in ('-h','help','missing') else hashlib.sha256(invalid).hexdigest()
+                wanted.append(f'INITUSAGE {mode} {arg} {code} {digest} 1 1 1 1 1')
         if sorted(extra)!=sorted(wanted):
             raise ValueError(('missing or incorrect rust-init usage results',arch,extra))
         for line in logs[arch]:
             if not line.startswith('HELPCASE '):
                 continue
-            _,mode,name,stream,normal,digest,*codes = line.split()
+            _,mode,name,stream,normal,binary,digest,*codes = line.split()
             key = arch,mode,name
+            if key not in before or before[key][1]!=binary:
+                raise ValueError(('wrong help executable',arch,line))
+            if name in helper_usage and (stream,normal,digest,codes)!=(
+                    '1','0',hashlib.sha256(helper_usage[name]).hexdigest(),['1']*5):
+                raise ValueError(('incorrect helper help',arch,line))
             if name=='rust-init' and (stream,normal,digest,codes)!=('2','0',usage,['1']*5):
                 raise ValueError(('incorrect rust-init help',arch,line))
             values = stream,normal,codes
@@ -108,7 +139,7 @@ def report(out,logs,before):
         for row in rows:
             writer.writerow([*row,*(['']*(13-len(row)))])
     writers = sum(r[5]!='0' for r in rows)
-    print('12 additional rust-init usage calls, 48 paired schedules, 12 one-byte failures')
+    print('32 additional rust-init calls, 128 paired schedules, 32 one-byte failures')
     print(len(rows),'help calls,',4*writers,'paired schedules,',writers,'one-byte failures')
 
 

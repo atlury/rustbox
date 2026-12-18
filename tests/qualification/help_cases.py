@@ -54,28 +54,34 @@ if references:
     sys.exit('unmatched advertisements')
 
 rejected = 0
+
+
+def reject(bad,label):
+    global rejected
+    try:
+        collect(bad,installed)
+    except ValueError:
+        rejected += 1
+    else:
+        sys.exit('accepted damaged help results '+label)
+
+
+# Even a consistent wrong status across both profiles and targets must fail.
+for name in 'agetty getty logger syslogd klogd crontab udhcpc'.split():
+    reject({arch:[s[:-1]+'2' if s.startswith('HELPCASE ') and s.split()[2]==name else s for s in src]
+            for arch,src in logs.items()},name)
+
 for arch in arches:
     src = logs[arch]
     i, = [i for i,s in enumerate(src) if s.startswith('HELPCASE compact link ')]
-    j, = [j for j,s in enumerate(src) if s.startswith('INITUSAGE compact -h ')]
-    k, = [k for k,s in enumerate(src) if s.startswith('HELPCASE full rust-init ')]
-    for offset in (j,k):
-        bad = src[:offset]+[src[offset][:-1]+'0']+src[offset+1:]
-        try:
-            collect({**logs,arch:bad},installed)
-        except ValueError:
-            rejected += 1
-        else:
-            sys.exit('accepted silent help failure '+arch)
+    for marker in ('INITUSAGE compact -h ','INITUSAGE full version ','HELPCASE full rust-init '):
+        offset, = [j for j,s in enumerate(src) if s.startswith(marker)]
+        reject({**logs,arch:src[:offset]+[src[offset][:-1]+'0']+src[offset+1:]},arch)
     line = src[i]
-    for replacements in ([],[line,line],[line.replace('compact','full')],[line[:-1]+'0'],
+    wrong = line.replace(installed[arch,'compact','link'][1],'0'*64)
+    for replacements in ([],[line,line],[wrong],[line.replace('compact','full')],[line[:-1]+'0'],
                          [line.rsplit(' ',1)[0]],[line,'WAVE_FAIL']):
-        try:
-            collect({**logs,arch:src[:i]+replacements+src[i+1:]},installed)
-        except ValueError:
-            rejected += 1
-        else:
-            sys.exit('accepted damaged help results '+arch)
+        reject({**logs,arch:src[:i]+replacements+src[i+1:]},arch)
 print(len(rows),'help observations matched and',rejected,'damaged reports rejected')
 if lost:
     sys.exit(f'{len(lost)} successful help calls lost required stderr output')
