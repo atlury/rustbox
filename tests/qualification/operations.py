@@ -209,9 +209,9 @@ def concatenation(name):
         if entry!=name:
             continue
         prefix = ' '.join([*args,''])
-        # Direct help is already checked with the other shared parser entries.
+        # Direct information requests use the shared parser checks.
         for op in ('--help','--version','invalid arguments'):
-            if not args and op=='--help':
+            if not args and op!='invalid arguments':
                 continue
             output = 'output.errorResult' if op=='invalid arguments' else 'output.returnedWrite'
             yield prefix+op,'Concatenation',(
@@ -222,13 +222,12 @@ def concatenation(name):
             logic = ' '.join((parse,inputs,read))
             if op.startswith('-') and op!='-u' or numbered:
                 logic += ' '+display
-            if numbered:
-                logic += ' catpath.nextPush catpath.carry'
-            status = 'open' if numbered else 'pass'
+            counter = ' catpath.nextPush catpath.digitBounds catpath.carry catpath.allNines catpath.columns' if numbered else ''
             yield prefix+op,'Concatenation',(
-                (status,logic),('pass',inputs+' output.scheduledReplies'),
-                (status,inputs+' '+read+' catpath.errors catpath.stopOnWrite '+errors),
-                ('pass',progress+' catpath.progress catpath.iteration catpath.nextPush'))
+                ('pass',logic+counter),('pass',inputs+' output.scheduledReplies'),
+                ('pass',inputs+' '+read+' catpath.errors catpath.stopOnWrite '+errors+counter),
+                ('pass',progress+' catpath.progress catpath.iteration'+counter))
+
 
 
 def contracts(name,covered):
@@ -424,12 +423,13 @@ def contracts(name,covered):
     else:
         yield from concatenation(name)
         if name in help_replay.info_names:
-            path = 'optionsteps.directHelp optionsteps.info output.returnedWrite'
-            yield '--help','Help and version replays',(
-                ('pass',path+' optionsteps.options optionsteps.priority optionsteps.longOption'),
-                ('pass',path+' output.scheduledReplies output.booleanIsolation'),
-                ('pass',path+' output.booleanStreams file-results.write_all_sys_failure'),
-                ('pass',path+' output.servicedWrite file-results.write_all_sys_bound'))
+            path = 'optionsteps.directInfo optionsteps.info output.returnedWrite'
+            for op in ('--help','--version'):
+                yield op,'Help and version replays',(
+                    ('pass',path+' optionsteps.options optionsteps.priority optionsteps.longOption'),
+                    ('pass',path+' output.scheduledReplies output.booleanIsolation'),
+                    ('pass',path+' output.booleanStreams file-results.write_all_sys_failure'),
+                    ('pass',path+' output.servicedWrite file-results.write_all_sys_bound'))
         if name in versions.init_names:
             yield '--version','Help and version replays',(
                 ('pass','output.versionEntry output.versionResult'),
@@ -630,7 +630,8 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        yield 'inventory open','Per-applet review',(('open',''),)*4
+        if name!='cat':
+            yield 'inventory open','Per-applet review',(('open',''),)*4
 
 
 def info_messages(surfaces):

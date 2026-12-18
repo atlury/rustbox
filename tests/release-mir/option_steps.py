@@ -1,4 +1,4 @@
-"""Project one parser transition at each iterator head and compare direct help returns."""
+"""Project one parser transition at each iterator head and compare direct help and version returns."""
 import ast
 import re
 
@@ -32,11 +32,11 @@ def entries(text,messages):
         code = instructions(callers[symbol])
         head = ' '.join(code[0])
         require(re.search(r'= (?:parse_)?options\((?:move|copy) _[12],',code[0][-1]) is not None,True)
-        # No local long option shadows --help or consumes a value for '?'.
+        # Neither built-in spelling nor its key may be shadowed locally.
         keys = [table[symbol+'::'+k] for k in re.findall(r'::(promoted\[\d+\])',head)]
         require(bool(keys) and '[(u8, &[u8])' in keys[0],True)
         for options in [head,*keys]:
-            require('b"help"' in options or '63_u8' in options or '?' in options,False)
+            require(any(token in options for token in ('b"help"','b"version"','63_u8','254_u8','?')),False)
         usage, = re.findall(r'const (b'+mir_text+')',code[4][-2])
         require(ast.literal_eval(usage),message)
         arg = code[4][-2].split()[0]
@@ -122,6 +122,10 @@ def validate(arch,files,out,messages):
     hits = {site:(reader,'pathEntry' if name=='pathPart' else name)
             for site,(reader,name) in hits.items()}
     group([app],None,'OptionSteps',6,__name__)
+    info = c['info']
+    require(info[5],['_2 = const rustbox_sys::VERSION;','goto -> bb7;'])
+    require(info[6],['goto -> bb7;'])
+    require('rustbox_sys::write_fd(const 1_i32, move _2)' in info[14][-1],True)
     c['direct'] = entries(app.read_text(),messages)
     # All five long keys in the largest table have distinct initials.
     # A match must be a nonempty prefix of one of these five names.
@@ -155,6 +159,7 @@ def validate(arch,files,out,messages):
         ('options',100,'0: bb103','0: bb101','shortStep true true true false false = [.flag,.take,.missing]'),
         ('options',(100,1),'2_usize','1_usize','position 1 = 3'),
         ('info',4,'63: bb6','63: bb5','kind true true = .help'),
+        ('info',4,'254: bb5','254: bb6','kind true false = .version'),
         ('info',14,'1_i32','2_i32','descriptor = 1'),
         ('info',16,'1: bb18','1: bb17','report false true = [.send,.error]'),
         ('pathPart',20,'0: bb24','0: bb23','early false false false false = [.info,.confine,.compute]'),

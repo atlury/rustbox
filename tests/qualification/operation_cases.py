@@ -99,8 +99,8 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             partial.add((entry,' '.join((*args,'decimal fields'))))
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
-complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset'}
-passed.update((name,'--help') for name in operations.help_replay.info_names)
+complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat'}
+passed.update((name,op) for name in operations.help_replay.info_names for op in ('--help','--version'))
 for name in 'rust-init agetty getty crontab klogd logger syslogd udhcpc'.split():
     passed.update((name,op) for op in ('--version','--help'))
 passed.update(('rust-init',op) for op in ('help','-h','missing command','unknown command',
@@ -138,14 +138,10 @@ for route in ('nproc','rustbox-env nproc','rustbox-primitives nproc','rustbox-pr
                    'OpenMP bounds and --ignore','--all with --ignore','repeated options and order',
                    'unavailable count'):
         passed.add((name,' '.join((*args,option))))
-numbered = set()
 for prefix in ('','rustbox-text ','rustbox-primitives ','rustbox-primitives rustbox-text '):
     for op in ('--help','--version','invalid arguments','stdin and -','named and mixed inputs',
-               '-A','-e','-E','-s','-t','-T','-u','-v'):
+               '-A','-b','-e','-E','-n','-s','-t','-T','-u','-v','combined flags and order'):
         passed.add(tuple((prefix+'cat '+op).split(' ',1)))
-    for op in ('-b','-n','combined flags and order'):
-        numbered.add(tuple((prefix+'cat '+op).split(' ',1)))
-partial.update(numbered)
 partial.add(('sed','undefined branch before input'))
 partial.update((name,'preserve symlink ownership and times') for name in ('cp','mv'))
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
@@ -154,15 +150,14 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1220 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=595 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1288 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=676 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
     for dimension in ('correctness','races','faults','deadlocks'):
         key = row['applet'],row['operation']
-        closed = key in passed or key in numbered and dimension in ('races','deadlocks')
-        if row[dimension]!=('pass' if closed else 'open'):
+        if row[dimension]!=('pass' if key in passed else 'open'):
             sys.exit('unexpected scope decision '+row['applet']+' '+dimension)
 reject('unaccounted family names',operations.families,names-{'objdump'})
 with TemporaryDirectory() as tmp:

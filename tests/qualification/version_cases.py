@@ -48,7 +48,7 @@ def reject(bad,case):
 
 # Agreement across all four installations cannot identify a wrong banner.
 wrong = hashlib.sha256(b'rust-init 1.0.1\n').hexdigest()
-for name in sorted(versions.init_names):
+for name in sorted(versions.banners):
     reject({arch:[line.rsplit(' ',1)[0]+' '+wrong if ' '+name+' ' in line else line for line in lines]
             for arch,lines in logs.items()},name)
 

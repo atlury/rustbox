@@ -1,7 +1,8 @@
-"""Exercise advertised --version and the shared version route in rust-init."""
+"""Exercise advertised --version and the shared options and rust-init routes."""
 from pathlib import Path
 import csv, hashlib, json, os, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
+from help_replay import info_names
 
 # Failure statuses belong to the individual command, including nonzero
 # success for false. Unknown advertisements require a new review.
@@ -24,14 +25,14 @@ if len(advertised)!=79 or sum(len(s.split()) for s in statuses.values())!=len(ad
 # rust-init checks this option before dispatching any helper. It does
 # not list it in usage, so check every installed route independently.
 init_names = set('rust-init agetty getty logger syslogd klogd crontab udhcpc'.split())
-expected = dict(advertised,**dict.fromkeys(init_names,1))
-init_banner = b'rust-init 1.0.2\n'
+expected = advertised | dict.fromkeys(init_names | info_names,1)
+banners = dict.fromkeys(init_names,b'rust-init 1.0.2\n') | dict.fromkeys(info_names,b'Rustbox 0.1.0\n')
 
 
 def message(name,output):
     import booleans
-    if name in init_names:
-        return output==init_banner
+    if name in banners:
+        return output==banners[name]
     if name in ('pkg-config','pkgconf'):
         return output==b'1.8.1\n'
     if name in ('getfacl','setfacl','getfattr','setfattr'):
@@ -46,7 +47,7 @@ def message(name,output):
 def diagnostic(name,number):
     if name in init_names:
         return b''
-    if name in ('pkg-config','pkgconf'):
+    if name in info_names or name in ('pkg-config','pkgconf'):
         return f'write: Linux errno {number}\n'.encode()
     alias = 'install' if name=='ginstall' else name
     return f'{alias}: write error: {os.strerror(number)}\n'.encode()
@@ -110,7 +111,7 @@ def run(stage,packages,guests,out,*,help_cases=False):
         for mode in profiles:
             shutil.copytree(stage/arch/mode/'usr/bin',root/mode/'usr/bin',symlinks=True)
         suite = 'help_replay.py' if help_cases else 'versions.py'
-        for script in (suite,'boundary.py','booleans.py'):
+        for script in ('versions.py','help_replay.py','boundary.py','booleans.py'):
             shutil.copy(Path(__file__).with_name(script),root)
         (root/'init').write_text("""#!/bin/sh
 set -eu
@@ -165,8 +166,11 @@ def collect(logs,before):
                 continue
             _,mode,name,rc,failed,size,binary,digest = line.split()
             key = arch,mode,name
+            if name in banners:
+                banner = banners[name]
+                if (int(size),digest)!=(len(banner),hashlib.sha256(banner).hexdigest()):
+                    raise ValueError(line)
             if (key in rows or key not in before or name not in expected or before[key][1]!=binary or
-                    (name in init_names and (int(size),digest)!=(len(init_banner),hashlib.sha256(init_banner).hexdigest())) or
                     int(rc)!=int(name=='false') or
                     (before[key][0]=='rust-init')!=(name in init_names) or
                     int(failed)!=expected[name] or int(size)<2 or len(bytes.fromhex(digest))!=32 or

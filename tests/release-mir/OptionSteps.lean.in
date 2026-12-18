@@ -63,11 +63,12 @@ theorem info :
     ∀ denied failed, report denied failed =
       if denied then [.error] else [.send,if failed then .error else .finish] := by decide
 
-theorem directHelp : ∀ stop denied failed,
+theorem directInfo : ∀ stop denied failed,
     classify false false true stop true = [.long] ∧
     select true true false = [.exactKey,.value] ∧
     longStep 63 false false false = [.flag,.finish] ∧
-    kind true true = .help ∧
+    longStep 254 false false false = [.flag,.finish] ∧
+    kind true true = .help ∧ kind true false = .version ∧
     entry false (denied || failed) true = [.info,if denied || failed then .error else .finish] ∧
     report denied failed =
       (if denied then [.error] else [.send,if failed then .error else .finish]) := by decide
