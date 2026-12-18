@@ -216,6 +216,22 @@ pub(super) fn generator_inputs(
     sandbox::generator_streams(&pins, root.as_ref(), sink)?;
     Ok((operands, root.map(BuildRoot)))
 }
+/// Pin the optional audit ID and both candidate databases before confinement.
+/// An error on the unselected database must not prevent a successful lookup.
+pub fn login_inputs(utmp: &[u8]) -> Result<(Option<Operand>, Operand, Operand), String> {
+    let uid = database_input(b"/proc/self/loginuid", true, "loginuid")?;
+    let passwd = Operand::explicit(b"/etc/passwd");
+    let sessions = Operand::explicit(utmp);
+    let mut pins = Vec::new();
+    for file in [uid.as_ref(), Some(&passwd), Some(&sessions)] {
+        if let Some(pin) = file.and_then(Operand::pin) {
+            pins.push(pin);
+        }
+    }
+    sandbox::for_streams(&pins, None)?;
+    Ok((uid, passwd, sessions))
+}
+
 /// Only the implicit live database may be absent. A dash is a literal filename here.
 pub fn login_records(name: &[u8], live: bool) -> Result<Option<Operand>, String> {
     let file = database_input(name, live, "login database")?;

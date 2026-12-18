@@ -1,32 +1,14 @@
 """Check pinned host ID and resolver files in a disposable Linux guest."""
-from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
-import errno, fcntl, os, signal, subprocess, time
+import os, subprocess
 import boundary
 
 routes = ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env ')
 
 
-@contextmanager
-def pinned(cmd,env,path,fault=None):
-    # O_PATH does not break a Linux write lease. Reopening for read does.
-    old = signal.pthread_sigmask(signal.SIG_BLOCK,{signal.SIGIO})
-    try:
-        with boundary.deadline(cmd) as stack:
-            file = stack.enter_context(path.open('r+b'))
-            fcntl.fcntl(file,fcntl.F_SETLEASE,fcntl.F_WRLCK)
-            task = stack.enter_context(subprocess.Popen(cmd,env=env,preexec_fn=fault,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
-            stack.callback(task.kill)
-            if not signal.sigtimedwait({signal.SIGIO},4):
-                raise TimeoutError(('missing lease break',cmd,task.poll()))
-            yield file,task
-    finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK,old)
-
-
 def change(cmd,env,path,size):
-    with pinned(cmd,env,path) as (file,task):
+    with boundary.pinned(cmd,env,path) as (file,task):
         if size<4:
             os.ftruncate(file.fileno(),size)
             want = (1,b'',b'hostid: truncated /etc/hostid\n')
@@ -84,31 +66,12 @@ def check(stage,workspace,snapshot,record,env):
             path.unlink()
 
 
-def fifo_readers(cmd,path,env):
-    # A nonblocking writer can open only after an unexpected reader arrives.
-    # Release any such reader, including a lookup subprocess, and fail the case.
-    opened = 0
-    with boundary.deadline(cmd) as owned:
-        p = owned.enter_context(subprocess.Popen(cmd,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
-        owned.callback(p.kill)
-        while p.poll() is None:
-            try:
-                os.close(os.open(path,os.O_WRONLY|os.O_NONBLOCK))
-                opened += 1
-            except OSError as e:
-                if e.errno!=errno.ENXIO:
-                    raise
-            time.sleep(.005)
-        out,err = p.communicate()
-        return ('unexpected FIFO reader',opened) if opened else (p.returncode,out,err)
-
-
 def replace_table(cmd,env,path,fault,twice):
     # The first read still hits the regular inode. A new opener sees the FIFO.
     new = path.with_suffix('.new')
     os.mkfifo(new)
     replacement = new.stat().st_ino
-    with pinned(cmd,env,path,fault) as (file,task):
+    with boundary.pinned(cmd,env,path,fault) as (file,task):
         new.replace(path)
         # A download can hold the output directory lock while resolving.
         # Start its peer now but release the lease before waiting for either.
@@ -166,7 +129,7 @@ def tables(stage,workspace,snapshot,record,env):
                             ok,got = replace_table(cmd,env,path,fault,twice)
                         else:
                             if case=='fifo':
-                                got = fifo_readers(cmd,path,env)
+                                got = boundary.fifo_readers(cmd,path,env)
                                 err = f'expected regular file: {path}\n'.encode()
                                 intact = path.is_fifo()
                             else:

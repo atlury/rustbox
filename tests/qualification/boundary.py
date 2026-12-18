@@ -1,7 +1,7 @@
 """Extra failure or boundary case for every installed name in the Linux guest."""
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-import fcntl, os, resource, shlex, signal, stat, subprocess, tempfile, time
+import errno, fcntl, os, resource, shlex, signal, stat, subprocess, tempfile, time
 
 
 def waiting(pid, syscall, fd=None):
@@ -38,6 +38,42 @@ def deadline(cmd):
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM,old)
+
+
+@contextmanager
+def pinned(cmd,env,path,fault=None):
+    # O_PATH does not break a Linux write lease. Reopening for read does.
+    old = signal.pthread_sigmask(signal.SIG_BLOCK,{signal.SIGIO})
+    try:
+        with deadline(cmd) as stack:
+            file = stack.enter_context(path.open('r+b'))
+            fcntl.fcntl(file,fcntl.F_SETLEASE,fcntl.F_WRLCK)
+            task = stack.enter_context(subprocess.Popen(cmd,env=env,preexec_fn=fault,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+            stack.callback(task.kill)
+            if not signal.sigtimedwait({signal.SIGIO},4):
+                raise TimeoutError(('missing lease break',cmd,task.poll()))
+            yield file,task
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK,old)
+
+
+def fifo_readers(cmd,path,env,stdin=None):
+    # A nonblocking writer can open only after an unexpected reader arrives.
+    # Release any such reader, including a lookup subprocess, and fail the case.
+    opened = 0
+    with deadline(cmd) as owned:
+        p = owned.enter_context(subprocess.Popen(cmd,env=env,stdin=stdin,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+        owned.callback(p.kill)
+        while p.poll() is None:
+            try:
+                os.close(os.open(path,os.O_WRONLY|os.O_NONBLOCK))
+                opened += 1
+            except OSError as e:
+                if e.errno!=errno.ENXIO:
+                    raise
+            time.sleep(.005)
+        out,err = p.communicate()
+        return ('unexpected FIFO reader',opened) if opened else (p.returncode,out,err)
 
 
 def pipe(stack):

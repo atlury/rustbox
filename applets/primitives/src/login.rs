@@ -124,6 +124,26 @@ pub fn users(args: &[&[u8]]) -> Result<(), String> {
     Ok(())
 }
 
+fn login_file(input: &stream::Operand) -> Result<&stream::Operand, String> {
+    if input.regular_size()?.is_none() {
+        return Err("logname: expected a regular file".into());
+    }
+    Ok(input)
+}
+
+fn login_uid(input: Option<stream::Operand>) -> Result<Option<u32>, String> {
+    let Some(file) = input else { return Ok(None) };
+    // A short read can be a valid prefix of a different UID. Require EOF.
+    let data = rustbox_sys::primitives::read_limited(login_file(&file)?.open()?, 32)
+        .map_err(|e| alloc::format!("read loginuid: Linux errno {e}"))?;
+    if data.trim_ascii_end() == b"4294967295" {
+        return Ok(None);
+    }
+    parse_loginuid(&data)
+        .map(Some)
+        .ok_or_else(|| "logname: invalid loginuid".into())
+}
+
 pub fn logname(args: &[&[u8]]) -> Result<(), String> {
     let parsed = options(args, &[], false, &[])?;
     if parsed.info(b"logname\nPrint the login name of this session.\n")? {
@@ -133,15 +153,9 @@ pub fn logname(args: &[&[u8]]) -> Result<(), String> {
         return Err("logname: extra operand".into());
     }
     let line = Sys::input_terminal();
-    let inputs = stream::confine(&[b"/proc/self/loginuid", b"/etc/passwd", UTMP])?;
-    let uid = inputs[0].open().ok().and_then(|r| {
-        let mut buf = [0; 32];
-        r.read(&mut buf)
-            .ok()
-            .and_then(|n| parse_loginuid(&buf[..n]))
-    });
-    if let Some(uid) = uid {
-        let mut passwd = super::records::Records::new(inputs[1].open()?);
+    let (id, accounts, sessions) = stream::login_inputs(UTMP)?;
+    if let Some(uid) = login_uid(id)? {
+        let mut passwd = super::records::Records::new(login_file(&accounts)?.open()?);
         let mut row = Vec::new();
         while passwd.next(b'\n', &mut row)? {
             if let Some(n) = lookup_uid_in_passwd(&row, uid) {
@@ -153,7 +167,7 @@ pub fn logname(args: &[&[u8]]) -> Result<(), String> {
         && let Some(tty) = tty.strip_prefix(b"/dev/")
     {
         let mut found = None;
-        visit(&inputs[2], false, |r| {
+        visit(login_file(&sessions)?, false, |r| {
             let (line, name) = (r.line, r.user);
             if r.user_session() && tty == line && found.is_none() {
                 found = Some(name.to_vec());
