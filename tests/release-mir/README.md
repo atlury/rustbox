@@ -575,8 +575,8 @@ an assertion succeeds or an output is correct.
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Function bodies | 14,342 | 14,342 |
-| Blocks | 276,720 | 276,702 |
-| Blocks in bodies with local checks | 276,720 | 276,702 |
+| Blocks | 276,744 | 276,726 |
+| Blocks in bodies with local checks | 276,744 | 276,726 |
 | Acyclic bodies | 12,467 | 12,468 |
 | Cyclic bodies | 1,875 | 1,874 |
 | Acyclic without local checks | 0 | 0 |
@@ -633,11 +633,11 @@ length zero. The proof assumes these types are inhabited.
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Functions | 14,342 | 14,342 |
-| Block and flag combinations | 292,291 | 292,273 |
-| Explicit non-consuming uses including value returns | 234,752 | 234,562 |
-| Consuming uses including whole drops | 226,387 | 226,377 |
+| Block and flag combinations | 292,317 | 292,299 |
+| Explicit non-consuming uses including value returns | 234,780 | 234,590 |
+| Consuming uses including whole drops | 226,399 | 226,389 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
-| Blocks in the 1,773-body subset | 69,973 | 69,960 |
+| Blocks in the 1,773-body subset | 69,972 | 69,959 |
 | Independently rejected mutations in that subset | 1,773 | 1,773 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,240 other
@@ -716,19 +716,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,452 ARM64 and 7,450 x86_64
+[The error reader](residual.py) checks all 7,454 ARM64 and 7,452 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,349 and 5,348 cases respectively. The remaining successful
+Continue in 5,351 and 5,350 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,819 bodies on each target there are 7,438
-conversions on ARM64 and 7,436 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,820 bodies on each target there are 7,440
+conversions on ARM64 and 7,438 on x86_64. Of these, 200 use constant Err
 and 601 use None on each target. The `hostid` reader now forwards four
 error payloads where it previously returned None. Its caller forwards a
 fifth payload. The two None conversions in
@@ -2185,7 +2185,7 @@ verification behavior open.
 ## Console tools and dispatch
 
 The [reader](consoletools.py) checks 75 graphs, 141 promoted constants,
-6,809 blocks on ARM64 and 6,812 on x86_64 with two variant graphs.
+6,814 blocks on ARM64 and 6,817 on x86_64 with two variant graphs.
 It checks utmp field offsets and follows wc counters into the output
 column order. The [local claims](ConsoleTools.lean.in) include set ranges,
 checksum block counts, buffer consumption and dispatch. Lean rejected 75
@@ -2625,12 +2625,30 @@ step. A read error stops immediately. EOF succeeds only at a record
 boundary. The caller checks include `pinky` and the direct return of the
 `utmpdump` write result through the callback.
 
-The [25 theorems](UsersPath.lean.in) include preservation of duplicate
+The reader checks the O_PATH and close-on-exec flags, the stat branch
+and the file type mask on each ABI. It follows the pinned descriptor
+into the procfs filename and checks the read-only openat flags and error
+branch. The replacement model takes two object identities. A successful
+reopen selects the pinned object even when the current pathname points
+elsewhere. A failed reopen returns no object. This assumes a stable
+descriptor table and faithful kernel resolution of procfs links.
+
+For `who`, the slice pattern tests arity and both lengths before checking
+the three bytes in `am i`. The proof covers all operand counts and byte
+values. Both this form and `-m` request the input terminal. Comparing
+the optional line with the complete record line precedes the count
+and display branches. A different line skips both. For a matching
+quick listing the proof covers the active test and the separator before
+each subsequent name. Display formatting and terminal stability are
+outside this proof.
+
+The [32 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 54 individual changes, including bypassing the
+the loop. Each target rejects 73 individual changes, including accepting another
+operand pair, ignoring the terminal when counting, bypassing the
 live type check, continuing after confinement fails, accepting
 an unexpected probe error as a live session, dropping a permission-denied
 session, continuing after a failed scan and ignoring a failed separator.
@@ -2662,9 +2680,12 @@ between failure and absence. This assumes the record, parser, comparison
 and system call contracts. The [record reader](rev_path.py) checks the
 same refill, delimiter and buffer consumption paths used by `rev`.
 
-The terminal checks require type 7, a nonempty name, a matching line
-and an empty result slot. A failed
-scan precedes any write of a matched name. Only a successful name write
+The terminal checks require type 7, at least one byte other than ASCII
+whitespace in the decoded name, a matching line and an empty result
+slot. The proof models the library trim by dropping trailing whitespace.
+Induction shows the result is empty exactly when every byte is padding.
+The compiled reader must pass the trimmed slice to the emptiness test.
+A failed scan precedes any write of a matched name. Only a successful name write
 reaches the newline call. The proof stops at this call and leaves its
 return handling to the [guest checks](../qualification/README.md#terminal-login-fallback).
 
@@ -2674,8 +2695,9 @@ rule preserves a saved name and agrees with taking the first active
 matching record. Two independent folds return the first matches for
 their respective sequences. This assumes separate state and does not
 establish filesystem isolation, snapshot consistency or scheduling
-progress. Each target rejected 38 changed paths, including skipping a
-pin, accepting extra operands, ignoring an audit read error, accepting a nonregular input, overwriting the first
+progress. Each target rejected 39 changed paths, including testing the
+untrimmed name, skipping a pin, accepting extra operands, ignoring an
+audit read error, accepting a nonregular input, overwriting the first
 match, accepting a truncated scan and following a failed write with a
 newline.
 
@@ -6662,14 +6684,14 @@ leave the general parser and patch placement algorithms open.
 
 ## Closure operands, filesystem calls, diagnostics and packed words
 
-The [operand reader](bindings.py) checks 880 bodies per architecture using
-724 distinct Lean certificates. It reads closure patterns at the source span
+The [operand reader](bindings.py) checks 878 bodies per architecture using
+722 distinct Lean certificates. It reads closure patterns at the source span
 and single-expression functions from the expanded Rust syntax tree. The
 reader separately traces argument registers, captures, declaration fields,
 reborrows and temporaries through straight-line MIR. Lean compares the source
 operands with the values obtained by following those bindings.
 
-* 657 calls preserve the ordered request and response under a returning
+* 655 calls preserve the ordered request and response under a returning
   callee contract. The reader checks the printed target against the Rust
   spelling and trusts rustc for method resolution, shortened paths and types.
 * 61 other calls check the conversion of each possible response to a Boolean
