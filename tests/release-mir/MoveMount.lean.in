@@ -9,6 +9,7 @@ inductive Action where
 def query : Bool := @query@
 def mask : Nat := @mask@
 def lookup (failed present : Bool) : Bool := @lookup@
+-- The ordinary case assumes copy_links is false. LinkMetadata checks the other case.
 def follow (job : Nat) : Bool := if @follow@ then job != @tag@ else true
 def bothParents : Bool := @parents@
 def comparesIDs : Bool := @compare@

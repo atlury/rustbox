@@ -1115,6 +1115,39 @@ def copy_link_metadata(stage,workspace,files,snapshot,record,env):
                        (p.returncode,intact,copied,p.stdout,p.stderr))
 
 
+def copy_link_selection(stage,workspace,files,snapshot,record,env):
+    """Check the selected command-line link mode independently of the metadata suite."""
+    import stat
+    cases = [('default',[],True),('physical',['-P'],False),('logical',['-L'],True),
+             ('command-line',['-H'],True),('physical-last',['-L','-P'],False),
+             ('logical-last',['-P','-L'],True),('archive-last',['-H','-a'],False),
+             ('command-line-last',['-a','-H'],True)]
+    for label,flags,follow in cases:
+        for live in (True,False):
+            with workspace():
+                files()
+                target = 'src' if live else 'missing'
+                os.symlink(target,'original')
+                before = snapshot()
+                p = subprocess.run([stage/'cp',*flags,'original','result'],input=b'',env=env,
+                                   capture_output=True,timeout=8)
+                after = snapshot()
+                copied = after.pop('result',None)
+                error = follow and not live
+                expected = b"cp: cannot stat 'original': No such file or directory\n" if error else b''
+                if error:
+                    right = copied is None
+                elif follow:
+                    right = (copied is not None and stat.S_ISREG(copied[2]) and copied[6]==b'new'
+                             and copied[0]!=before['src'][0])
+                else:
+                    right = (copied is not None and stat.S_ISLNK(copied[2]) and copied[6]==target
+                             and copied[0]!=before['original'][0])
+                record('cp','link-selection-'+label+('-live' if live else '-dangling'),
+                       right and before==after and p.returncode==int(error) and not p.stdout and p.stderr==expected,
+                       (p.returncode,before==after,copied,p.stdout,p.stderr))
+
+
 def copy_link_attributes(stage,workspace,files,snapshot,record,env):
     """Read times before the test itself can change the link access time."""
     from pathlib import Path

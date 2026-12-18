@@ -43,7 +43,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3798),('compact',3786)]:
+    for mode,count in [('full',3814),('compact',3802)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -189,6 +189,9 @@ for name,group in sorted(rows.items()):
             required.update('transfer-'+label for label in labels)
             methods = ('archive','preserve') if name=='cp' else ('cross-mount',)
             required.update('link-meta-'+method+'-'+kind for method in methods for kind in ('live','dangling'))
+            attrs = (('archive','both','owner','times','reset-owner','reset-times','neither')
+                     if name=='cp' else ('cross-mount',))
+            required.update('link-attrs-'+key+'-'+kind for key in attrs for kind in ('live','dangling'))
             required.update('metadata-eio-'+dst for dst in ('new','dst','dir-file'))
             required.update(('stage-rebind-accept','stage-rebind-decline'))
         else:

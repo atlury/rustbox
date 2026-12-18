@@ -1463,6 +1463,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut rustbox_sys::primitive
         DerefMode::Always
     });
     opts.copy_as_regular = !opts.recursive || opts.copy_contents;
+    sys.set_copy_links(matches!(opts.deref, DerefMode::Never));
 
     let Ok((dst_is_dir, dst_arg)) = check_missing_operands(
         &parsed.operands,

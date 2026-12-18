@@ -7,6 +7,11 @@ inductive Event where
  deriving DecidableEq
 
 def acquire (job : Nat) (openErr statErr : Bool) (kind : Nat) : List Event := @pin@
+def copyFlag (job : Nat) (requested : Bool) : Bool := @copyFlag@
+def sourceFollow (job mode : Nat) : Bool :=
+  let stored := copyFlag job (mode == @derefTag@)
+  @source@
+def usesFlag : Bool := @usesFlag@
 def fileTime : Bool := @times@
 def fileOwner : Bool := @owner@
 def tupleOrder : Bool := @pair@
@@ -50,3 +55,8 @@ theorem rights : ∀ failed : Bool,
     copyCaps false failed = (if failed then [.dropCaps,.reject] else [.dropCaps,.proceed]) ∧
     moveCaps true failed = copyCaps false failed ∧
     fileCaps true failed = copyCaps false failed := by decide
+
+theorem sourceMode : usesFlag = true ∧
+    sourceFollow 0 0 = true ∧ sourceFollow 0 1 = true ∧ sourceFollow 0 2 = false ∧
+    sourceFollow 3 0 = false ∧ sourceFollow 3 1 = false ∧ sourceFollow 3 2 = false ∧
+    sourceFollow 1 2 = true := by decide

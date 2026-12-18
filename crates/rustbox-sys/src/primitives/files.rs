@@ -62,6 +62,7 @@ pub struct Files<'a> {
     proc: Fd,
     link_errors: Vec<(Vec<u8>, bool, i32)>,
     exchange: bool,
+    copy_links: bool,
 }
 impl Deref for Files<'_> {
     type Target = Sys;
@@ -233,6 +234,7 @@ impl<'a> Files<'a> {
             proc: crate::pin_directory(b"/proc/self/fd")?,
             link_errors: Vec::new(),
             exchange: false,
+            copy_links: false,
         })
     }
     pub fn paths(&self) -> Paths {
@@ -253,6 +255,9 @@ impl<'a> Files<'a> {
     /// Only a move with --exchange may install an entry in the source parent.
     pub fn set_exchange(&mut self, exchange: bool) {
         self.exchange = exchange && matches!(self.job, Job::Move);
+    }
+    pub fn set_copy_links(&mut self, copy_links: bool) {
+        self.copy_links = copy_links && matches!(self.job, Job::Copy);
     }
     pub fn prepare(
         &mut self,
@@ -318,8 +323,10 @@ impl<'a> Files<'a> {
 
         if self.job != Job::Link && !self.exchange {
             for p in src {
-                // Move the link itself, even when its target is a directory.
-                if let Ok(pin) = self.paths().pin(p, !matches!(self.job, Job::Move)) {
+                // Following even a dangling link can change its access time
+                // before a no-follow copy samples the source metadata.
+                let follow = !matches!(self.job, Job::Move) && !self.copy_links;
+                if let Ok(pin) = self.paths().pin(p, follow) {
                     let st = pin.metadata().map_err(|_| "cannot inspect file operand")?;
                     if matches!(st.st_mode & libc::S_IFMT, libc::S_IFDIR | libc::S_IFREG) || null_device(&st) {
                         self.source_pins.push((p.to_vec(), clean(p), pin))

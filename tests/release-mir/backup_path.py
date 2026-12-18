@@ -64,7 +64,7 @@ def extract(c):
         "copyFlag":flag("backup",4,"_9"), "linkFlag":flag("linkOne",103,"_111"),
         "sysFlag":flag("syscall",15,"_4"),
         "failure":project(c["backup"],{1:1,5:"failed"},{8:"reject",9:"save"}),
-        "same":project(c["cp"],{238:"numbered"},{239:"reject"},238,{240:"[]"}),
+        "same":project(c["cp"],{239:"numbered"},{240:"reject"},239,{241:"[]"}),
     }
 
 
@@ -110,5 +110,5 @@ def validate(arch,files,out):
         ("install",420,"bb421","bb432","installOps false false false false false false true false true true = [.reserve,.publish,.restore,.clean]"),
         ("move",373,"bb376","bb384","moveOps true true true false false true = [.publish,.clean]"),
         ("move",400,"bb402","bb401","moveOps true false true false false false = [.publish,.inspect]"),
-        ("cp",238,"bb239","bb240","sameFile true = [.reject]"),
+        ("cp",239,"bb240","bb241","sameFile true = [.reject]"),
     ))

@@ -12,7 +12,7 @@ def validate(arch, files, out):
         "primitives::password::Secret": "tuple 0",
         "primitives::flush::Flush": "All File Data Filesystem",
         "primitives::files::Slot": "named path base dir rel",
-        "primitives::files::Files": "named sys job sealed ancestors source_pins inputs outputs suffix proc link_errors exchange",
+        "primitives::files::Files": "named sys job sealed ancestors source_pins inputs outputs suffix proc link_errors exchange copy_links",
         "primitives::removal::Removal": "tuple 0",
         "primitives::attributes::AttrOp": "Mode Owner Read Xattr Acl Touch1",
         "primitives::attributes::Handle": "named pin data",

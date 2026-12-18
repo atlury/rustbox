@@ -90,7 +90,7 @@ drop(_4) -> [return: bb88, unwind unreachable];
 goto -> bb89;
 return;
 
-rustbox_sys pin fn files::<impl at crates/rustbox-sys/src/primitives/files.rs:222:1: 222:19>::output_link(_1: &Files<'_>, _2: &[u8]) -> Result<OutputLink, i32> {
+rustbox_sys pin fn files::<impl at crates/rustbox-sys/src/primitives/files.rs:223:1: 223:19>::output_link(_1: &Files<'_>, _2: &[u8]) -> Result<OutputLink, i32> {
 _3 = discriminant(((*_1).1: primitives::files::Job)); switchInt(move _3) -> [0: bb2, 3: bb2, otherwise: bb1];
 _0 = const Result::<OutputLink, i32>::Err(1_i32); goto -> bb18;
 _6 = Files::<'_>::inode(move _1, move _2, const false, const true) -> [return: bb3, unwind unreachable];

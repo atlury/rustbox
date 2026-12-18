@@ -22,8 +22,8 @@ def extract(code,arch):
     setter,client,policy = (code[k] for k in ('setExchange','move','filter'))
     carried = ('_129 = copy _25;' in client[115] and 'set_exchange(copy _12, move _129)' in client[115][-1]
                and '_186 = copy _25;' in client[153] and 'rename_exchange(' in client[154][-1]
-               and '((*_1).10: bool) = move _3;' in setter[3] and '((*_1).10: bool)' in pin[122][1]
-               and 'move _160)' in pin[122][-1] and 'Files(copy _1, copy _5, move _13, move _6)' in files[121][2])
+               and '((*_1).10: bool) = move _3;' in setter[3] and '((*_1).10: bool)' in pin[125][1]
+               and 'move _161)' in pin[125][-1] and 'Files(copy _1, copy _5, move _13, move _6)' in files[121][2])
     # x86_64 has an extra syscall branch before the file policy.
     d,nr = (0,276) if arch=='aarch64' else (1,316)
     swap = f'const {nr}_i64, const 48_u32, const 2_u32' in policy[338+d][-1]
@@ -61,8 +61,9 @@ def extract(code,arch):
     return dict(
         query=truth(query), mask=number(mount[8],'u32'),
         lookup=project(mount,{4:'failed',8:'present'},{},0,{6:'false',10:'false',11:'true'}),
-        follow=truth('Not(move _108)' in pin[79][4] and 'move _107)' in pin[79][-1]),
-        tag=number(pin[79],'isize'), carried=truth(carried),
+        follow=truth('const false;' in pin[80][0] and 'move _103)' in pin[82][-1]
+                     and '0: bb79, otherwise: bb80' in pin[77][-1]),
+        tag=number(pin[77],'isize'), carried=truth(carried),
         default=truth('_25 = const false;' in client[12]),
         option=project(client,{45:258},{},45,{38:'false',39:truth('_25 = const true;' in client[39]),40:'false'}),
         flag=number(code['wrapper'][0],'u32'),
@@ -70,7 +71,7 @@ def extract(code,arch):
                         in code['syscall'][15][-1]),
         request=project(setter,{0:'requested'},{},0,{1:'job == '+number(setter[1],'isize'),2:'false'}),
         exchange=project(client,{153:'swap'},{},153,{154:'true',164:'false'}),
-        read=project(pin,{72:'swap'},{},72,{73:'true',101:'false'}),
+        read=project(pin,{72:'swap'},{},72,{73:'true',104:'false'}),
         parents=truth(parents), compare=truth(comparison),
         tree=truth('_40 = BitOr(copy _40, copy _53);' in files[44]),
         gate=project(files,{7:'moveJob',8:'moveJob',9:'moveJob',10:'swap'},{},7,{11:'true',29:'false'}),
@@ -101,7 +102,7 @@ def extract(code,arch):
 
 def validate(arch,files,out):
     check_layouts(arch,out,('rustbox_sys',),{
-        'primitives::files::Files':'named sys job sealed ancestors source_pins inputs outputs suffix proc link_errors exchange',
+        'primitives::files::Files':'named sys job sealed ancestors source_pins inputs outputs suffix proc link_errors exchange copy_links',
         'primitives::files::Job':'Copy Install Link Move Extract Compress Inspect Insert Unload'})
     code,hits = group(files,arch,'Platform',3,__name__,{'parentMount','forFiles','filter'}.__contains__)
     extra,found = group(files,arch,'FileBindings',2,__name__,{'prepare','setExchange'}.__contains__)
@@ -123,10 +124,10 @@ def validate(arch,files,out):
         ('parentMount',(8,1),'4096_u32','0_u32','mask = 4096'),
         ('parentMount',8,'bb9','bb11','lookup false false = false'),
         ('parentMount',(11,0),'_9.20','_9.19','query'),
-        ('prepare',(79,3),'3_isize','2_isize','follow 3 = false'),
-        ('prepare',(79,4),'Not(move _108)','move _108','follow 3 = false'),
-        ('prepare',72,'bb101','bb73','readPins true = false'),
-        ('prepare',(122,1),'.10:', '.3:', 'carried'),
+        ('prepare',(77,2),'3_isize','2_isize','follow 3 = false'),
+        ('prepare',(80,0),'false','true','follow 3 = false'),
+        ('prepare',72,'bb104','bb73','readPins true = false'),
+        ('prepare',(125,1),'.10:', '.3:', 'carried'),
         ('setExchange',0,'bb1','bb2','requestedSwap true 3'),
         ('setExchange',(1,1),'3_isize','2_isize','requestedSwap true 3'),
         ('move',(12,5),'false','true','disabledInitially'),

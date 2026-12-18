@@ -90,7 +90,7 @@ drop(_4) -> [return: bb88, unwind unreachable];
 goto -> bb89;
 return;
 
-rustbox_sys pin fn files::<impl at crates/rustbox-sys/src/primitives/files.rs:222:1: 222:19>::output_link(_1: &Files<'_>, _2: &[u8]) -> Result<OutputLink, i32> {
+rustbox_sys pin fn files::<impl at crates/rustbox-sys/src/primitives/files.rs:223:1: 223:19>::output_link(_1: &Files<'_>, _2: &[u8]) -> Result<OutputLink, i32> {
 _3 = discriminant(((*_1).1: primitives::files::Job)); switchInt(move _3) -> [0: bb2, 3: bb2, otherwise: bb1];
 _0 = const Result::<OutputLink, i32>::Err(1_i32); goto -> bb18;
 _6 = Files::<'_>::inode(move _1, move _2, const false, const true) -> [return: bb3, unwind unreachable];
@@ -129,3 +129,9 @@ return;
 
 rustbox_sys pair fn files::<impl at crates/rustbox-sys/src/primitives/files.rs:31:1: 31:16>::times::{closure#0}(_1: &mut {closure@crates/rustbox-sys/src/primitives/files.rs:33:28: 33:47}, _2: (i64, i64)) -> timespec {
 _3 = copy (_2.0: i64); _4 = copy (_2.1: i64); _0 = timespec { tv_sec: copy _3, tv_nsec: copy _4 }; return;
+
+rustbox_sys sourceMode fn files::<impl at crates/rustbox-sys/src/primitives/files.rs:223:1: 223:19>::set_copy_links(_1: &mut Files<'_>, _2: bool) -> () {
+switchInt(copy _2) -> [0: bb2, otherwise: bb1];
+_4 = discriminant(((*_1).1: primitives::files::Job)); _3 = Eq(copy _4, const 0_isize); goto -> bb3;
+_3 = const false; goto -> bb3;
+((*_1).11: bool) = move _3; return;

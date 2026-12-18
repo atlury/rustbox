@@ -155,7 +155,7 @@ def contracts(name,covered):
         if name in ('cp','mv'):
             yield 'preserve symlink ownership and times','Symlink metadata',(
                 ('open','linkmetadata.times linkmetadata.pair linkmetadata.owner'),
-                ('open','linkmetadata.pin linkmetadata.guard'),
+                ('open','linkmetadata.pin linkmetadata.guard linkmetadata.sourceMode'),
                 ('open','linkmetadata.rights movemetadata.linkUpdates'),('open',''))
         if name=='mv':
             yield 'non-directory rename on one mount','Move identity',(

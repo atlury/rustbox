@@ -53,7 +53,7 @@ def graphs(mir, blocks):
 def generate(mir, blocks):
     source = Path("crates/rustbox-sys/src/primitives/files.rs").read_text()
     for ty, fields in (("Slot", "path base dir rel"),
-                       ("Files<'a>", "sys job sealed ancestors source_pins inputs outputs suffix proc link_errors exchange")):
+                       ("Files<'a>", "sys job sealed ancestors source_pins inputs outputs suffix proc link_errors exchange copy_links")):
         raw, = re.findall("struct " + ty + r" \{\n(.*?)\n}", source, re.S)
         require([f.strip().split(":")[0] for f in raw.splitlines()] == fields.split(), raw)
         if ty == "Files<'a>":

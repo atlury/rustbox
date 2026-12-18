@@ -135,6 +135,14 @@ if sys.argv[2:]==['--transfer-policy']:
     sys.exit(int(failed!=0))
 
 
+if sys.argv[2:]==['--copy-link-selection']:
+    standard_cli.copy_link_selection(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=16:
+        raise ValueError(('incomplete link selection review',len(seen)))
+    print('COPY_LINK_SELECTION',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--copy-link-attributes']:
     standard_cli.copy_link_attributes(stage,workspace,files,snapshot,record,env)
     if len(seen)!=16:
@@ -742,6 +750,7 @@ standard_cli.move_entries(stage, workspace, files, snapshot, record, env, batche
 standard_cli.move_mixed(stage, workspace, files, snapshot, record, env)
 standard_cli.transfer_policy(stage, workspace, files, snapshot, record, env)
 standard_cli.copy_link_metadata(stage, workspace, files, snapshot, record, env)
+standard_cli.copy_link_attributes(stage, workspace, files, snapshot, record, env)
 standard_cli.move_tree_batch(stage, workspace, files, snapshot, record, env)
 standard_cli.move_metadata_fault(stage, workspace, files, snapshot, record, env)
 standard_cli.move_mixed_limits(stage, workspace, files, snapshot, record, env)

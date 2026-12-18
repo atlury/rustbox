@@ -94,7 +94,7 @@ with TemporaryDirectory() as tmp:
     controls.extend(('copynames',claim) for claim in
                     ('copyStream','cloneFailure','writeOrClose','copyOne','install','move','fallback'))
     controls.extend(('movemetadata',claim) for claim in ('policy','metadata','ownership','fallback','move','linkUpdates'))
-    controls.extend(('linkmetadata',claim) for claim in ('pin','guard','times','pair','owner','rights'))
+    controls.extend(('linkmetadata',claim) for claim in ('pin','guard','sourceMode','times','pair','owner','rights'))
     controls.extend(('movemount',claim) for claim in
                     ('parentMount','prepare','forFiles','nextParent','prefixScan','sameMount','failedParent','otherMount',
                      'mixedPin','localFile','localTree','moveOpen','treeRights','filter','move','setExchange','exchangeCall','bothDirections'))
