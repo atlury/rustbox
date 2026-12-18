@@ -21,6 +21,7 @@ for model in ('EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','Stag
     else:
         logs['Replace'] = 'Invariant Preserved is violated'
     if model=='StageFailure':
+        logs['Times'] = 'Invariant Preserved is violated'
         logs['Private'] = 'Invariant Preserved is violated'
     if model in ('MoveExchange','MoveBatch'):
         logs['Undo' if model=='MoveExchange' else 'Lost'] = 'Invariant Preserved is violated'
@@ -39,7 +40,7 @@ for arch in ('aarch64','x86_64'):
                                    for claim in ('rmStat','unlink','directoryOnly')):
         sys.exit('missing removal proof '+arch)
     log = (sweep/(arch+'-effects.log')).read_text().splitlines()
-    for mode,count in [('full',3761),('compact',3749)]:
+    for mode,count in [('full',3771),('compact',3759)]:
         begin,end = 'BEGIN '+mode,'END '+mode
         if log.count(begin)!=1 or log.count(end)!=1:
             sys.exit('missing or duplicate guest section')
@@ -180,11 +181,14 @@ for name,group in sorted(rows.items()):
                          'stage-fd-4','stage-fd-5','stage-raw','stage-dots','stage-absolute','stage-symlink',
                          'stage-sibling' if name=='mv' else 'stage-directory'))
         if name in ('cp','mv'):
+            required.update('metadata-eio-'+dst for dst in ('new','dst','dir-file'))
             required.update(('stage-rebind-accept','stage-rebind-decline'))
         else:
             required.add('stage-leading')
         required.update(('stage-open','stage-peer-close','stage-peer-drain'))
         if name=='mv':
+            required.update('metadata-refused-'+dst+'-'+kind for dst in ('new','dst')
+                            for kind in ('live','dangling'))
             required.update('entry-'+label for label in ('tree','empty','exchange','mix','tree-mix'))
             required.update('mixed-'+first+'-'+mode for first in ('local','foreign')
                             for mode in ('copy','refuse'))
@@ -269,6 +273,10 @@ for name,group in sorted(rows.items()):
     if name in ('cp','mv','install','ginstall'):
         race += ' + pinned destination parent and replacement during blocked diagnostic'
         fault += ' + destination lookup, descriptor limit and short write'
+        if name in ('cp','mv'):
+            fault += ' + timestamp I/O error'
+        if name=='mv':
+            fault += ' + refused symlink timestamps'
         if name=='cp':
             fault += ' + forced clone failure'
         if name=='mv':

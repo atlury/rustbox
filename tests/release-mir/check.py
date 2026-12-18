@@ -147,6 +147,7 @@ import backup_path
 import stage_path
 import move_mount
 import copy_names
+import move_metadata
 import link_trace, link_parents
 import removal_path
 import follow
@@ -855,6 +856,7 @@ if __name__ == "__main__":
             stage_path.validate(arch, files, out)
             move_mount.validate(arch, files, out)
             copy_names.validate(arch, files, out)
+            move_metadata.validate(arch, files, out)
             link_trace.validate(arch, files, out)
             link_parents.validate(arch, files, out)
             removal_path.validate(arch, files, out)

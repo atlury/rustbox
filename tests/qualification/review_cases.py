@@ -32,7 +32,7 @@ with TemporaryDirectory() as tmp:
                 (root/log.name).write_bytes(log.read_bytes())
             else:
                 (root/log.name).symlink_to(log)
-    for name,tags in [('StageFailure',('tlc','Private','Replace','Stuck')),
+    for name,tags in [('StageFailure',('tlc','Private','Times','Replace','Stuck')),
                       ('MoveBatch',('tlc','Replace','Lost','Redirect','Stuck')),
                       ('MoveExchange',('tlc','Replace','Undo','Redirect','Stuck'))]:
         for tag in tags:
@@ -57,6 +57,10 @@ with TemporaryDirectory() as tmp:
             ('EFFECT ginstall stage-fd-5 pass','missing guest case'),
             ('EFFECT cp stage-rebind-accept pass','missing guest case'),
             ('EFFECT cp stage-clone-raw pass','missing guest case'),
+            ('EFFECT cp metadata-eio-dir-file pass','missing guest case'),
+            ('EFFECT mv metadata-eio-dst pass','missing guest case'),
+            ('EFFECT mv metadata-refused-new-live pass','missing guest case'),
+            ('EFFECT mv metadata-refused-dst-dangling pass','missing guest case'),
             ('EFFECT mv stage-write-new pass','missing guest case'),
             ('EFFECT ginstall stage-write-linked pass','missing guest case'),
             ('EFFECT mv entry-tree-mix pass','missing guest case'),

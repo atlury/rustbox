@@ -16,7 +16,7 @@ here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import output_path, port_paths, primitive_bytes, startup
-import boolean_messages, copy_names, move_mount, stage_path
+import boolean_messages, copy_names, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
 
@@ -31,7 +31,7 @@ def implementation(arch):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     for reader in (standard_path,identity,accounts,link_trace,link_parents,removal_path,
-                   stage_path,copy_names,move_mount):
+                   stage_path,copy_names,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
     # PortPaths includes unrelated copy theorems. Lean rechecks this
@@ -146,6 +146,8 @@ def contracts(name,covered):
             faults = 'stagepair.lookupResult stagepair.pairFailure copynames.copyStream copynames.writeOrClose'
             if name=='cp':
                 faults += ' copynames.cloneFailure'
+            if name=='mv':
+                faults += ' movemetadata.policy movemetadata.metadata movemetadata.ownership movemetadata.fallback movemetadata.move'
             yield 'staged file output','Staged outputs',(
                 ('open','stagepair.stageNames '+caller),
                 ('open','stagepair.stagePair stagepair.publication'),
@@ -181,7 +183,7 @@ def write_reports(names,surfaces,covered):
         verified[arch] = set()
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
-                     'stagepair','copynames','movemount'):
+                     'stagepair','copynames','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
             claims = re.findall(r"^'Checked\.(\w+)' ",log,re.M)

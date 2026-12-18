@@ -1,0 +1,31 @@
+import Std
+namespace Checked
+set_option autoImplicit false
+
+inductive Event where
+  | times | owner | report | reject | next | forward | cleanup | failed | publishCheck | removeCheck | other
+  deriving DecidableEq
+
+def enabledTimes : Bool := @times@
+def requiredTimes : Bool := @required@
+def request (enabled strict error : Bool) : List Event := @request@
+def enabledOwner : Bool := @owners@
+def chown (enabled strict error _root : Bool) : List Event := @ownership@
+def linkResult : List Event := @link@
+def fileResult : List Event := @regular@
+def decision (ready made : Bool) : List Event := @decision@
+
+theorem policy : enabledTimes = true ∧ requiredTimes = true := by decide
+
+theorem metadata : ∀ error : Bool,
+    request enabledTimes requiredTimes error =
+      if error then [.times,.report,.reject] else [.times,.next] := by decide
+
+theorem ownership : ∀ error root : Bool,
+    chown enabledOwner requiredTimes error root =
+      if error then [.owner,.report,.reject] else [.owner,.next] := by decide
+
+theorem fallback : linkResult = [.forward] ∧ fileResult = [.forward] := by decide
+
+theorem move : ∀ made : Bool, decision false made =
+    if made then [.cleanup,.failed] else [.failed] := by decide

@@ -102,6 +102,31 @@ if sys.argv[2:]==['--stage-open']:
     sys.exit(int(failed!=0))
 
 
+if sys.argv[2:]==['--move-metadata-permissions']:
+    for operation in ('ownership','mode'):
+        standard_cli.move_metadata_fault(stage,workspace,files,snapshot,record,env,operation=operation)
+    if len(seen)!=12:
+        raise ValueError(('incomplete move permissions review',len(seen)))
+    print('MOVE_METADATA_PERMISSIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
+if sys.argv[2:]==['--move-metadata-peer']:
+    standard_cli.stage_peer(stage,workspace,files,snapshot,record,env,metadata=True)
+    if len(seen)!=4:
+        raise ValueError(('incomplete metadata peer review',len(seen)))
+    print('MOVE_METADATA_PEER',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
+if sys.argv[2:]==['--move-metadata-fault']:
+    standard_cli.move_metadata_fault(stage,workspace,files,snapshot,record,env)
+    if len(seen)!=10:
+        raise ValueError(('incomplete move metadata fault review',len(seen)))
+    print('MOVE_METADATA_FAULT',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--copy-link-metadata']:
     standard_cli.copy_link_metadata(stage,workspace,files,snapshot,record,env)
     if len(seen)!=6:
@@ -699,6 +724,7 @@ standard_cli.stage_pairs(stage, workspace, files, snapshot, record, env, cross_p
 standard_cli.move_entries(stage, workspace, files, snapshot, record, env)
 standard_cli.move_entries(stage, workspace, files, snapshot, record, env, batches=True)
 standard_cli.move_mixed(stage, workspace, files, snapshot, record, env)
+standard_cli.move_metadata_fault(stage, workspace, files, snapshot, record, env)
 standard_cli.move_mixed_limits(stage, workspace, files, snapshot, record, env)
 standard_cli.move_rebind(stage, workspace, files, snapshot, record, env, mixed=True)
 standard_cli.move_rebind(stage, workspace, files, snapshot, record, env)

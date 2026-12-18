@@ -110,7 +110,9 @@ fn finish_mv_attrs(
         false,
         true,
         true,
-        false,
+        // A reported metadata failure must stop publication and source
+        // removal, just like a failed data write.
+        true,
         true,
         program_name,
         locale,

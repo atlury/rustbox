@@ -408,12 +408,15 @@ def source_state(src):
     return st.st_ino,st.st_nlink,st.st_mode,st.st_uid,st.st_gid,st.st_mtime_ns,src.read_bytes()
 
 
-def stage_peer(stage,workspace,files,snapshot,record,env):
+def stage_peer(stage,workspace,files,snapshot,record,env,*,metadata=False):
     """Publish a peer's output while the failed writer is blocked on stderr."""
     import boundary
     from pathlib import Path
     from tempfile import TemporaryDirectory
-    for name in ('cp','mv','install','ginstall'):
+    names = ('cp','mv') if metadata else ('cp','mv','install','ginstall')
+    for name in names:
+        args = ['--preserve=timestamps'] if name=='cp' and metadata else []
+        prefix = 'metadata-peer-' if metadata else 'stage-peer-'
         prog = 'install' if name=='ginstall' else name
         for close in (False,True):
             with workspace(),TemporaryDirectory(dir='/dev') as other,boundary.deadline((name,close)) as stack:
@@ -423,16 +426,16 @@ def stage_peer(stage,workspace,files,snapshot,record,env):
                 os.link('dir/file','survivor')
                 before = snapshot()
                 reader,writer,pad = boundary.filled(stack)
-                task = stack.enter_context(subprocess.Popen([stage/name,src,'dir/file'],env=env,
+                task = stack.enter_context(subprocess.Popen([stage/name,*args,src,'dir/file'],env=env,
                     stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=writer,
-                    preexec_fn=short_file,restore_signals=False))
+                    preexec_fn=fail_metadata if metadata else short_file,restore_signals=False))
                 stack.callback(task.kill)
                 writer.close()
                 boundary.stalled(task,name,2)
                 pending = snapshot()
                 sibling, = set(pending)-set(before)
                 data = pending.pop(sibling)[-1]
-                intact = (sibling.startswith('dir/.rb-') and data==b'n'
+                intact = (sibling.startswith('dir/.rb-') and data==(b'new' if metadata else b'n')
                           and stage_intact(b'dir/file',before,pending) and source_state(src)==original)
                 Path('dir/replacement').write_bytes(b'peer')
                 os.replace('dir/replacement','dir/file')
@@ -446,11 +449,13 @@ def stage_peer(stage,workspace,files,snapshot,record,env):
                     msg = boundary.drain(reader,pad)
                 rc = task.wait()
                 err = prog.encode()+b": error writing 'dir/file': File too large\n"
+                if metadata:
+                    err = prog.encode()+b": preserving times for 'dir/file': Input/output error\n"
                 after = snapshot()
                 intact = (intact and stage_intact(b'dir/file',expected,after) and
                           src.exists() and source_state(src)==original and
                           after['survivor'][-1]==b'keep' and after['dir/file'][-1]==b'peer')
-                record(name,'stage-peer-'+('close' if close else 'drain'),
+                record(name,prefix+('close' if close else 'drain'),
                        rc==1 and not task.stdout.read() and (close or msg==err) and intact,
                        (rc,msg,data,intact))
 
@@ -948,6 +953,76 @@ def move_mixed_limits(stage,workspace,files,snapshot,record,env):
                 label = 'limit-'+('foreign-' if foreign_first else 'local-')+case
                 record('mv',label,intact and p.returncode==int(bool(err)) and not p.stdout and p.stderr==err,
                        (p.returncode,p.stdout,p.stderr,intact))
+
+
+def fail_metadata(operation="timestamps"):
+    """Make the selected metadata call return EIO throughout this one guest child."""
+    import ctypes as c
+    import errno
+    import struct
+    numbers = {'aarch64':dict(timestamps=88,ownership=55,mode=52),
+               'x86_64':dict(timestamps=280,ownership=93,mode=91)}
+    nr = numbers[os.uname().machine][operation]
+    # Inspect only the syscall number, reject this call and otherwise
+    # leave the process's normal syscall policy in effect.
+    filters = [(0x20,0,0,0),(0x15,0,1,nr),(6,0,0,0x50000|errno.EIO),(6,0,0,0x7fff0000)]
+    buf = c.create_string_buffer(b''.join(struct.pack('@HBBI',*f) for f in filters))
+    prog = c.create_string_buffer(struct.pack('@HP',len(filters),c.addressof(buf)))
+    libc = c.CDLL(None,use_errno=True)
+    if libc.prctl(38,1,0,0,0) or libc.prctl(22,2,c.byref(prog),0,0):
+        raise OSError(c.get_errno(),'cannot inject metadata failure')
+
+
+def move_metadata_fault(stage,workspace,files,snapshot,record,env,*,operation="timestamps"):
+    """A failed metadata request must prevent publishing the staged inode."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from functools import partial
+    phrases = {'timestamps':b'preserving times for ', 'ownership':b'failed to preserve ownership for ',
+               'mode':b'preserving permissions for '}
+    prefix = 'metadata-eio-' if operation=='timestamps' else 'metadata-'+operation+'-'
+    for name,args in [('mv',[]),('cp',['--preserve='+operation])]:
+        for dst,shown in [('new',b"'new'"),('dst',b"'dst'"),('dir/file',b"'dir/file'")]:
+            with workspace(),TemporaryDirectory(dir='/dev') as other:
+                files()
+                src = stage_source(name,other)
+                alias = src.with_name('other-link')
+                os.link(src,alias)
+                before = snapshot()
+                source = source_state(src)
+                task = subprocess.run([stage/name,*args,src,dst],env=env,input=b'',capture_output=True,
+                                      timeout=8,preexec_fn=partial(fail_metadata,operation))
+                intact = (stage_intact(dst.encode(),before,snapshot()) and src.exists()
+                          and source_state(src)==source and alias.exists() and alias.samefile(src))
+                msg = name.encode()+b': '+phrases[operation]+shown+b': Input/output error\n'
+                record(name,prefix+dst.replace('/','-'),
+                       intact and task.returncode==1 and not task.stdout and task.stderr==msg,
+                       (task.returncode,task.stdout,task.stderr,intact))
+
+    if operation!='timestamps':
+        return
+
+    # The current no-follow backend refuses link timestamps. Keep its
+    # failure contract distinct from the separate preservation tests.
+    for dst in ('new','dst'):
+        for live in (True,False):
+            with workspace(),TemporaryDirectory(dir='/dev') as other:
+                files()
+                src = Path(other)/'original'
+                os.symlink(Path('src' if live else 'missing').absolute(),src)
+                os.chown(src,123,456,follow_symlinks=False)
+                def state():
+                    st = src.lstat()
+                    return (st.st_dev,st.st_ino,st.st_mode,st.st_nlink,st.st_uid,st.st_gid,
+                            st.st_mtime_ns,os.readlink(src))
+                before,source = snapshot(),state()
+                task = subprocess.run([stage/'mv',src,dst],env=env,input=b'',capture_output=True,timeout=8)
+                intact = snapshot()==before and src.is_symlink() and state()==source
+                msg = b"mv: preserving times for '"+dst.encode()+b"': Operation not supported\n"
+                record('mv','metadata-refused-'+dst+('-live' if live else '-dangling'),
+                       intact and task.returncode==1 and not task.stdout and task.stderr==msg,
+                       (task.returncode,task.stdout,task.stderr,intact))
 
 
 def copy_link_metadata(stage,workspace,files,snapshot,record,env):

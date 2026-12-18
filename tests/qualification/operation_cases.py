@@ -92,6 +92,7 @@ with TemporaryDirectory() as tmp:
                     ('stagePair','lookupResult','publication','stageNames','pairFailure'))
     controls.extend(('copynames',claim) for claim in
                     ('copyStream','cloneFailure','writeOrClose','copyOne','install','move','fallback'))
+    controls.extend(('movemetadata',claim) for claim in ('policy','metadata','ownership','fallback','move'))
     controls.extend(('movemount',claim) for claim in
                     ('parentMount','prepare','forFiles','nextParent','prefixScan','sameMount','failedParent','otherMount',
                      'mixedPin','localFile','localTree','moveOpen','treeRights','filter','move','setExchange','exchangeCall','bothDirections'))
