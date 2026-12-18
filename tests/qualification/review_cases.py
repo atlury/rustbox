@@ -164,6 +164,20 @@ with TemporaryDirectory() as tmp:
             check(root,'incomplete terminal command evidence '+arch)
         for item in root.iterdir():
             item.unlink()
+        log = arch+'-cat.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('CAT '+arch+' compact 1 rustbox-text ','cat 0-1023 pass','cat 3-47 pass',
+                       'cat 0-same pass','cat 2-late pass','cat 3-resume pass','cat 1-disconnect pass',
+                       'cat 2-visible-prefix pass','cat 1-pending-pair pass','cat carry pass'):
+            if marker not in source:
+                sys.exit('missing cat marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete cat evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-users.log'
         for item in sweep.iterdir():
             if item.name!=log:

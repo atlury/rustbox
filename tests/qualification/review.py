@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, terminal_cases, users_cases, logname_cases, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, cat_cases, terminal_cases, users_cases, logname_cases, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -253,6 +253,7 @@ echo_cases.check(sweep,binaries)
 decimal_cases.check(sweep,binaries)
 hexfloat_cases.check(sweep,binaries)
 logname_cases.check(sweep,binaries)
+cat_cases.check(sweep,binaries)
 users_cases.check(sweep,binaries)
 terminal_cases.check(sweep,binaries)
 sleep_cases.check(sweep,binaries)
@@ -468,6 +469,11 @@ for name,group in sorted(rows.items()):
             regular.append('reset applies sane and preserves unrelated terminal fields before output')
             race += ' + reset never overwrites peer settings after entering output'
             fault += ' + failed reset probe, read or set and locked ECHO readback mismatch'
+    if name in ('cat','rustbox-text','rustbox-primitives'):
+        regular.append('cat flag combinations, numbering, split CRLF and every byte')
+        race += ' + cat keeps a pinned input after replacement during blocked output'
+        fault += ' + cat rejects self-copy, detects read errors and preserves accepted write prefixes'
+        progress += ' + blocked cat continues on drain or exits on disconnect'
     if name in ('users','who','uptime','rustbox-env','rustbox-primitives'):
         fault += ' + failed live PID probe before any session output'
     if name in ('users','who','uptime','pinky','logname','rustbox-env','rustbox-primitives'):

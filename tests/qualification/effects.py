@@ -79,6 +79,12 @@ if sys.argv[2:]==['--terminal-operations']:
     print('TERMINAL_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--cat-operations']:
+    import cat_cli
+    cat_cli.check(stage,workspace,files,snapshot,record,env)
+    print('CAT_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--users-operations']:
     import users_cli
     users_cli.check(stage,workspace,files,snapshot,record,env)

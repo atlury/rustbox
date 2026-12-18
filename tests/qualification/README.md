@@ -304,7 +304,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 606 incomplete or misattributed reports.
+to check rejection of 626 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -560,6 +560,37 @@ preserves an applied resize. Failed delivery leaves both changes
 visible. Arbitrary combinations, other option paths, explicit device
 selection and competing updates inside the configuration interval
 remain outside the scoped decisions.
+
+### Concatenation
+
+Run [the cat suite](cat_cli.py) with `--cat-operations` in the disposable
+guest. The [reader](cat_cases.py) requires 1,349 cases per installation.
+All 5,396 passed at `adec5462`. Test direct `cat`, `rustbox-text cat`,
+`rustbox-primitives cat` and `rustbox-primitives rustbox-text cat`.
+
+Split the input between CR and LF. Compute the expected result by
+splitting the concatenated bytes on LF, including empty lines, all
+256 byte values and a final CR. Check every subset of the ten short
+flags directly. On each dispatcher route test the 48 combinations of
+three numbering policies and four independent switches. Include all
+seven long names, unique and ambiguous prefixes, conflicting flags in
+both orders, repeated stdin, `--`, rejected arguments and early help and
+version. Check the SHA-256 of all lines numbered 1 through 1,000,001
+against six-column decimal numbers followed by tab and LF.
+
+Test missing and invalid inputs, a hard link to stdout, two failed
+reads and a nonblocking read error after a pending CR. Check the status,
+exact bytes on both streams and workspace. On an input error, report
+the operand, keep earlier bytes, continue with the next file and retain
+failure status. On output or diagnostic failure, stop. Check accepted
+one-byte prefixes. For plain bytes, visible bytes and a final pending
+CR, check a peer during full, disconnected and nonblocking output.
+
+Block the first write after pinning both files, replace the second file
+and require an independent process to read the replacement. On drain,
+the original reader must finish with the earlier file. On disconnect,
+require the broken pipe diagnostic and failure. Neither case permits
+the reader to change the replacement.
 
 ### Session listings
 
