@@ -174,7 +174,9 @@ with TemporaryDirectory() as tmp:
                        'users 3-truncate pass','users 2-middle pass','users 1-resume pass',
                        'users 0-disconnect pass','users 1-users-probe pass','users 2-who-probe pass',
                        'users 0-uptime-probe pass','users 3-count-probe pass','users 1-denied pass',
-                       'users 2-archive-probe pass'):
+                       'users 2-archive-probe pass','users 0-users-read pass','users 1-who-read pass',
+                       'users 2-count-read pass','users 3-uptime-read pass','users 0-pinky-read pass',
+                       'users 2-dump-read pass','users 0-dump-short pass','users 2-dump-write pass'):
             if marker not in source:
                 sys.exit('missing session listing marker '+marker)
             (root/log).write_text(source.replace(marker,marker+'X',1))
@@ -188,7 +190,7 @@ with TemporaryDirectory() as tmp:
         source = (sweep/log).read_text()
         for marker in ('LOGNAME '+arch+' compact 1 rustbox-env ','LOGNAME '+arch+' full 3 rustbox-primitives ',
                        'logname 0-late pass','logname 1-first pass','logname 2-newline pass',
-                       'logname 3-replace pass','logname 3-disconnect pass'):
+                       'logname 3-replace pass','logname 3-disconnect pass','logname 2-read pass'):
             if marker not in source:
                 sys.exit('missing terminal login marker '+marker)
             (root/log).write_text(source.replace(marker,marker+'X',1))

@@ -968,15 +968,17 @@ def fail_stdin_ioctl(request):
     return lambda: fail_call(nr,request)
 
 
-def fail_call(nr,stdin_ioctl=None,*,error=None):
+def fail_call(nr,stdin_ioctl=None,*,error=None,read_size=None):
     import ctypes as c
     import errno
     import struct
-    # Compare the syscall number and optionally the fd and request.
+    # Match the syscall and optionally a terminal request or read length.
     # The low words are first on both little-endian guest ABIs.
     fields = [(0,nr)]
     if stdin_ioctl is not None:
         fields.extend([(16,0),(24,stdin_ioctl)])
+    if read_size is not None:
+        fields.append((32,read_size))
     filters = []
     for i,(offset,value) in enumerate(fields):
         filters.extend([(0x20,0,0,offset),(0x15,0,2*(len(fields)-i)-1,value)])

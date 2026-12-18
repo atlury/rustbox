@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from pathlib import Path
 import hashlib, os, resource, signal, subprocess, tempfile, termios
 import boundary
+from standard_cli import fail_call
 
 
 def check(stage,workspace,files,snapshot,record,env):
@@ -70,6 +71,8 @@ def check(stage,workspace,files,snapshot,record,env):
             test('bytes',row(b'a\xff\0tail'),b'a\xff\n')
             test('partial',row()[:-1],error=short)
             test('late',row()+b'x',error=short)
+            test('read',row()+b'x',error=b'read: Linux errno 5\n',
+                 preexec_fn=lambda:fail_call(63 if arch=='aarch64' else 0,read_size=size-1))
             test('sink',row(),error=b'write: Linux errno 28\n',stdout=full)
 
             def limit():

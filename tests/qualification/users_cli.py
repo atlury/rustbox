@@ -70,16 +70,36 @@ def check(stage,workspace,files,snapshot,record,env):
             def probe(error=errno.EIO):
                 fail_call({'aarch64':129,'x86_64':62}[arch],error=error)
             mixed = row(b'amy')+row(b'gone',pid=2147483647)
+            def invoke(name):
+                return [*cmd[:-1],name] if i else [stage/name]
+
             for name in ('users','who','uptime'):
-                command = [*cmd[:-1],name] if i else [stage/name]
                 test(name+'-probe',mixed,error=b'session probe: Linux errno 5\n',
-                     command=command,preexec_fn=probe)
+                     command=invoke(name),preexec_fn=probe)
             test('count-probe',mixed,error=b'session probe: Linux errno 5\n',
-                 command=[*cmd[:-1],'who'] if i else [stage/'who'],args=['-q'],preexec_fn=probe)
+                 command=invoke('who'),args=['-q'],preexec_fn=probe)
             test('denied',row(pid=os.getpid()),b'tess\n',preexec_fn=lambda:probe(errno.EPERM))
             test('archive-probe',mixed,b'amy gone\n',args=[db],preexec_fn=probe)
             test('partial',row()[:-1],error=short)
             test('late',sessions+b'x',error=short,args=[db])
+            # Only the retry after a one-byte tail requests size-1 bytes.
+            # A completed record must survive in streaming output alone.
+            def fail_tail():
+                fail_call(63 if arch=='aarch64' else 0,read_size=size-1)
+
+            io_error = b'read: Linux errno 5\n'
+            for name in ('users','who','uptime','pinky'):
+                test(name+'-read',row()+b'x',error=io_error,command=invoke(name),preexec_fn=fail_tail)
+            test('count-read',row()+b'x',error=io_error,command=invoke('who'),args=['-q'],preexec_fn=fail_tail)
+            if 'rustbox-env' not in route:
+                line = (b'[7] [00000] [    ] [tess    ] [            ] [                    ] '
+                        b'[0.0.0.0        ] [1970-01-01T00:00:00,000000+00:00]\n')
+                dump = invoke('utmpdump')
+                test('dump',row(),line,command=dump,args=[db])
+                test('dump-short',row()+b'x',line,short,command=dump,args=[db])
+                test('dump-read',row()+b'x',line,io_error,command=dump,args=[db],preexec_fn=fail_tail)
+                test('dump-write',row()+b'x',error=b'write: Linux errno 28\n',
+                     command=dump,args=[db],stdout=full,preexec_fn=fail_tail)
             test('sink',sessions,error=b'write: Linux errno 28\n',stdout=full)
             for label,length in (('space',3),('middle',5),('newline',7)):
                 def limit():

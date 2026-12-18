@@ -4,7 +4,7 @@ import sys
 routes = ('logname','rustbox-env logname','rustbox-primitives logname',
           'rustbox-primitives rustbox-env logname')
 labels = ('missing no-terminal empty inactive unnamed other match end first width bytes '
-          'partial late sink newline replace disconnect').split()
+          'partial late read sink newline replace disconnect').split()
 
 
 def check(sweep,binaries):
@@ -16,7 +16,7 @@ def check(sweep,binaries):
             for i,route in enumerate(routes):
                 expected.append(f'LOGNAME {arch} {mode} {i} {route.split()[0]} {digest}')
                 expected.extend(f'EFFECT logname {i}-{label} pass' for label in labels)
-            expected.extend(['LOGNAME_OPERATIONS 68 0','END '+mode])
+            expected.extend([f'LOGNAME_OPERATIONS {len(routes)*len(labels)} 0','END '+mode])
         actual = (sweep/f'{arch}-logname.log').read_text().splitlines()
         if [line.rstrip() for line in actual if line.strip()]!=expected+['WAVE_PASS']:
             sys.exit('incomplete terminal login evidence '+arch)

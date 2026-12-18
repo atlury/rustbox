@@ -470,6 +470,11 @@ for name,group in sorted(rows.items()):
             fault += ' + failed reset probe, read or set and locked ECHO readback mismatch'
     if name in ('users','who','uptime','rustbox-env','rustbox-primitives'):
         fault += ' + failed live PID probe before any session output'
+    if name in ('users','who','uptime','pinky','logname','rustbox-env','rustbox-primitives'):
+        fault += ' + late session read failure before buffered output'
+    if name in ('utmpdump','rustbox-primitives'):
+        regular.append('one complete native utmp record in UTC')
+        fault += ' + utmpdump keeps complete lines on truncation or read failure and stops on write failure'
     if name in ('users','rustbox-env','rustbox-primitives'):
         regular.append('sorted live and named session listings with duplicates')
         race += ' + users readers during fragmented input and replacement after the scan'

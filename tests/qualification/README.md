@@ -304,7 +304,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 588 incomplete or misattributed reports.
+to check rejection of 606 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -565,7 +565,8 @@ The [users checks](users_cli.py) run in the disposable guest with an
 unused `/var/run/utmp`. Invoke `--users-operations` for each installation.
 Exercise `users` directly, through `rustbox-env`, through
 `rustbox-primitives` and through both. The [reader](users_cases.py)
-requires 26 results per route and the corresponding executable digests.
+requires 31 results per route plus four for each of the two routes to
+`utmpdump`, with the corresponding executable digests. All 528 passed.
 
 At `71516f3d` all 64 injected I/O errors on live PID probes led to
 success. The commands printed a nonexistent session or included it in
@@ -573,7 +574,18 @@ their counts. The regression puts a printable entry before that record,
 then checks `users`, `who`, `who -q` and `uptime` on all four routes.
 Require status 1, empty stdout, exactly `session probe: Linux errno 5`
 and LF on stderr and no change to the file or workspace. Explicit files
-bypass live probes. At `adec5462` all 416 checks passed.
+bypass live probes. At `adec5462` all 416 original checks passed.
+
+For each reader, supply a complete record and one byte of the next.
+Inject EIO only on the read requesting the remaining 399 bytes on ARM64
+or 383 on x86_64. Require status 1 and exactly `read: Linux errno 5`
+and LF on stderr. The buffered commands `users`, `who`, `who -q`, `uptime`,
+`pinky` and [`logname`](#terminal-login-fallback) must withhold output.
+For `utmpdump FILE`, directly and via `rustbox-primitives`, require the
+same complete UTC line as for the single record alone. EOF after the
+extra byte must preserve that line and report truncation. If the first
+line goes to `/dev/full`, the write error takes precedence and the reader
+must stop. Check that file identity, contents and workspace survive.
 
 The live check uses signal zero for positive PIDs. Success or EPERM
 indicates a process at lookup time. ESRCH omits the record. Other errors
@@ -621,10 +633,11 @@ has type 7 and a nonempty user field. Return the first match only after
 a complete scan. This test assumes the guest's little-endian Linux
 utmp layout with 400 bytes per record on ARM64 and 384 on x86_64.
 
-The 17 cases per route include absent and empty files, no input terminal,
+The 18 cases per route include absent and empty files, no input terminal,
 wrong lines, inactive and empty records, competing matches, a full
 32-byte name and a non-UTF-8 name terminated by a NUL. Truncation before
-or after a match must fail with no name on stdout. Check exact status,
+or after a match and a [read error](#session-listings) after a match
+must fail with no name on stdout. Check exact status,
 bytes, diagnostics, terminal settings, file contents and workspace.
 A full sink must fail on the first write. With a four-byte file limit,
 the name `tess` must remain when writing the newline fails.
@@ -638,7 +651,7 @@ pipe diagnostic and status 1. These observations assume visible
 procfs, fair scheduling, finite regular files and a serviced error
 stream. They do not cover edits during the scan.
 
-All 272 checks passed. The [reader](logname_cases.py) requires both
+All 288 checks passed. The [reader](logname_cases.py) requires both
 profiles and architectures, all routes and the installed executable
 digests. The [compiled paths](../release-mir/README.md#terminal-login-fallback)
 cover selection and selected output decisions. Keep all four decisions
