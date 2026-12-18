@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-import advertised, terminal_cases, users_cases, logname_cases, compression_cases, radix_cases
+import advertised, versions, terminal_cases, users_cases, logname_cases, compression_cases, radix_cases
 from installed_names import arches, inventory
 import lexical, standard_cli
 
@@ -384,6 +384,12 @@ def contracts(name,covered):
                        'field subsets','repeated and mixed flags'):
                 yield decision(op,logic,output=True,ordinary=True)
     else:
+        if name in versions.init_names:
+            yield '--version','Help and version replays',(
+                ('pass','output.versionEntry output.versionResult'),
+                ('pass','output.versionEntry output.scheduledReplies'),
+                ('pass','output.versionResult file-results.write_all_init_failure'),
+                ('pass','output.servicedWrite file-results.write_all_init_bound'))
         if name in compression_cases.names or name in compression_cases.wrappers:
             aliases = compression_cases.names if name in compression_cases.wrappers else [name]
             for alias in aliases:
@@ -421,7 +427,14 @@ def contracts(name,covered):
                     yield ' '.join((*args,token)),'Terminal commands',(
                         ('pass',state),('pass','sanepath.finished output.scheduledReplies'),
                         ('pass',sane_errors+' output.portDiagnostic'),('pass',sane_progress))
-                for option in ('size','--all','mixed window and mode changes'):
+                for option in ('size','speed'):
+                    query = 'sanepath.readOnly '
+                    query += 'sanepath.windows' if option=='size' else 'sanepath.termState sanepath.speed sanepath.baudIndex'
+                    yield ' '.join((*args,option)),'Terminal commands',(
+                        ('pass',query+' output.portStreams'),('pass','sanepath.readOnly output.scheduledReplies'),
+                        ('pass','sanepath.readOnly terminalpath.rawState output.portDiagnostic file-results.write_all_sys_failure'),
+                        ('pass','sanepath.readOnly output.servicedWrite file-results.write_all_sys_bound'))
+                for option in ('-a','--all','mixed window and mode changes'):
                     path = 'sanepath.windows'
                     if option=='mixed window and mode changes':
                         path += ' sanepath.updates sanepath.settings'
@@ -546,6 +559,8 @@ def write_reports(names,surfaces,covered):
     combinations = help_text.partition('Combination settings:')[2].partition('\n\n')[0]
     words = ' '.join(help_text.split())
     if ('size print rows and columns including preceding settings' not in words
+            or '-a, --all print all current settings in human-readable form' not in words
+            or 'speed print the terminal speed' not in words
             or '* tabs same as tab0 * -tabs same as tab3' not in words):
         sys.exit('unexpected terminal advertisement stty')
     if status or error or combinations.split()!=(
@@ -620,11 +635,12 @@ def write_reports(names,surfaces,covered):
 
 
 if __name__=='__main__':
-    if len(sys.argv)!=7:
-        sys.exit('operations.py SWEEP MODELS STAGE PROOFS COMPACT NEW_DIRECTORY')
-    sweep,models,stage,proofs,compact,dest = (Path(s).resolve() for s in sys.argv[1:])
+    if len(sys.argv)!=8:
+        sys.exit('operations.py SWEEP MODELS STAGE PROOFS COMPACT VERSIONS NEW_DIRECTORY')
+    sweep,models,stage,proofs,compact,version_dir,dest = (Path(s).resolve() for s in sys.argv[1:])
     dest.mkdir(parents=True)
     before = inventory(stage)
+    versions.collect({a:(version_dir/(a+'.log')).read_text().splitlines() for a in arches},before)
     with (dest/'review.csv').open('w') as f:
         subprocess.run([sys.executable,here/'review.py',sweep,models,stage],stdout=f,check=True)
     families({name for _,_,name in before})

@@ -170,11 +170,11 @@ python3 tests/qualification/sweep.py "$stage" "$proofs" "$compact" "$packages" \
 | Names requiring integration suites for positive evidence | 61 | 61 |
 | Installed names exercised | 310 | 309 |
 
-At `d73ebe81`, all four installations passed the direct checks and
+At `71516f3d`, all four installations passed the direct checks and
 the guest workloads, including all 37 wave markers. The 54 installed
 executables matched the independent MIR validation builds byte for
-byte. Compared with `c4c4f964`, only `rustbox-primitives` changed,
-growing by 32 bytes per ARM64 installation and 256 bytes per x86_64
+byte. Compared with `d73ebe81`, only `rustbox-primitives` changed. It
+shrank by 80 bytes per ARM64 installation and 224 bytes per x86_64
 installation.
 The [toolchain replay](../toolchain/README.md#production-qualification)
 passed 561 cases per installation. The original archive retained 28
@@ -305,7 +305,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 538 incomplete or misattributed reports.
+to check rejection of 576 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -339,18 +339,19 @@ calls remain open.
 
 Run the [operation review](operations.py) with a fresh destination after
 the installed command sweep. Use the same full proof and compact build
-directories as the sweep. This requires Lean, the full compiler outputs,
+directories as the sweep. Run the [version replay](#help-and-version-replays)
+against this installation first. Supply Lean, the full compiler outputs,
 the checked copy-status prerequisite, and the source tree for those builds.
 
 ```sh
-python3 tests/qualification/operations.py "$out" "$models" "$stage" "$proofs" "$compact" "$decisions"
+python3 tests/qualification/operations.py "$out" "$models" "$stage" "$proofs" "$compact" "$versions" "$decisions"
 python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes each terminal command
 advertisement and suppresses each referenced proof on each architecture.
-The 326 distinct references on this candidate give 662 incomplete reviews.
+The 336 distinct references on this candidate give 692 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -382,7 +383,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `d73ebe81` executable set, 326 contracts pass all four checks.
+On the `71516f3d` executable set, 458 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -391,14 +392,15 @@ commands account for 17. The entry and identity table covers
 cover 76, [environment output](#environment-output) covers 40,
 [processor counts](#processor-counts) cover 40 and
 [echo output](#echo-output) covers 52. The [terminal commands](#terminal-commands)
-cover eight `clear`, six `reset` and four `stty sane` contracts.
-Eighteen names have complete
-scoped inventories. Four multicall names account for 30 processor, 39 echo,
-four clear, three reset, three stty, 30 directory, 27 terminal observation, 30 environment
+cover eight `clear`, six `reset` and 128 `stty` contracts.
+Eight [version contracts](#help-and-version-replays) cover `rust-init`
+and its seven aliases. Eighteen names have complete scoped inventories. Four multicall names account for 30 processor, 39 echo,
+four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment
 and 21 repeated output contracts.
 Other operations of those dispatchers remain open.
 
-The 291 partial rows cover four [staged outputs](#staged-outputs)
+The 303 partial rows cover 12 [terminal operations](#terminal-commands),
+four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding),
@@ -410,9 +412,10 @@ four for [terminal login fallback](#terminal-login-fallback) and eight
 for [session listings](#session-listings).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
-present. Of the 292 incomplete inventories in 31 families, 39 have
-partial rows and 251 have no reviewed operations. The remaining two,
-`rustbox-fs` and `stty`, have passing rows and an open inventory.
+present. Of the 292 incomplete inventories in 31 families, 40 have
+partial rows and 243 have no reviewed operations. The remaining nine
+names have passing rows and open inventories. They are `rustbox-fs`,
+`rust-init` and its seven aliases.
 Historical fixture results remain separate.
 
 ### Terminal commands
@@ -420,8 +423,11 @@ Historical fixture results remain separate.
 The [guest driver](terminal_cli.py) runs `--terminal-operations` for
 `clear` and `reset` directly and via `rustbox-primitives`. The
 [reader](terminal_cases.py) checks 107 results per `clear` route and
-93 per `reset` route, plus eight for each of the four `stty sane` routes.
-At `d73ebe81` all 1,728 passed with matching installed digests.
+93 per `reset` route, plus 151 per `stty` route. All 4,016 checks passed
+at `71516f3d` with matching installed digests. The expanded suite runs
+both profiles in each guest. The original 180-second guest limit stopped
+two runs during the compact section. Both architectures finished within
+360 seconds with the same individual command and blocked-writer deadlines.
 Require the exact shared help line
 `clear [-x] | reset` followed by LF. The review rejects any change to
 that advertisement until the contracts are revisited.
@@ -471,8 +477,7 @@ rules as `clear`. Reject `reset -x`. On nonterminal input emit ESC c
 without reading. On a terminal, apply `stty sane` before emitting ESC c.
 Standalone `stty sane` produces no stdout and fails on nonterminal input.
 Check it directly, via `rustbox-env`, via `rustbox-primitives` and through
-both. Require the advertised expansion in the installed help. Other
-settings, device options and combinations remain open.
+both. Require the advertised expansion in the installed help.
 
 * **Correctness.** Compare all 36 TCGETS bytes on Linux pseudoterminals
   against an independent calculation from the advertised flags. Start
@@ -485,7 +490,7 @@ settings, device options and combinations remain open.
   inside that interval can lose a change. Once procfs shows the caller
   blocked writing a reply or diagnostic, run a peer on the same terminal.
   Require its exact settings before and after draining or disconnecting
-  the first caller. All 64 schedules check both exit status and bytes.
+  the first caller. These 64 schedules check both exit status and bytes.
 * **Faults.** Inject EIO on TIOCGWINSZ for `reset` and on TCGETS and
   TCSETSW for both commands. Require status 1, the diagnostic, no control
   sequence and unchanged settings. All eight probe refusals instead
@@ -502,6 +507,58 @@ settings, device options and combinations remain open.
   reenter the settings loop. The stalled writer tests require the peer
   to complete before the sink is serviced. A permanently stopped
   terminal or unserviced sink has no completion guarantee.
+
+**Other standalone settings and queries.** Use the same Linux
+pseudoterminals, four invocation paths, stable descriptors, exclusive
+configuration interval and service assumptions. The 32 scoped operations
+per route include `sane`, the other named combinations in the installed
+help (including negative spellings, `LCASE` and `parity` aliases), `tabs`,
+`-tabs`, `size` and `speed`. For speed use the standard Linux baud codes,
+excluding arbitrary numeric rates via BOTHER.
+
+* **Correctness.** Compare all flags and characters, window dimensions
+  and pixel fields. `dec` resets only interrupt, erase and kill among
+  the control characters. `cooked` and `-raw` restore EOF and EOL.
+  `raw` and `-cooked` clear the advertised input flags and retain IUTF8.
+  `decctlq` disables IXANY and `-decctlq` enables it. Check the literal
+  expansion of every named combination in help. `size` prints rows then
+  columns. `speed` prints a common rate once or differing input and
+  output rates in that order. Both leave the terminal unchanged.
+* **Races.** For each additional setting block a refused update in its
+  diagnostic. For each query block normal output. Run a successful
+  `stty sane` on the same terminal and require its exact changes before
+  and after draining or disconnecting the first writer. The 992 extra
+  schedules cover both outcomes. The query result describes the earlier
+  observation. There is no snapshot across multiple system calls.
+* **Faults.** Inject TCGETS and TCSETSW errors. A rejected update leaves
+  the prior state intact. Linux PTYs force CS8 and clear PARENB even on
+  a successful ioctl. For parity requests that cannot be satisfied,
+  require status 1, the mismatch diagnostic and every retained change.
+  Check window-read errors, full sinks and disconnected readers for the
+  query paths.
+* **Deadlocks.** Each validated setting takes a finite table scan and
+  a straight-line edit sequence, followed by at most one update and
+  readback. Queries issue no update and send one buffered reply.
+  A peer must finish before the first sink is serviced. The same drain,
+  interruption and scheduler assumptions apply as for `sane`.
+
+**Full display and mixed settings remain open.** At `d73ebe81`, each
+route failed ten cases per installation. Five single settings and one
+ordered batch changed the wrong fields. Repeated `size` queries reported
+stale dimensions. An injected window-read EIO lost the diagnostic in
+a mixed query and produced success with incomplete output for both
+`-a` and `--all`. All 160 failures were absent at `71516f3d`.
+
+Require the advertised expansions even where a compatibility mode
+would change more state. Within a batch, a query reflects earlier
+settings in argument order, including zero rows and 65,535 columns.
+Check the exact display for both spellings. A window-read failure
+must stop before applying pending changes or emitting buffered output.
+A refused resize prevents the mode change. A refused mode change
+preserves an applied resize. Failed delivery leaves both changes
+visible. Arbitrary combinations, other option paths, explicit device
+selection and competing updates inside the configuration interval
+remain outside the scoped decisions.
 
 ### Session listings
 
@@ -1030,7 +1087,7 @@ produces a deadlock. The model abstracts byte contents and allocation.
 ### Directory and terminal observations
 
 The [guest](context_cli.py) checks the following contracts on each full
-and compact ARM64 and x86_64 installation at `d73ebe81`. It invokes each
+and compact ARM64 and x86_64 installation at `71516f3d`. It invokes each
 name directly, through `rustbox-fs` or `rustbox-env`, through
 `rustbox-primitives`, and through both dispatchers. The [reader](context_cases.py)
 checks the ordered cases and the digest of each entry against the installed
@@ -1460,7 +1517,27 @@ status (one for `false`, zero otherwise), then the selected failure code
 (1, 2, 3 or 125) and exact stderr bytes for each injected error. The
 `rust-init` routes report a failed version write with status 1 and empty
 stderr. The four installations passed 348 cases with 1,392 paired
-schedules and 348 one-byte limits. The checker rejected 14 damaged reports.
+schedules and 348 one-byte limits. The checker rejected 24 damaged reports.
+
+**Standalone `--version` on the eight init routes.** Run outside PID 1
+with valid startup arguments and stable, usable standard descriptors.
+The [entry proof](../release-mir/Output.lean.in) selects this case
+before helper dispatch. Require status 0, exactly `rust-init 1.0.2`
+followed by LF on stdout, empty stderr and an unchanged workspace.
+When one caller stalls or fails, the peer on its own output must still
+deliver the full banner. The failed caller must return 1 with empty
+stderr and preserve only the prefix accepted by its sink. Assume fair
+scheduling, finite interruptions and service or failure of each write.
+The fixed banner and the checked write bound give a finite path under
+those assumptions. Helper operations and PID 1 remain open.
+
+At `f386945e` the guest checked the banner but the reader accepted a
+substituted output hash when all four logs agreed. That reproduced for
+each of the eight names. At `69713950`, the reader checks the expected
+length and SHA-256 for the banner and compares each guest executable
+digest to the installed inventory. The permanent controls substitute a
+consistent earlier banner on each route and alter a provider digest on
+each architecture.
 
 The [help checks](help_replay.py) reconcile all 1,238 statuses, streams
 and output hashes with the sweep, including the original `m4` path.

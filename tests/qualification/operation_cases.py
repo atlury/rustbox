@@ -96,6 +96,7 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
 complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset'}
+passed.update((name,'--version') for name in 'rust-init agetty getty crontab klogd logger syslogd udhcpc'.split())
 for cmd,wrapper in (('pwd','rustbox-fs'),('tty','rustbox-env'),
                     ('printenv','rustbox-env'),('yes','rustbox-text')):
     for op in [op for name,op in passed if name==cmd]:
@@ -104,10 +105,10 @@ for cmd,wrapper in (('pwd','rustbox-fs'),('tty','rustbox-env'),
         passed.add(('rustbox-primitives',wrapper+' '+cmd+' '+op))
 for name,prefix in (('stty',''),('rustbox-env','stty '),('rustbox-primitives','stty '),
                     ('rustbox-primitives','rustbox-env stty ')):
-    passed.update((name,prefix+op) for op in ('sane cooked -cooked dec raw -raw decctlq -decctlq '
+    passed.update((name,prefix+op) for op in ('size speed sane cooked -cooked dec raw -raw decctlq -decctlq '
                   'cbreak -cbreak crt ek evenp -evenp oddp -oddp parity -parity pass8 -pass8 '
                   'litout -litout lcase -lcase LCASE -LCASE nl -nl tabs -tabs').split())
-    partial.update((name,prefix+op) for op in ('--all','size','mixed window and mode changes'))
+    partial.update((name,prefix+op) for op in ('--all','-a','mixed window and mode changes'))
 for cmd in ('clear','reset'):
     for entry in (cmd,'rustbox-primitives'):
         prefix = '' if cmd==entry else cmd+' '
@@ -137,8 +138,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1037 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=442 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1053 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=458 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -158,7 +159,8 @@ with TemporaryDirectory() as tmp:
         reject('unexpected terminal advertisement '+cmd,operations.write_reports,names,
                dict(surfaces,**{cmd:[0,'clear [-x] | reset [-x]\n','']}),covered)
     for fragment in ('cread -ignbrk','eof and eol','kill ^u','same as -ixany','-imaxbel -xcase min',
-                     'including preceding settings','same as tab0','-parenb -istrip','same as [-]evenp'):
+                     'including preceding settings','print the terminal speed','human-readable form',
+                     'same as tab0','-parenb -istrip','same as [-]evenp'):
         reject('unexpected terminal advertisement stty',operations.write_reports,names,
                dict(surfaces,stty=[0,surfaces['stty'][1].replace(fragment,'?'),'']),covered)
     for key in covered:
@@ -175,7 +177,7 @@ with TemporaryDirectory() as tmp:
     controls.extend(('processorspath',claim) for claim in (
         'confine lookup installed presentCount nproc sparse independent cpuInput quotaCount hierarchy '
         'positive cpuLimit minimum maximumMode threads rounding ancestors progress bounds cli strict digitStep saturated').split())
-    controls.extend(('sanepath',claim) for claim in 'stty termState termios characters finished settings windows updates'.split())
+    controls.extend(('sanepath',claim) for claim in 'stty termState termios characters finished settings windows updates readOnly speed baudIndex'.split())
     controls.extend(('terminalpath',claim) for claim in (
         'console bytes clearCLI resetCLI resetFinish isolation stopped bound atomicSize rawState setTerm').split())
     controls.extend(('userspath',claim) for claim in (
