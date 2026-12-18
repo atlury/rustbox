@@ -30,11 +30,11 @@ def prepare(root,arch,binaries,pkgs,*,suite=None):
     shutil.copy('tests/rootfs/dns.py',root)
     shutil.copy(dns,root/'reference.json')
     for script in ('effects.py','boundary.py','booleans.py','lexical.py','standard_cli.py','compression_cli.py','codec_workers.py','sync_cli.py','yes_cli.py','radix_cli.py','context_cli.py',
-                   'printenv_cli.py'):
+                   'printenv_cli.py','nproc_cli.py'):
         shutil.copy(Path(__file__).with_name(script),root)
     flags = {'branches':'--sed-branch-input','compression':'--compression-operations','workers':'--codec-workers',
              'sync':'--sync-operations','yes':'--yes-operations','radix':'--radix-operations',
-             'context':'--context-operations','printenv':'--printenv-operations'}
+             'context':'--context-operations','printenv':'--printenv-operations','nproc':'--nproc-operations'}
     run = ('    python3 -u /effects.py /"$mode"/usr/bin '+flags[suite] if suite else
            '    python3 /dns.py /"$mode"/usr/bin /reference.json\n'
            '    python3 -u /effects.py /"$mode"/usr/bin')
@@ -143,7 +143,7 @@ def integration(arch):
 build = inventory(stage)
 with ThreadPoolExecutor(2) as pool:
     results = dict(zip(arches,pool.map(direct,arches)))
-    for suite in ('branches','compression','workers','sync','yes','radix','context','printenv'):
+    for suite in ('branches','compression','workers','sync','yes','radix','context','printenv','nproc'):
         list(pool.map(supplemental,arches,[suite]*len(arches)))
     list(pool.map(integration,arches))
 for suite in ('archive','kernel'):

@@ -47,7 +47,15 @@ theorem confineArg (rc : Nat) (h : rc ≤ 1) : rc = 1 ↔ rc > 0 := by omega
 
 theorem confinePath (i : Nat) (h : i < 3) : i ≤ 2 := by omega
 
-theorem confineGroup (cpus : Int) : 1 ≤ max cpus 1 := by omega
+theorem installed (raw : Option Nat) :
+    raw.getD 0 = 0 ↔ raw = none ∨ raw = some 0 := by cases raw <;> simp
+
+-- Accepted intervals start after the previous endpoint. Their cumulative
+-- width cannot exceed the new exclusive endpoint, even for sparse IDs.
+theorem presentCount (total next first last : Nat)
+    (h : total ≤ next) (i : next ≤ first) (j : first ≤ last) (k : last ≤ 2147483647) :
+    total < total + (last+1-first) ∧ total + (last+1-first) ≤ last+1 ∧
+    last+1 ≤ 2147483648 := by omega
 
 theorem checksum (count n : Nat) (h : count > 0 ∧ n > 0) : n-count < n := by omega
 

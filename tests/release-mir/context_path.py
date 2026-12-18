@@ -73,7 +73,7 @@ def extract(c):
                         3,{2:'[.again]'}),
         prepare=project(s,{50:'terminal',52:'isatty',58:'bad',64:1,67:'bad'},
                         {51:'probe',53:'name',55:'save',56:'restrict',65:'metadata',68:'save'},
-                        50,{59:'[.done]',60:'[.fail]',69:'[.fail]',103:'[.done]'}),
+                        50,{59:'[.done]',60:'[.fail]',69:'[.fail]',104:'[.done]'}),
         terminal=project(n,{3:('ok',0,1)},{2:'name',4:'nul',5:'copy',6:'check',8:'fail'}),
         fd='['+','.join(num(b,'i32') for b in (s[51],n[2],t[31],t[38]))+']',
         capacity=num(n[2],'usize'),

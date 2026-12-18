@@ -1,0 +1,70 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | available | installed | save | ready | pin | openFile | unknown | drop | read | count
+  | finish | multiply | add | digit | next | range | sum | reset | selectAll | ignore
+  | get | error | diag | fail | sub | floor | format | send | success | env
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def samples : Trace := @samples@
+def slots : List Nat := @slots@
+def setup (requested : Bool) : Trace := @setup@
+def acquire (openError readError : Bool) : Trace := @acquire@
+def limit : Nat := @limit@
+def maximum : Nat := @maximum@
+def increment : Nat := @increment@
+def failures : List Nat := @failures@
+def eof (complete : Bool) : Trace := @eof@
+def step (complete overflow : Bool) : Trace := @step@
+def closeRange (digit overlap backward : Bool) : Trace := @end@
+def option : Trace := @option@
+def flag : Bool := @flag@
+def run (all empty subtract failed : Bool) : Trace := @run@
+def codes : List Nat := @codes@
+def floor : Nat := @floor@
+def pick (all : Bool) := samples[all.toNat]?
+
+theorem confine : setup true = [.available,.installed,.save,.ready] ∧
+    setup false = [.ready] ∧ samples = [.available,.installed] := by decide
+
+theorem lookup : slots = [18,18] ∧ pick false = some .available ∧
+    pick true = some .installed := by decide
+
+theorem installed : limit = 65536 ∧ failures = [0,0] ∧ ∀ o r,
+    acquire o r = [.pin,.openFile] ++ (if o then [.unknown] else
+      [.read,if r then .unknown else .count]) ++ [.drop] := by decide
+
+theorem presentCount : maximum = 2147483647 ∧ increment = 1 ∧
+    (∀ c, eof c = [if c then .finish else .unknown]) ∧
+    (∀ c o, step c o = (if c then [.unknown] else [.multiply,.add] ++
+       (if o then [.unknown] else [.digit,.next]))) ∧
+    ∀ d o b, closeRange d o b = if !d then [.unknown] else [.range] ++
+       (if o || b then [.unknown] else [.sum,.reset,.next]) := by decide
+
+theorem nproc : codes = [1,1,0] ∧ option = [.selectAll,.next] ∧ flag = true ∧ floor = 1 ∧
+    ∀ a e s f, run a e s f = [.get] ++ (if !a then [.env] else
+      if e then [.error,.diag,.fail] else
+      [if s then .sub else .floor,.format,.send,if f then .fail else .success]) := by decide
+
+def extend (previous lo hi : Nat) := previous + (hi + increment - lo)
+
+theorem sparse (total next lo hi : Nat) (before : total ≤ next) (ordered : next ≤ lo)
+    (valid : lo ≤ hi) (bounded : hi ≤ maximum) :
+    extend total lo hi = total + (hi-lo+1) ∧ total < extend total lo hi ∧
+    extend total lo hi ≤ hi + 1 ∧ hi + 1 ≤ 2147483648 := by
+  simp only [extend, increment, maximum] at *
+  omega
+
+def answer (available present ignore : Nat) : Nat :=
+  let n := if pick flag = some .installed then present else available
+  if ignore < n then n-ignore else floor
+
+theorem independent (first second present ignore : Nat) (h : 0 < present) :
+    answer first present ignore = answer second present ignore ∧
+    answer first present ignore = max (present-ignore) 1 ∧
+    answer first present ignore ≤ present := by
+  have chosen : pick flag = some .installed := by decide
+  simp [answer,chosen,floor]
+  split <;> omega

@@ -126,6 +126,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     }
 
     let mut nproc = sys.nproc(all) as u64;
+    if all && nproc == 0 {
+        emit_stderr(sys, &format_error(program_name, None, b"cannot determine installed processor count"));
+        return 1;
+    }
     if !all {
         let omp_limit = sys
             .env_var(b"OMP_THREAD_LIMIT")

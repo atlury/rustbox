@@ -213,8 +213,8 @@ impl Sys {
             s.paths = Some(Paths::predicate()?);
         } else {
             if access == Access::Processors {
-                s.cpus = [libc::_SC_NPROCESSORS_ONLN, libc::_SC_NPROCESSORS_CONF]
-                    .map(|key| unsafe { libc::sysconf(key) }.max(1) as usize);
+                // The installed CPU set is independent of the calling thread's affinity.
+                s.cpus = [crate::workers::available(), processors::installed()];
             }
             if matches!(access, Access::Sleep | Access::Uname | Access::SetHostname | Access::Signal | Access::Mount | Access::Unmount | Access::UnmountReadOnly | Access::SwapOn | Access::SwapOff) {
                 sandbox::for_process(access)?;
@@ -586,3 +586,5 @@ pub fn configuration(args: &[&[u8]]) -> Result<String, String> {
     else if errno() == 0 { Ok("undefined".into()) }
     else { Err(super::failure("getconf")) }
 }
+
+mod processors;

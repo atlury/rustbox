@@ -27,7 +27,7 @@ def validate(arch, files, out):
         "StackCStr": "named buf len",
     })
     names = ("termOpen termState rawState setTerm window resize pager editor watch hidden key keyArg "
-             "script scriptArg pump waitShell insert getMut confine confineArg confinePath confineGroup "
+             "script scriptArg pump waitShell insert getMut confine confineArg confinePath installed presentCount "
              "checksum reportArg dateInputs dateArg envVar envArg pivot mount unmount diskUsage "
              "nameLength stat kind session terminal nanosleep clock config mapInsert identity dropPatch "
              "patchFiles patchArg editRead editSave editSaveArg generate generateArg efiDir readVar "
