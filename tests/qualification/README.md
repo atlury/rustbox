@@ -271,7 +271,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 134 incomplete or misattributed reports.
+to check rejection of 150 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -314,8 +314,8 @@ python3 tests/qualification/operation_cases.py "$decisions"
 ```
 
 The second command checks the accounting, removes a family member, drops
-each compiled Boolean operation in turn and suppresses 130 proof results
-on each architecture. All 267 incomplete reviews must be rejected.
+each compiled Boolean operation in turn and suppresses 142 proof results
+on each architecture. All 291 incomplete reviews must be rejected.
 
 * `review.csv` lists the observed command checks. The [family assignments](families.tsv)
   partition the 310 installed names by function. Each spelling must occur
@@ -335,18 +335,80 @@ on each architecture. All 267 incomplete reviews must be rejected.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `e8e747e9` executable set, 64 contracts pass all four checks.
+On the `e8e747e9` executable set, 72 contracts pass all four checks.
 The two Boolean commands account for six and the two lexical path
-commands account for 17. The entry and identity table covers the other
-41. The 141 partial rows cover four [staged outputs](#staged-outputs)
+commands account for 17. The entry and identity table covers
+41 and [file synchronization](#file-synchronization) covers eight.
+The 141 partial rows cover four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
 [branch input](#branch-input) in `sed`, 81 [decoding operations](#compression-decoding)
 and 48 [parallel encodes](#compression-workers).
 Each row names the evidence for individual decisions. The four guarantees
 remain open for each row, including when the corresponding claims are
-present. There are 301 names in 31 families with incomplete inventories.
+present. There are 300 names in 31 families with incomplete inventories.
 Historical fixture results remain separate.
+
+### File synchronization
+
+The eight scoped `sync` operations pass on both architectures and profiles.
+[Guest cases](sync_cli.py) check 130 results per installation. Each check
+includes status, both streams and a workspace snapshot. The contract is
+to request the correct Linux operation and report the kernel's result.
+It cannot certify device durability or a coherent snapshot of concurrent
+writes.
+
+| Operation | Expected behavior |
+| --- | --- |
+| `--help` | Print usage and exit successfully on a working sink |
+| `--version` | Print the version and authors under the same conditions |
+| Invalid arguments | Reject unknown flags, attached arguments, conflicting modes and data mode without a file |
+| No operands or flags | One global sync |
+| `-f`, `--file-system` without files | One global sync |
+| Files without a mode | One fsync per acquired descriptor |
+| `-d`, `--data` with files | One fdatasync per acquired descriptor |
+| `-f`, `--file-system` with files | One syncfs per acquired descriptor |
+
+* **Correctness.** Check every nonempty long flag prefix, short bundles,
+  repeated and interspersed options, `--`, a literal dash, option precedence
+  and POSIXLY_CORRECT. Exercise all four invocation routes with stdin open
+  and idle. In a four-by-four matrix, return EIO for just one flush syscall.
+  Only the selected syscall should cause failure. Match the independent
+  number table with the [compiled selection](../release-mir/SyncPath.lean.in).
+  Success returns zero. Refusal or failed output returns one.
+* **Races.** The lookup follows symlinks and pins each object independently.
+  Require a regular file or directory. Reopen the pin through procfs without
+  blocking, falling back to write-only access. In the guest, hold a failed
+  batch in its first diagnostic write. Check that only descriptors 0 through
+  2 remain. Replace a later operand and create a formerly missing name.
+  The old diagnostics must survive, and the peer's changes must remain.
+  [FlushBatch](../../proofs/FlushBatch.tla) explores 508 states for two
+  operands and a peer that can replace each once, including between
+  capture and reopen. Its controls detect reopening by name, holding
+  descriptors while reporting and blocking when the reader closes.
+* **Faults.** Check nonexistent files, dangling links, a FIFO, repeated
+  names, permission refusal, descriptor exhaustion, flush and close
+  failures. The original error takes priority over a failed fallback or
+  close. Report per-operand errors in input order even after success on
+  a later file. The global EIO diagnostic is the raw `sync: Linux errno 5`
+  without a trailing newline. Close injection rejects the call before
+  Linux executes it. Process exit releases any remaining descriptor in
+  that test. Partial or failed diagnostics cannot restore success.
+* **Progress.** Check that a peer completes during the stalled write, then
+  drain or close the reader. Exercise partial writes, a full device and a
+  nonblocking pipe as well. The option and result iterators advance on
+  finite inputs. A failed reopen has at most one fallback. The model
+  assumes weak fairness, eventual reader service or closure, and returning
+  kernel operations. No caller waits for a peer while holding a user lock.
+
+Assume successful startup and policy setup, normal allocation, the C
+locale, finite arguments, independent streams, ordinary Linux files and
+directories, trusted procfs, stable mounts and functioning descriptor
+and kernel APIs. The model abstracts O_PATH cleanup, assumes release on
+ordinary close and treats acquisition and flush errors as returned
+results. It does not cover a hung device, network mount, or filesystem
+service. The release projection and guest checks are described under
+[compiled synchronization](../release-mir/README.md#file-synchronization).
 
 ### Compression decoding
 

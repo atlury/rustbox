@@ -25,14 +25,15 @@ def check(folder,reason=None,proofs=models):
 check(sweep)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
-    for name in ('CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
+    for name in ('FlushBatch','CodecBatch','LinkMetadata','MoveBatch','MoveExchange','StageFailure','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand'):
         (root/name).symlink_to(models/name)
         for log in models.glob(name+'.*.log'):
-            if name in ('CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+            if name in ('FlushBatch','CodecBatch','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
                 (root/log.name).write_bytes(log.read_bytes())
             else:
                 (root/log.name).symlink_to(log)
-    for name,tags in [('CodecBatch',('tlc','JoinAll','InOrder','Stuck')),
+    for name,tags in [('FlushBatch',('tlc','Pinned','ReleaseAll','Stuck')),
+                      ('CodecBatch',('tlc','JoinAll','InOrder','Stuck')),
                       ('StageFailure',('tlc','Private','Times','Replace','Stuck')),
                       ('LinkMetadata',('tlc','Replace','Referent','Ownership','Stuck')),
                       ('MoveBatch',('tlc','Replace','Lost','Redirect','Stuck')),
@@ -45,6 +46,19 @@ with TemporaryDirectory() as tmp:
             log.write_bytes(valid)
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
+    for arch in ('aarch64','x86_64'):
+        log = arch+'-sync.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('SYNC '+arch+' compact rustbox-primitives ', 'EFFECT sync all-file pass',
+                       'EFFECT sync file-drain pass','EFFECT sync data-close-error pass',
+                       'EFFECT sync filesystem-limit pass','EFFECT sync dispatch3 pass'):
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete sync evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
     for arch in ('aarch64','x86_64'):
         log = arch+'-workers.log'
         for item in sweep.iterdir():

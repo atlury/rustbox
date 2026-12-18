@@ -17,7 +17,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import output_path, port_paths, primitive_bytes, startup
-import sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
+import sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
 
@@ -31,7 +31,7 @@ def implementation(arch):
     for reader in (components,option_steps,diagnostic_status,primitive_bytes,abi,linux_io,startup,file_results):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
-    for reader in (sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -105,6 +105,27 @@ def contracts(name,covered):
             ('pass',parsing+' pathPart errorResult'),('pass','scheduledReplies errorResult'),
             ('pass','errorResult write_all_sys_failure attachedValue'),
             ('pass','remaining servicedWrite write_all_sys_bound'))
+    elif name=='sync':
+        parse = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
+                 'standardpath.parse syncpath.options syncpath.phases')
+        progress = 'scanProgress servicedWrite write_all_sys_bound syncpath.phases'
+        failed = 'diagnose portDiagnostic portExit write_all_sys_failure'
+        for op in ('--help','--version'):
+            yield op,'File synchronization',(
+                ('pass',parse+' portStreams'),('pass','scheduledReplies booleanIsolation syncpath.options'),
+                ('pass',failed+' send emit portStreams booleanStreams'),('pass',progress))
+        yield 'invalid arguments','File synchronization',(
+            ('pass',parse+' syncpath.sync portExit'),('pass','scheduledReplies syncpath.sync'),
+            ('pass',failed+' syncpath.selection'),('pass',progress))
+        for op in ('all filesystems','--file-system without operands','file','--data','--file-system'):
+            named = op in ('file','--data','--file-system')
+            policy = 'syncpath.sync syncpath.selection syncpath.flush syncpath.resultStep'
+            access = ' syncpath.acquisition syncpath.openFlush syncpath.doFlush' if named else ''
+            yield op,'File synchronization',(
+                ('pass',parse+' '+policy+access+' portExit'),
+                ('pass','scheduledReplies syncpath.phases syncpath.flush'+access),
+                ('pass',failed+' '+policy+(' syncpath.orderedErrors syncpath.closed syncpath.doFlush' if named else '')),
+                ('pass',progress+access+(' syncpath.visited' if named else ' syncpath.flush')))
     elif name in standard_cli.authors:
         scope = 'Entry and identity commands'
         parser = ('standardpath.getopt equalsByte startsWith longSelection longFlag shortFlag '
@@ -221,7 +242,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
+                     'syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
             claims = re.findall(r"^'Checked\.(\w+)' ",log,re.M)

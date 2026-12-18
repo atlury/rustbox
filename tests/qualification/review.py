@@ -9,13 +9,16 @@ if len(sys.argv) not in (3,4):
     sys.exit('review.py SWEEP MODELS [STAGE]')
 sweep, proofs = map(Path, sys.argv[1:3])
 installed = inventory(Path(sys.argv[3]).resolve()) if len(sys.argv)==4 else None
-for model in ('CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
+for model in ('FlushBatch','CodecBatch','EntryRace','WriterProgress','DeniedPeer','DirectoryOperand','LinkMetadata','StageFailure','MoveExchange','MoveBatch'):
     for suffix in ('.tla','.cfg'):
         src = Path(__file__).resolve().parents[2]/'proofs'/(model+suffix)
         if src.read_bytes() != (proofs/model/src.name).read_bytes():
             sys.exit('stale model '+src.name)
     logs = {'tlc':'Model checking completed. No error has been found.', 'Stuck':'Deadlock reached'}
-    if model=='CodecBatch':
+    if model=='FlushBatch':
+        logs['Pinned'] = 'Invariant Preserved is violated'
+        logs['ReleaseAll'] = 'Invariant Preserved is violated'
+    elif model=='CodecBatch':
         logs['JoinAll'] = 'Invariant Preserved is violated'
         logs['InOrder'] = 'Invariant Preserved is violated'
     elif model=='WriterProgress':
@@ -147,6 +150,33 @@ def outcome(arch,mode,name,label):
     return f'{cmd} ({normal}/{broken})'
 
 
+def sync_cases():
+    modes = ['all','file','data','filesystem']
+    for mode in modes:
+        yield mode
+        for failed in modes:
+            yield mode+'-'+failed
+    yield from 'all-f-success all-f empty-data conflict0 conflict1 conflict2'.split()
+    for mode in modes[1:]:
+        for label in ('repeat','mixed','links','partial','limit'):
+            yield mode+'-'+label
+    yield from 'bad unknown double-dash dash'.split()
+    for word in ('data','file-system','help','version'):
+        for width in range(1,len(word)+1):
+            yield word+str(width)
+            yield word+'-arg'+str(width)
+    yield from ('help-pressure','version-pressure')
+    for route in range(3):
+        for label in ('help','version','data'):
+            yield f'route{route}-{label}'
+    yield from ('dispatch'+str(i) for i in range(4))
+    yield from ('conflict-pressure','missing-pressure','invalid-pressure')
+    for group in [('drain','close'),('write-only','denied','close-error')]:
+        for mode in modes[1:]:
+            for label in group:
+                yield mode+'-'+label
+
+
 rows, binaries = {},{}
 with (sweep/'effects.csv').open() as f:
     for r in csv.DictReader(f):
@@ -177,6 +207,16 @@ with (sweep/'effects.csv').open() as f:
 
 if installed or len(binaries)!=54 or len(rows)!=310 or not {'objdump','link','unlink'} <= rows.keys():
     sys.exit('incomplete command inventory')
+for arch in ('aarch64','x86_64'):
+    expected = []
+    for mode in ('full','compact'):
+        digest = binaries[arch,mode,'rustbox-primitives']
+        expected.extend(['BEGIN '+mode,f'SYNC {arch} {mode} rustbox-primitives {digest}'])
+        expected.extend('EFFECT sync '+case+' pass' for case in sync_cases())
+        expected.extend(['SYNC_OPERATIONS 130 0','END '+mode])
+    log = (sweep/f'{arch}-sync.log').read_text().splitlines()
+    if [s.rstrip() for s in log if s.strip()]!=expected+['WAVE_PASS']:
+        sys.exit('incomplete sync evidence '+arch)
 compression_cases.check(sweep,binaries)
 compression_cases.check_workers(sweep,binaries)
 advertised.collect(sweep,rows)
@@ -370,6 +410,11 @@ for name,group in sorted(rows.items()):
         regular = sorted(set(regular)-lexical.labels(name))+[f'{len(lexical.labels(name))} lexical checks']
     if name=='sed':
         regular.append('9 branch input checks')
+    if name=='sync':
+        regular.append('130 flush checks including all four syscall choices')
+        race += ' + replace two names and run peer during blocked diagnostic'
+        fault += ' + injected flush and close errors, descriptor exhaustion, fallback and ordered errors'
+        progress += ' + no retained files during diagnostic, both release orders and fair FlushBatch model'
     if name in compression_cases.names or name in compression_cases.wrappers:
         aliases = compression_cases.names if name in compression_cases.wrappers else [name]
         count = sum(len(compression_cases.cases(n)) for n in aliases)

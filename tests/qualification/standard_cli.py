@@ -957,12 +957,16 @@ def move_mixed_limits(stage,workspace,files,snapshot,record,env):
 
 def fail_metadata(operation="timestamps"):
     """Make the selected metadata call return EIO throughout this one guest child."""
-    import ctypes as c
-    import errno
-    import struct
     numbers = {'aarch64':dict(timestamps=88,ownership=55,mode=52,link_owner=54),
                'x86_64':dict(timestamps=280,ownership=93,mode=91,link_owner=260)}
     nr = numbers[os.uname().machine][operation]
+    fail_call(nr)
+
+
+def fail_call(nr):
+    import ctypes as c
+    import errno
+    import struct
     # Inspect only the syscall number, reject this call and otherwise
     # leave the process's normal syscall policy in effect.
     filters = [(0x20,0,0,0),(0x15,0,1,nr),(6,0,0,0x50000|errno.EIO),(6,0,0,0x7fff0000)]
@@ -970,7 +974,7 @@ def fail_metadata(operation="timestamps"):
     prog = c.create_string_buffer(struct.pack('@HP',len(filters),c.addressof(buf)))
     libc = c.CDLL(None,use_errno=True)
     if libc.prctl(38,1,0,0,0) or libc.prctl(22,2,c.byref(prog),0,0):
-        raise OSError(c.get_errno(),'cannot inject metadata failure')
+        raise OSError(c.get_errno(),'cannot inject syscall failure')
 
 
 def move_metadata_fault(stage,workspace,files,snapshot,record,env,*,operation="timestamps"):

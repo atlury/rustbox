@@ -1,0 +1,109 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | step | event | choose | iterator | map | collect
+  | parse | fail | again | help | version | send | data | filesystem | conflict
+  | missing | all | file | flush | diagnose | each | quote | done | policy
+  | systemWide | path | acquire | save | pin | stat | reject | release | proc
+  | read | write | firstError | ready | forget | close | finish
+  deriving DecidableEq
+abbrev Trace := List Op
+def entry (bad : Bool) : Trace := @entry@
+def help : Trace := @help@
+def version : Trace := @version@
+def dataFlag : Trace := @data@
+def fsFlag : Trace := @fs@
+def choice (data fs empty : Bool) : Op := @choice@
+def call (bad : Bool) : Trace := @call@
+def report (more failed : Bool) : Trace := @report@
+def arm : Bool := @arm@
+def numbers : List Nat := @numbers@
+def routes (denied bad : Bool) : List Trace := @routes@
+def prepare (more invalid : Bool) : Trace := @prepare@
+def flags : List Nat := @flags@
+def cycle (present : Bool) : Trace := @cycle@
+def batch : Trace := @before@
+def finish (more bad : Bool) : Trace := @finish@
+def regular (missing bad readErr writeErr : Bool) : Trace := @regular@
+def directory (missing bad readErr writeErr : Bool) : Trace := @directory@
+def other (missing bad : Bool) : Trace := @other@
+def handle (unavailable bad : Bool) : Trace := @flush@
+def closeResult (bad : Bool) : Trace := @close@
+
+theorem sync : ∀ d f e, choice d f e =
+    if d && f then .conflict else if d && e then .missing else
+    if e then .all else if f then .filesystem else if d then .data else .file := by decide
+
+theorem options : (∀ bad, entry bad = [.parse,if bad then .fail else .again]) ∧
+    help = [.help,.send] ∧ version = [.version,.send] ∧
+    dataFlag = [.data,.again] ∧ fsFlag = [.filesystem,.again] := by decide
+
+theorem flush : numbers = (if arm then [81,82,83,267] else [162,74,75,306]) ∧
+    ∀ denied bad, routes denied bad =
+      let file := [.policy,if denied then .fail else .each]
+      [if denied then [.policy,.fail] else [.policy,.systemWide,if bad then .fail else .each],
+       file,file,file] := by decide +kernel
+
+def request (d f e : Bool) :=
+  match choice d f e with
+  | .all => numbers[0]?
+  | .file => numbers[1]?
+  | .data => numbers[2]?
+  | .filesystem => numbers[3]?
+  | _ => none
+
+theorem selection : ∀ d f e, request d f e =
+    if d && (e || f) then none else if e then some (if arm then 81 else 162)
+    else if f then some (if arm then 267 else 306)
+    else if d then some (if arm then 83 else 75)
+    else some (if arm then 82 else 74) := by decide +kernel
+
+theorem phases : batch = [.iterator,.map,.collect,.ready] ∧
+    (∀ p, cycle p = [.step,if p then .event else .choose]) ∧
+    (∀ m b, finish m b = if !m then [.step,.done] else
+        if b then [.step,.diagnose,.again] else [.step,.again]) := by decide
+
+theorem acquisition : ∀ more invalid, prepare more invalid =
+    if !more then [.policy] else if invalid then [.path,.fail] else [.path,.acquire,.save,.again] := by decide
+
+theorem openFlush : flags = [0x280000,0x80800,0x80801] ∧
+    ∀ m b r w, directory m b r w = regular m b r w ∧
+      regular m b r w = (if m then [.pin,.fail] else if b then [.pin,.stat,.fail,.release]
+        else [.pin,.stat,.proc,.read] ++ (if r then [.write] else []) ++
+          [if r && w then .firstError else .ready,.release]) ∧
+      other m b = (if m then [.pin,.fail] else [.pin,.stat,if b then .fail else .reject,.release]) := by
+  decide +kernel
+
+theorem doFlush : ∀ unavailable bad, handle unavailable bad =
+    if unavailable then [.fail] else [.flush] ++ (if bad then [.save] else []) ++
+      [.forget,.close,.finish] := by decide
+
+theorem closed : ∀ bad, closeResult bad = [if bad then .fail else .done] := by decide
+
+theorem resultStep : ∀ bad more, call bad = (if bad then [.flush,.diagnose,.fail] else [.flush,.each]) ∧
+    report more bad = (if !more then [.done] else if bad then [.quote,.diagnose,.fail,.again]
+                       else [.again]) := by decide
+
+-- Each step consumes the next zipped operand and reply. A good reply
+-- keeps the accumulated status, including an earlier failed diagnostic.
+def errors : List (Nat × Bool) → Bool → List Nat × Bool
+  | [], prior => ([],prior)
+  | (i,bad)::tail, prior =>
+    let trace := report true bad
+    let rest := errors tail (prior || trace.contains .fail)
+    (if trace.contains .diagnose then i::rest.1 else rest.1,rest.2)
+
+theorem orderedErrors (xs : List (Nat × Bool)) (prior : Bool) :
+    errors xs prior = ((xs.filter Prod.snd).map Prod.fst, prior || xs.any Prod.snd) := by
+  induction xs generalizing prior with
+  | nil => simp [errors]
+  | cons x xs ih =>
+    obtain ⟨i,b⟩ := x
+    cases b <;> simp [errors,report,ih]
+
+theorem visited (xs : List (Nat × Bool)) (prior : Bool) :
+    (errors xs prior).1.length ≤ xs.length := by
+  rw [orderedErrors]
+  simp only [List.length_map]
+  exact List.length_filter_le _ _

@@ -61,6 +61,13 @@ def files():
     os.link('dst','alias')
 
 
+if sys.argv[2:]==['--sync-operations']:
+    import sync_cli
+    sync_cli.check(stage,workspace,files,snapshot,record,env)
+    print('SYNC_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
+
 if sys.argv[2:]==['--codec-workers']:
     import codec_workers
     codec_workers.check(stage,workspace,files,snapshot,record,env)

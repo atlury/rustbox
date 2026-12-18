@@ -2413,6 +2413,28 @@ There is no guarantee of detecting truncation followed by regrowth
 between samples, or of delivering bytes concurrently rewritten during
 a read. A short positional read is an error.
 
+### File synchronization
+
+The [reader](sync_path.py) matches the compiled sync command, flush
+driver, pin and reopen closure, descriptor action and close-result
+closure. It checks the two option declarations and Flush layout.
+The [12 theorems](SyncPath.lean.in) cover event handling, empty
+operands, mode conflicts, architecture-specific syscall selection,
+the acquisition and output loops, descriptor flags, error order and
+the number of diagnostics for an arbitrary finite reply list. The
+ordinary file modes are fsync, fdatasync and syncfs. Each operates on
+the reopened descriptor. A failed request is saved before close.
+The close result is consulted on successful requests.
+
+The reader rejects 29 mutations independently on each architecture,
+including switching the file and data syscall targets, accepting a FIFO,
+changing a reopen flag, ignoring an initial error and skipping close.
+The event labels depend on the matched MIR templates. The argument
+and stream proofs below supply the parser and serviced-write assumptions.
+Linux lookup, procfs identity, syscall results, Rust iterators and the
+effect of dropping an owned descriptor remain assumptions. See the
+[guest checks and model](../qualification/README.md#file-synchronization).
+
 ### Standard flags, entry commands and identity queries
 
 The [operation review](../qualification/operations.py) runs the

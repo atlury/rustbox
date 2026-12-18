@@ -43,6 +43,7 @@ passed = covered | {(name,op) for name,ops in (
         ('dirname','help version single zero multiple interspersed invalid'))
         for op in ops.split()}
 for name,ordinary in {
+    'sync':['all filesystems','--file-system without operands','file','--data','--file-system'],
     'arch':['machine'],
     'whoami':['effective user','lookup failure'],
     'link':['ordinary entry','symlink entry','literal operand','refused request'],
@@ -69,8 +70,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-{n for n,_ in passed}:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=506 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=64 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=513 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=72 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -97,6 +98,8 @@ with TemporaryDirectory() as tmp:
                 ('identity','kernel'),('identity','field'),('accounts','byId'),
                 ('linktrace','link'),('linktrace','unlink'),('removalpath','unlink'),
                 ('removalpath','directoryOnly')]
+    controls.extend(('syncpath',claim) for claim in (
+        'sync options flush selection phases acquisition openFlush doFlush closed resultStep orderedErrors visited').split())
     controls.extend(('workerpath',claim) for claim in (
         'threads parallel encodeFrame success order run mapArg create failedBatch writePrefix map readProgress joined').split())
     controls.extend(('compressionargs',claim) for claim in ('applets','decodeFlags','testing','outputConflict'))
