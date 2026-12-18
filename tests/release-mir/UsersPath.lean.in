@@ -2,7 +2,7 @@ import Std
 namespace Checked
 
 inductive Event where
-  | pin | descriptor | stat | sessions | streams
+  | mine | terminal | pin | descriptor | stat | sessions | streams
   | live | file | openDb | visit | sort | probe | found | absent | next | trim | save
   | name | space | newline | separator | iterate | error | done | read | truncated | advance | parse | info
   deriving DecidableEq
@@ -17,6 +17,9 @@ def metadata (failed : Bool) : Trace := @metadata@
 def connect (failed : Bool) : Trace := @connect@
 def admit (failed live present statFailed special : Bool) : Trace := @admit@
 def confine (failed live denied : Bool) : Trace := @confine@
+def request (n left right a m i : Nat) : Trace := @request@
+def tty (pair flag : Bool) : Trace := @terminal@
+def render (mine different quick active first : Bool) : Trace := @count@
 def source (zero one : Bool) : Trace := @source@
 def start (failed : Bool) : Trace := @visit@
 def recordResult (failed : Bool) : Trace := @records@
@@ -78,6 +81,23 @@ theorem users : ∀ zero one, source zero one =
 
 theorem visit : start true = [.error] ∧ start false = [.visit] := by decide
 theorem records : recordResult true = [.error] ∧ recordResult false = [.next] := by decide
+theorem whoOperands (n left right a m i : Nat) :
+    request n left right a m i =
+    if n = 0 then [.live] else if n = 1 then [.file] else
+    if n = 2 ∧ left = 2 ∧ right = 1 ∧ a = 97 ∧ m = 109 ∧ i = 105 then [.mine]
+    else [.error] := by
+  unfold request
+  repeat' first | rfl | split | omega
+
+theorem whoTerminal : ∀ pair flag, tty pair flag =
+    if pair || flag then [.terminal] else [] := by decide
+
+theorem whoArg : ∀ mine different quick active first,
+    render mine different quick active first =
+    if mine && different then [] else if !quick then [.next] else
+    if active then (if first then [] else [.space]) ++ [.trim,.name,.save]
+    else [] := by decide
+
 theorem who : whoResult true = [.error] ∧ whoResult false = [.next] := by decide
 theorem uptime : uptimeResult true = [.error] ∧ uptimeResult false = [.next] := by decide
 theorem pinky : pinkyResult true = [.error] ∧ pinkyResult false = [.next] := by decide

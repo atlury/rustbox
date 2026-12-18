@@ -8,6 +8,7 @@ options = ('short-option long-option attached help help-sink version version-sin
            'nonblock diagnostic-nonblock').split()
 labels = options + ('marker literal missing named-missing extra directory empty inactive live explicit dash bytes '
           'users-fifo who-fifo who--q-fifo who--m-fifo who-am-i-fifo uptime-fifo pinky-fifo '
+          'two-files bad-am bad-i mine am-i mine-count mine-no-tty mine-read '
           'metadata padding named-padding padding-probe who-padding count-padding pinky-padding uptime-padding '
           'users-probe who-probe uptime-probe count-probe denied archive-probe partial '
           'late users-read who-read uptime-read pinky-read count-read').split()

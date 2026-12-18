@@ -397,7 +397,8 @@ def validate(arch, files, out, checked):
     # Files::prepare no longer converts a failed Slot::new to None.
     # The two explicit result branches are checked by link_parents.
     # The sum callback also maps read and length errors, now checked by SumPath.
-    minimum = Counter(invoke=657, test=79, pack=54, record=29, convert=61)
+    # who compares the full line directly in whoArg, removing the ends_with closure.
+    minimum = Counter(invoke=656, test=79, pack=54, record=29, convert=61)
     if minimum - counts:
         raise ValueError(("missing source operand coverage", minimum - counts))
     dest = out/(arch+"-bindings.lean")

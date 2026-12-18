@@ -14,12 +14,13 @@ def check(stage,workspace,files,snapshot,record,env):
     if os.path.lexists(db):
         raise ValueError('requires an unused guest session database')
 
-    def row(name=b'tess',kind=7,pid=0):
-        if len(name)>32:
+    def row(name=b'tess',kind=7,pid=0,line=b''):
+        if len(name)>32 or len(line)>32:
             raise ValueError(name)
         block = bytearray(size)
         block[:2] = kind.to_bytes(2,'little')
         block[4:8] = pid.to_bytes(4,'little',signed=True)
+        block[8:8+len(line)] = line
         block[44:44+len(name)] = name
         return bytes(block)
 
@@ -29,7 +30,11 @@ def check(stage,workspace,files,snapshot,record,env):
     sessions = (row(b'zed  ')+row(b'amy')+row(b'former',8)+row(b'')+row(b'amy')+
                 row(b'gone',pid=2147483647)+row(b'live',pid=os.getpid())+row(b'era',pid=-1))
     short = b'truncated utmp record\n'
-    with workspace(), open('/dev/full','wb') as full:
+    with workspace(), ExitStack() as stack, open('/dev/full','wb') as full:
+        master,slave = os.openpty()
+        stack.callback(os.close,master)
+        stack.callback(os.close,slave)
+        terminal = os.fsencode(os.ttyname(slave)).removeprefix(b'/dev/')
         files()
         Path('-old').write_bytes(sessions)
         Path('-').write_bytes(row(b'literal'))
@@ -48,7 +53,7 @@ def check(stage,workspace,files,snapshot,record,env):
                             owned.callback(db.unlink)
                             f.write(data)
                         inode = db.stat().st_ino
-                    p = subprocess.run([*command,*args],env=env,timeout=5,stdin=subprocess.DEVNULL,
+                    p = subprocess.run([*command,*args],env=env,timeout=5,stdin=opts.pop('stdin',subprocess.DEVNULL),
                                        stdout=opts.pop('stdout',subprocess.PIPE),stderr=subprocess.PIPE,**opts)
                     got = p.returncode,p.stdout or b'',p.stderr
                     intact = (not db.exists() if data is None else
@@ -94,6 +99,17 @@ def check(stage,workspace,files,snapshot,record,env):
                 finally:
                     db.unlink()
                 report(request.replace(' ','-')+'-fifo',ok and got==expected,got)
+
+            who = invoke('who')
+            for label,args in (('two-files',['archive','-old']),('bad-am',['am','guest']),('bad-i',['other','i'])):
+                test(label,b'x',args=['--',*args],error=b'who: extra operand\n',command=who)
+            rows = row(b'wrong',line=b'other/'+terminal)+row(b'amy',line=terminal)
+            listing = b'amy      '+terminal.ljust(12)+b' Jan  1 00:00\n'
+            test('mine',rows,listing,args=['-m'],command=who,stdin=slave)
+            test('am-i',rows,listing,args=['am','i'],command=who,stdin=slave)
+            test('mine-count',rows,b'amy\n# users=1\n',args=['-mq'],command=who,stdin=slave)
+            test('mine-no-tty',rows,args=['-m'],command=who)
+            test('mine-read',rows+b'x',error=short,args=['-m'],command=who,stdin=slave)
 
             blank = row(b' '*32)+row(b'  ')+row(b'\t\r\n\f')
             padding = blank+row(b'amy')+row(b'zed  ')

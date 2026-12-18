@@ -524,6 +524,9 @@ for name,group in sorted(rows.items()):
         race += ' + cat keeps a pinned input after replacement during blocked output'
         fault += ' + cat rejects self-copy, detects read errors and preserves accepted write prefixes'
         progress += ' + blocked cat continues on drain or exits on disconnect'
+    if name in ('who','rustbox-env','rustbox-primitives'):
+        regular.append('who matches the exact terminal for -m, am i and -mq')
+        fault += ' + who rejects invalid operand pairs before scanning and suppresses partial listings'
     if name in ('users','who','uptime','rustbox-env','rustbox-primitives'):
         fault += ' + failed live PID probe before any session output'
     if name in ('users','who','uptime','pinky','rustbox-env','rustbox-primitives'):

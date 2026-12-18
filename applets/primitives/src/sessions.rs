@@ -392,7 +392,7 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
     let (name, live, mine) = match opt.operands.as_slice() {
         [] => (UTMP, true, false),
         [p] => (*p, false, false),
-        [_, _] => (UTMP, true, true),
+        [b"am", b"i"] => (UTMP, true, true),
         _ => return Err("who: extra operand".into()),
     };
     let f = |k| opt.flags.contains(&k);
@@ -404,11 +404,9 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
         short: !all && !f(b'd') && (defaults || f(b's')),
         exit: all || f(b'd'),
     };
-    let my_tty = if mine || f(b'm') {
-        Some(Sys::input_terminal().ok())
-    } else {
-        None
-    };
+    let mine = mine || f(b'm');
+    let tty = if mine { Sys::input_terminal().ok() } else { None };
+    let line = tty.as_deref().and_then(|t| t.strip_prefix(b"/dev/"));
     let sys = Sys::confine(Access::NamedInputs)?;
     let zone = local_zone(&sys);
     let now = Sys::wall_time().map_err(|_| "cannot read clock")?.0;
@@ -438,6 +436,9 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
         ));
     }
     let mut render = |r: Record| {
+        if mine && line != Some(r.line) {
+            return;
+        }
         if f(b'q') {
             if r.user_session() {
                 if count != 0 {
@@ -446,14 +447,6 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
                 names.extend(r.user.trim_ascii_end());
                 count += 1;
             }
-            return;
-        }
-        if let Some(tty) = &my_tty
-            && !tty
-                .as_ref()
-                .and_then(|t| t.strip_prefix(b"/dev/"))
-                .is_some_and(|t| r.line.ends_with(t))
-        {
             return;
         }
         let when = timestamp(r.time, &zone);
@@ -558,7 +551,7 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
     }
     if boot == i64::MIN
         && (all || f(b'b'))
-        && my_tty.is_none()
+        && !mine
         && let Some(t) = inferred_boot
     {
         rows.insert(
