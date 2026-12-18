@@ -1,5 +1,5 @@
 """Reject incomplete, misattributed or inconsistent version evidence."""
-import csv
+import csv, hashlib
 from pathlib import Path
 import sys
 import advertised
@@ -34,19 +34,34 @@ if {name for name,(_,out,err) in surface.items() if '--version' in out+err}!=ver
     sys.exit('inconsistent version advertisements')
 
 count = 0
+
+
+def reject(bad,case):
+    global count
+    try:
+        versions.collect(bad,installed)
+    except ValueError:
+        count += 1
+    else:
+        sys.exit('damaged version result accepted '+case)
+
+
+# Agreement across all four installations cannot identify a wrong banner.
+wrong = hashlib.sha256(b'rust-init 1.0.1\n').hexdigest()
+for name in sorted(versions.init_names):
+    reject({arch:[line.rsplit(' ',1)[0]+' '+wrong if ' '+name+' ' in line else line for line in lines]
+            for arch,lines in logs.items()},name)
+
 for arch in arches:
     original = logs[arch]
     i, = [i for i,s in enumerate(original) if s.startswith('VERSION compact false ')]
     line = original[i]
     prefix,digest = line.rsplit(' ',1)
+    reject({**logs,arch:[x.replace(installed[arch,'compact','rust-init'][1],'0'*64)
+                        if x.startswith('VERSION compact rust-init ') else x for x in original]},arch)
     for change in ([],[line,line],[line.replace('compact','full')],[line.replace(' 1 1 ',' 0 1 ')],
                    [line.replace(' 1 1 ',' 1 0 ')],[prefix+' '+('0' if digest[0]!='0' else '1')+digest[1:]],
                    [line,'WAVE_FAIL']):
         bad = {**logs,arch:original[:i]+change+original[i+1:]}
-        try:
-            versions.collect(bad,installed)
-        except ValueError:
-            count += 1
-        else:
-            sys.exit('damaged version result accepted '+arch)
+        reject(bad,arch)
 print(len(rows),'version rows matched and',count,'damaged reports rejected')

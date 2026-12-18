@@ -25,12 +25,13 @@ if len(advertised)!=79 or sum(len(s.split()) for s in statuses.values())!=len(ad
 # not list it in usage, so check every installed route independently.
 init_names = set('rust-init agetty getty logger syslogd klogd crontab udhcpc'.split())
 expected = dict(advertised,**dict.fromkeys(init_names,1))
+init_banner = b'rust-init 1.0.2\n'
 
 
 def message(name,output):
     import booleans
     if name in init_names:
-        return output==b'rust-init 1.0.2\n'
+        return output==init_banner
     if name in ('pkg-config','pkgconf'):
         return output==b'1.8.1\n'
     if name in ('getfacl','setfacl','getfattr','setfattr'):
@@ -84,7 +85,8 @@ def exercise(stage):
                 short = boundary.partial(cmd,b'',env,1,output)
                 if short!=(True,expected[name],b'',diagnostic(name,27),output[:1]) or os.listdir():
                     raise ValueError((name,short))
-                print('VERSION',stage.parts[1],name,rc,expected[name],len(output),hashlib.sha256(output).hexdigest())
+                print('VERSION',stage.parts[1],name,rc,expected[name],len(output),
+                      hashlib.sha256(path.read_bytes()).hexdigest(),hashlib.sha256(output).hexdigest())
             finally:
                 os.chdir('/tmp')
     if names!=expected.keys():
@@ -161,9 +163,11 @@ def collect(logs,before):
         for line in logs[arch]:
             if not line.startswith('VERSION '):
                 continue
-            _,mode,name,rc,failed,size,digest = line.split()
+            _,mode,name,rc,failed,size,binary,digest = line.split()
             key = arch,mode,name
-            if (key in rows or name not in expected or int(rc)!=int(name=='false') or
+            if (key in rows or key not in before or name not in expected or before[key][1]!=binary or
+                    (name in init_names and (int(size),digest)!=(len(init_banner),hashlib.sha256(init_banner).hexdigest())) or
+                    int(rc)!=int(name=='false') or
                     (before[key][0]=='rust-init')!=(name in init_names) or
                     int(failed)!=expected[name] or int(size)<2 or len(bytes.fromhex(digest))!=32 or
                     common.setdefault(name,(size,digest))!=(size,digest)):
