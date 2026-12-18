@@ -2,7 +2,7 @@ import Std
 namespace Checked
 
 inductive Event where
-  | pin | stat | sessions | streams
+  | pin | descriptor | stat | sessions | streams
   | live | file | openDb | visit | sort | probe | found | absent | next | trim | save
   | name | space | newline | separator | iterate | error | done | read | truncated | advance | parse | info
   deriving DecidableEq
@@ -10,6 +10,11 @@ abbrev Trace := List Event
 def keep (byte : Nat) := byte != @pad@
 def endPos (index : Nat) := index + @step@
 def entry (bad failed printed : Bool) : Trace := @entry@
+def pinFlags : Nat := @pinflags@
+def readFlags : Nat := @flags@
+def regular (mode : Nat) := (mode &&& @mask@) == @kind@
+def metadata (failed : Bool) : Trace := @metadata@
+def connect (failed : Bool) : Trace := @connect@
 def admit (failed live present statFailed special : Bool) : Trace := @admit@
 def confine (failed live denied : Bool) : Trace := @confine@
 def source (zero one : Bool) : Trace := @source@
@@ -39,6 +44,24 @@ theorem endIndex (i : Nat) (h : i < 32) : endPos i = i+1 ∧ endPos i ≤ 32 := 
 theorem options : ∀ bad failed printed, entry bad failed printed =
     if bad then [.parse,.error] else [.parse,.info,
     if failed then .error else if printed then .done else .next] := by decide
+
+theorem pinFile : pinFlags = 0x280000 := by decide
+theorem size : (∀ failed, metadata failed = [.stat,if failed then .error else .next]) ∧
+    (∀ mode, regular mode = true ↔ (mode &&& 0xf000) = 0x8000) := by
+  exact ⟨by decide, by intro mode; simp [regular]⟩
+theorem reopen : readFlags = 0x80000 ∧
+    ∀ failed, connect failed = [.descriptor,if failed then .error else .next] := by decide
+
+-- A pathname lookup sees the new object. A descriptor lookup still sees
+-- the object that was pinned. Only a successful open yields a reader.
+def resolve (pinned current : Nat) : Trace → Option Nat
+  | [.pin,.next] => some current
+  | [.descriptor,.next] => some pinned
+  | _ => none
+
+theorem replacement (pinned current : Nat) (failed : Bool) :
+    resolve pinned current (connect failed) = if failed then none else some pinned := by
+  cases failed <;> rfl
 
 theorem sessionInput : ∀ failed live present statFailed special,
     admit failed live present statFailed special =

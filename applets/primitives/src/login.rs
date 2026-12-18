@@ -32,7 +32,7 @@ pub(super) struct Record<'a> {
 }
 impl Record<'_> {
     pub(super) fn user_session(&self) -> bool {
-        self.kind == 7 && !self.user.is_empty()
+        self.kind == 7 && !self.user.trim_ascii_end().is_empty()
     }
 }
 pub(super) fn visit(

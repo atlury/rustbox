@@ -69,6 +69,8 @@ def check(stage,workspace,files,snapshot,record,env):
             test('empty',b'',error=missing)
             test('inactive',row(kind=8),error=missing)
             test('unnamed',row(b''),error=missing)
+            test('padding',row(b' '*32),error=missing)
+            test('skip-padding',row(b' \t')+row(b'amy'),b'amy\n')
             test('other',row(tty=b'other'),error=missing)
             test('match',row(),b'tess\n')
             test('end',row(tty=b'other')+row(kind=6)+row(b'')+row(b'last'),b'last\n')

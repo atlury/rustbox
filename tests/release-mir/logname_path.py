@@ -8,10 +8,11 @@ def extract(c):
     match = c['session']
     tag, = re.findall(r'switchInt\(copy _2\) -> \[(\d+): bb1, otherwise: bb2\]',match[0][-1])
     require(match[0][0],'_2 = copy ((*_1).0: i16);')
-    require(match[1][0],'_4 = no_retag copy ((*_1).6: &[u8]);')
-    require('::is_empty(move _4)' in match[1][-1],True)
+    require(match[1][0],'_5 = no_retag copy ((*_1).6: &[u8]);')
+    require('::trim_ascii_end(move _5)' in match[1][-1],True)
     require(match[2][0],'_0 = const false;')
-    require(match[3][0],'_0 = Not(move _3);')
+    source, = re.findall(r'::is_empty\(move (_[45])\)',match[3][-1])
+    require(match[4][0],'_0 = Not(move _3);')
     select = c['loginArg']
     require(select[0][:3],['_4 = copy (_2.5: &[u8]);','_5 = copy (_2.6: &[u8]);','_3 = copy _4;'])
     for pc,fragment in [(0,'::user_session('),(2,'::eq(move _14, move _9)'),
@@ -41,7 +42,7 @@ def extract(c):
     require('parse_loginuid(' in uid[25][-1] and '::ok_or_else' in uid[27][-1],True)
     # project starts at the first switch for each step and stops before back edges.
     return dict(
-        tag=tag,
+        tag=tag,field='name.reverse.dropWhile padding' if source=='_4' else 'name',
         pick=project(select,{1:'active',3:'same',5:'vacant'},{6:'copyName',8:'save'}),
         entry=project(p,{2:'bad',8:'failed',9:'printed',14:'empty'},{0:'options',4:'info'},0,
                       {5:'[.failure]',10:'[.failure]',12:'[.done]',15:'[.terminal]',16:'[.failure]'}),
@@ -82,7 +83,8 @@ changes = (
     ('sources',13,'1: bb14','1: bb15','descriptor true false = [.next]'),
     ('sources',16,'1: bb17','1: bb19','descriptor true true = [.includeFd,.next]'),
     ('sources',16,'0: bb19','0: bb17','descriptor true false = [.next]'),
-    ('session',0,'7: bb1','8: bb1','activeUser 7 false = true'),
+    ('session',0,'7: bb1','8: bb1','activeUser 7 [97] = true'),
+    ('session',3,'move _4','move _5','activeUser 7 [32,9] = false'),
     ('loginArg',1,'bb11','bb2','pick false true true = []'),
     ('loginArg',3,'bb10','bb4','pick true false true = []'),
     ('loginArg',5,'bb9','bb6','pick true true false = []'),

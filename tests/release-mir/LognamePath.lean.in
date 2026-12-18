@@ -7,7 +7,9 @@ inductive Op where
   | options | info | done | terminal | includeFd
   deriving DecidableEq
 abbrev Trace := List Op
-def activeUser (kind : Int) (empty : Bool) := if kind == @tag@ then !empty else false
+def padding (b : UInt8) := [9,10,12,13,32].contains b
+def activeUser (kind : Int) (name : List UInt8) :=
+  if kind == @tag@ then !(@field@).isEmpty else false
 def pick (active same vacant : Bool) : Trace := @pick@
 def lookup (uid tty devPath regular complete found sent : Bool) : Trace := @lookup@
 
@@ -24,9 +26,13 @@ theorem options : ∀ bad failed printed empty, entry bad failed printed empty =
     if bad then [.options,.failure] else [.options,.info,
     if failed then .failure else if printed then .done else if empty then .terminal else .failure] := by decide
 
-theorem session (kind : Int) (empty : Bool) :
-    activeUser kind empty = (decide (kind = 7) && !empty) := by
-  simp [activeUser]
+theorem session (kind : Int) (name : List UInt8) :
+    activeUser kind name = (decide (kind = 7) && !(name.all padding)) := by
+  have empty (xs : List UInt8) : (xs.dropWhile padding).isEmpty = xs.all padding := by
+    induction xs with
+    | nil => rfl
+    | cons x xs ih => cases h : padding x <;> simp [List.dropWhile,h,ih]
+  simp [activeUser,empty]
 
 theorem loginArg : ∀ active same vacant, pick active same vacant =
     if active && same && vacant then [.copyName,.save] else [] := by decide

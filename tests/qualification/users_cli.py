@@ -1,7 +1,7 @@
 """Live and named session databases in the disposable Linux guest."""
 from contextlib import ExitStack
 from pathlib import Path
-import errno, fcntl, hashlib, os, resource, signal, subprocess, tempfile, termios, time
+import errno, fcntl, hashlib, os, re, resource, signal, subprocess, tempfile, termios, time
 import boundary
 from standard_cli import fail_call
 
@@ -54,7 +54,9 @@ def check(stage,workspace,files,snapshot,record,env):
                     intact = (not db.exists() if data is None else
                               db.stat().st_ino==inode and db.read_bytes()==data)
                     want = int(bool(error)),output,error
-                    record('users',f'{i}-{label}',got==want and intact and snapshot()==before,(got,want))
+                    matches = output.fullmatch(got[1]) if isinstance(output,re.Pattern) else got[1]==output
+                    ok = got[0]==want[0] and got[2]==error and bool(matches)
+                    record('users',f'{i}-{label}',ok and intact and snapshot()==before,(got,want))
 
             def report(label,ok,detail):
                 record('users',f'{i}-{label}',ok and not db.exists() and snapshot()==before,detail)
@@ -80,6 +82,7 @@ def check(stage,workspace,files,snapshot,record,env):
             def invoke(name):
                 return [*cmd[:-1],name] if i else [stage/name]
 
+            expected = (1,b'',b'expected regular login database\n')
             # A default session database cannot rely on an external FIFO writer.
             for request in ('users','who','who -q','who -m','who am i','uptime','pinky'):
                 app,*args = request.split()
@@ -90,9 +93,20 @@ def check(stage,workspace,files,snapshot,record,env):
                     ok = db.is_fifo() and db.stat().st_ino==inode
                 finally:
                     db.unlink()
-                expected = (1,b'',b'expected regular login database\n')
                 report(request.replace(' ','-')+'-fifo',ok and got==expected,got)
 
+            blank = row(b' '*32)+row(b'  ')+row(b'\t\r\n\f')
+            padding = blank+row(b'amy')+row(b'zed  ')
+            test('metadata',row(),error=b'fstat: Linux errno 5\n',
+                 preexec_fn=lambda:fail_call(80 if arch=='aarch64' else 5))
+            test('padding',padding,b'amy zed\n')
+            test('named-padding',padding,b'amy zed\n',args=[db])
+            test('padding-probe',row(b' ',pid=os.getpid()),preexec_fn=probe)
+            test('who-padding',blank,command=invoke('who'))
+            test('count-padding',padding,b'amy zed\n# users=2\n',command=invoke('who'),args=['-q'])
+            test('pinky-padding',blank,command=invoke('pinky'),args=['-f'])
+            count = re.compile(rb' \d\d:\d\d:\d\d  up [^\n]*,  2 users(?:,  load average: [0-9., ]+)?\n')
+            test('uptime-padding',padding,count,command=invoke('uptime'))
             for name in ('users','who','uptime'):
                 test(name+'-probe',mixed,error=b'session probe: Linux errno 5\n',
                      command=invoke(name),preexec_fn=probe)
@@ -139,6 +153,33 @@ def check(stage,workspace,files,snapshot,record,env):
                 ok,detail = boundary.pinned_replacement([*cmd,named],env,named,row(b'peer'),
                                                         b'amy amy era gone live zed\n',b'peer\n')
                 report('named-replace',ok,detail)
+
+            # A peer sees the replacement FIFO while the first reader is
+            # stopped by a write lease on the original regular file.
+            with ExitStack() as held:
+                db.write_bytes(sessions)
+                held.callback(db.unlink)
+                with boundary.pinned(cmd,env,db) as (file,task):
+                    db.unlink()
+                    os.mkfifo(db)
+                    inode = db.stat().st_ino
+                    peer = subprocess.run(cmd,env=env,capture_output=True,timeout=4)
+                    intact = file.read()==sessions and task.poll() is None
+                    file.close()
+                    got = task.communicate(timeout=4)
+                    other = peer.returncode,peer.stdout,peer.stderr
+                    ok = (intact and task.returncode==0 and got==(b'amy amy era live zed\n',b'')
+                          and other==expected and db.is_fifo() and db.stat().st_ino==inode)
+                with boundary.deadline(cmd) as stack:
+                    task = stack.enter_context(subprocess.Popen([*cmd,db],env=env,
+                                               stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+                    stack.callback(task.kill)
+                    with db.open('wb') as writer:
+                        writer.write(row(b'peer'))
+                    explicit = task.communicate()
+                    named = task.returncode==0 and explicit==(b'peer\n',b'') and db.stat().st_ino==inode
+            report('live-replace',ok,(got,other))
+            report('named-fifo',named,explicit)
 
             for label in ('resume','disconnect'):
                 with boundary.deadline(cmd) as held:

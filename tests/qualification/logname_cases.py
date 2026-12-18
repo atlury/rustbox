@@ -4,7 +4,7 @@ from users_cases import options
 
 routes = ('logname','rustbox-env logname','rustbox-primitives logname',
           'rustbox-primitives rustbox-env logname')
-labels = options + ('extra marker missing no-terminal empty inactive unnamed other match end first width bytes '
+labels = options + ('extra marker missing no-terminal empty inactive unnamed padding skip-padding other match end first width bytes '
                     'partial late read sink newline session-replace replace disconnect').split()
 accounts = ('absent-id unset-id id no-tty limit zero overflow pin-error skip refill account-missing '
             'unused-account max-id unknown-id bad-id empty-id long-id id-read account-read '

@@ -530,15 +530,16 @@ for name,group in sorted(rows.items()):
         fault += ' + rejected a FIFO at the live login database path'
         progress += ' + returned before connecting to a session FIFO'
     if name in ('users','who','uptime','pinky','logname','rustbox-env','rustbox-primitives'):
+        regular.append('ignored login records with only ASCII whitespace in the user field')
         fault += ' + late session read failure before buffered output'
     if name in ('utmpdump','rustbox-primitives'):
         regular.append('one complete native utmp record in UTC')
         fault += ' + utmpdump keeps complete lines on truncation or read failure and stops on write failure'
     if name in ('users','rustbox-env','rustbox-primitives'):
         regular.append('sorted live and named session listings with duplicates')
-        race += ' + users readers during fragmented input and replacement before and after scanning'
+        race += ' + independent users readers across replacement of pinned live and named files'
         fault += ' + incomplete records and failed name, space and newline writes'
-        progress += ' + users resumed on input completion, EOF, output service or disconnect'
+        progress += ' + users resumed on explicit FIFO service, input completion, EOF, output service or disconnect'
     if name in ('logname','rustbox-env','rustbox-primitives'):
         regular.append('first account for the audit UID or first active terminal session for absent or unset UID')
         race += ' + logname readers across loginuid, passwd and session file replacement'

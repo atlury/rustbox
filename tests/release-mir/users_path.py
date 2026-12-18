@@ -70,6 +70,14 @@ def extract(c):
     require('Option::<u64>::is_none(' in db[11][-1],True)
     require('session_input(move _1, copy _2)' in login[0][-1],True)
     require('for_sessions(' in login[11][-1] and 'for_streams(' in login[18][-1],True)
+    pin,stat,reopen = c['pinFile'],c['size'],c['reopen']
+    pinflags, = re.findall(r'open64\(move _10, const (\d+)_i32\)',pin[9][-1])
+    require('stat(move _2)' in stat[9][-1],True)
+    mask,kind = (re.search(r'const (\d+)_u32',op)[1] for op in stat[12][-3:-1])
+    require(reopen[0][0],'_3 = copy ((*_1).0: i32);')
+    require('_2 = proc_fd_cstr(move _3)' in reopen[0][-1],True)
+    require('::as_ptr(move _6)' in reopen[1][-1],True)
+    flags, = re.findall(r'const -100_i32, move _5, const (\d+)_i32',reopen[2][-1])
     p = c['users']
     require('options(move _1, move _5, const false, move _6)' in p[0][-1] and '::info(' in p[4][-1],True)
     require(p[14][0],'_19 = PtrMetadata(copy _17);')
@@ -87,6 +95,9 @@ def extract(c):
     require('const b"\\n"' in p[52][0] and 'const b" "' in p[53][0],True)
     require(p[57][-1],'goto -> bb41;')
     return dict(pad=pad,step=step,**framing(c['records'],callback),
+        pinflags=pinflags,flags=flags,mask=mask,kind=kind,
+        metadata=project(stat,{11:'failed'},{9:'stat',13:'error',16:'next'},9),
+        connect=project(reopen,{3:'failed'},{0:'descriptor',5:'error',6:'next'}),
         admit=project(db,{2:'failed',4:'live',7:'present',10:'statFailed',14:'special'},
                       {0:'pin',5:'error',8:'stat',12:'error',16:'error',18:'next'}),
         confine=project(login,{2:'failed',9:'live',13:'denied',20:'denied'},
@@ -115,7 +126,10 @@ def validate(arch,files,out):
     names = {'users','records','who','uptime','pinky','dump','dumpArg'}
     code,hits = group(inputs,arch,'ConsoleTools',len(names),__name__,names.__contains__)
     more,closures = group(inputs+[p for p in files if p.name.startswith('rustbox_sys-')],None,'UsersPath',7,__name__)
-    system,probes = group(files,arch,'Platform',1,__name__,lambda n:n=='session')
+    platform = {'session','pinFile','size','reopen'}
+    system,probes = group(files,arch,'Platform',len(platform),__name__,platform.__contains__)
+    number = 56 if arch=='aarch64' else 257
+    require(f'syscall(const {number}_i64,' in system['reopen'][2][-1],True)
     hits.update(probes)
     code.update(system)
     hits.update(closures)
@@ -131,6 +145,12 @@ def validate(arch,files,out):
 
 
 changes = (
+    ('pinFile',9,'2621440_i32','524288_i32','pinFlags = 2621440'),
+    ('size',11,'bb13','bb12','metadata true = [.stat,.error]'),
+    ('size',(12,-2),'32768_u32','4096_u32','regular 4096 = false'),
+    ('reopen',2,'524288_i32','524289_i32','readFlags = 524288'),
+    ('reopen',3,'bb4','bb6','connect true = [.descriptor,.error]'),
+    ('reopen',3,'bb6','bb4','connect false = [.descriptor,.next]'),
     ('sessionInput',2,'bb5','bb4','admit true true false false false = [.pin,.error]'),
     ('sessionInput',4,'bb18','bb7','admit false false true false true = [.pin,.next]'),
     ('sessionInput',4,'bb7','bb18','admit false true true false true = [.pin,.stat,.error]'),

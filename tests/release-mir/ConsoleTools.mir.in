@@ -3445,9 +3445,10 @@ goto -> bb108;
 
 rustbox_primitives session fn login::<impl at applets/primitives/src/login.rs:33:1: 33:16>::user_session(_1: &login::Record<'_>) -> bool {
 _2 = copy ((*_1).0: i16); switchInt(copy _2) -> [7: bb1, otherwise: bb2];
-_4 = no_retag copy ((*_1).6: &[u8]); _3 = core::slice::<impl [u8]>::is_empty(move _4) -> [return: bb3, unwind unreachable];
-_0 = const false; goto -> bb4;
-_0 = Not(move _3); goto -> bb4;
+_5 = no_retag copy ((*_1).6: &[u8]); _4 = core::slice::ascii::<impl [u8]>::trim_ascii_end(move _5) -> [return: bb3, unwind unreachable];
+_0 = const false; goto -> bb5;
+_3 = core::slice::<impl [u8]>::is_empty(move _4) -> [return: bb4, unwind unreachable];
+_0 = Not(move _3); goto -> bb5;
 return;
 
 rustbox_primitives records fn records(_1: Reader, _2: impl FnMut(Record<'_>) -> Result<(), String>) -> core::result::Result<(), alloc::string::String> {
