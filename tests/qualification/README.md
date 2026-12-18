@@ -225,6 +225,18 @@ passes and 112 differences. All 3,444 adjusted cases passed. The first
 runs overlapped other workloads. The logs cannot establish the cause
 of either timeout.
 
+At `dd30826c`, the first original run added two timeouts to the 112
+existing differences. Full ARM64 `compression_aliases` and compact
+x86_64 `linux_mktemp` returned 124. With the same binaries and limits
+the replay had 3,332 passes and 112 differences. All 3,444 adjusted
+cases passed. Three timed repeats of each script on each installation
+recorded 1,452 child commands. The longest measured script and child
+took 4.70 and 1.03 seconds respectively. These
+observations leave the two 20-second timeouts unexplained. The installed
+sweep passed its direct checks and all 37 workload markers per installation.
+Only `rustbox-primitives` changed from `4f1c1a91`, adding 160 bytes on
+ARM64 and 288 bytes on x86_64. All 54 binaries matched independent builds.
+
 Every installed name must have a separate boundary case. These cover missing
 operands or files, malformed data, rejected actions and valid limits. Each
 checks exit status, stdout, a diagnostic rule and the workspace snapshot.
@@ -304,7 +316,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 626 incomplete or misattributed reports.
+to check rejection of 640 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -350,7 +362,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 381 distinct references on this candidate give 852 incomplete reviews.
+The 398 distinct references on this candidate give 886 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -382,7 +394,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `4f1c1a91` executable set, 676 contracts across 101 names pass all four checks.
+On the `dd30826c` executable set, 714 contracts across 102 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -396,12 +408,15 @@ The [init contracts](#help-and-version-replays) cover help and version
 on eight routes and eight additional invocations of `rust-init`. Another
 140 cover [direct help and version output](#help-and-version-replays)
 for 70 names. [Concatenation](#concatenation) adds 62 beyond those two.
-Nineteen names have complete scoped inventories. Four multicall names account for 30 processor, 39 echo,
+[Stream checksums](#stream-checksums) add 38 beyond the two direct requests for `sum`.
+Twenty names have complete scoped inventories. Five multicall names
+account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
-21 repeated output and 48 concatenation contracts.
+21 repeated output, 48 concatenation and 30 checksum contracts.
 Other operations of those dispatchers remain open.
 
-The 321 partial rows cover 12 [terminal operations](#terminal-commands),
+The 353 partial rows cover 32 [stream length checks](#stream-checksums),
+12 [terminal operations](#terminal-commands),
 four [staged outputs](#staged-outputs)
 for `cp`, `mv`, `install` and `ginstall`, two [symlink transfers](#symlink-metadata)
 for `cp` and `mv`, five [move operations](#move-identity),
@@ -412,10 +427,10 @@ for `cp` and `mv`, five [move operations](#move-identity),
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
 four for [terminal login fallback](#terminal-login-fallback) and 26
 for [session listings](#session-listings).
-All four dimensions remain open on each of these rows. Of the 291
-incomplete inventories in 31 families, 44 have partial rows and 176 have
-no reviewed operations. The remaining 71 names have passing rows and open
-inventories. These include 62 names with only direct help and version
+All four dimensions remain open on each of these rows. Of the 290
+incomplete inventories in 31 families, 50 have partial rows and 170 have
+no reviewed operations. The remaining 70 names have passing rows and open
+inventories. These include 61 names with only direct help and version
 output reviewed.
 Historical fixture results remain separate.
 
@@ -625,6 +640,60 @@ All 80 writes to a full sink returned 1 with errno 28 on both revisions.
 Inputs remained unchanged. The unmodified installations exercise the
 million-line case separately. The 64 scoped contracts include the two
 direct information requests counted above.
+
+### Stream checksums
+
+Run `--sum-operations` with the [guest driver](effects.py). The
+[reader](sum_cases.py) requires 289 results per installation. All 1,156
+passed at `dd30826c`. Exercise `sum` directly, through `rustbox-hash`,
+through `rustbox-primitives` and through both. Each route covers the
+default, `-r`, `-s`, `--sysv`, flag order, named files, standard input
+including repeated `-`, invalid arguments, help and version.
+
+* **Correctness.** The [independent calculation](sum_cli.py) uses division
+  and remainder for BSD rotation and addition modulo 2^16. System V adds
+  modulo 2^32 before folding with end-around carry. Check the 32-bit wrap,
+  empty input, exact and adjacent 512 and 1,024 byte block boundaries,
+  the 8,192 byte read boundary, names and column widths. The byte count
+  must fit in 64 bits for either algorithm.
+* **Races.** Block the first output, replace a later pinned input and
+  read the replacement in a separate process. On resume the first
+  process uses the old inode. Disconnecting its reader leaves the
+  replacement intact. Assume stable contents on each pinned inode.
+  Separate lookups need not see one snapshot.
+* **Faults.** Reject a missing input, a directory, injected EIO and
+  EAGAIN after a prefix. Suppress the failed result, continue with
+  later inputs when diagnostics succeed and return failure. A failed
+  diagnostic or output stops the command. Check a full sink, broken
+  pipes, nonblocking writes and a one-byte prefix before a write error.
+* **Progress.** With finite input and operands, a positive read consumes
+  bytes. EOF or a reported input error finishes an operand. A failed
+  write terminates. Assume successful allocation, the supported Linux
+  ABI, fair scheduling and independent streams whose opens, reads and
+  writes receive service or return errors. An unattended FIFO can wait
+  indefinitely.
+
+Run `python3 tests/qualification/sum_length.py` with Rust 1.99. The
+[test](sum_length.py) compiles both source loops with the byte counter
+initialized to 2^64 − 2. Supply zero, one, two, three or 8,192 bytes.
+At `4f1c1a91` nine results were wrong with overflow checks disabled.
+At `dd30826c` both compiler settings pass. An overflowing chunk never
+reaches the digest callback. The [implementation check](../release-mir/sum_path.py)
+ties both count branches to the [proof](../release-mir/SumPath.lean.in).
+The word proofs cover the BSD step and System V fold.
+
+For a separate guest regression, change only those two initial counts
+in test builds of each revision. On all four routes, feed one, two and
+three zero bytes to both `sum` modes and `cksum -a bsd` and `-a sysv`.
+All 64 one-byte controls pass on both builds. The 128 larger inputs
+produced incorrect block counts on the old build. Also feed two zero
+bytes to `cksum -a crc`, `crc32b`, SHA-224/256/384/512 by algorithm,
+`-a sha2 -l BITS` and the four standalone SHA-2 names. All 224 silently
+accepted overflow. On the fix all 352 return 1 with empty output, the
+expected diagnostic and unchanged workspace. The unmodified guests
+also compare ordinary results against a bitwise CRC, zlib and hashlib.
+Only the length paths have been reviewed for these other callers.
+All four decisions remain open for `cksum` and the SHA-2 names.
 
 ### Session listings
 

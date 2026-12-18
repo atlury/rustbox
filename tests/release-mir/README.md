@@ -574,10 +574,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,334 | 14,334 |
-| Blocks | 276,508 | 276,490 |
-| Blocks in bodies with local checks | 276,508 | 276,490 |
-| Acyclic bodies | 12,460 | 12,461 |
+| Function bodies | 14,337 | 14,337 |
+| Blocks | 276,534 | 276,516 |
+| Blocks in bodies with local checks | 276,534 | 276,516 |
+| Acyclic bodies | 12,463 | 12,464 |
 | Cyclic bodies | 1,874 | 1,873 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -632,10 +632,10 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,334 | 14,334 |
-| Block and flag combinations | 292,074 | 292,056 |
-| Explicit non-consuming uses including value returns | 234,637 | 234,447 |
-| Consuming uses including whole drops | 226,226 | 226,216 |
+| Functions | 14,337 | 14,337 |
+| Block and flag combinations | 292,100 | 292,082 |
+| Explicit non-consuming uses including value returns | 234,647 | 234,457 |
+| Consuming uses including whole drops | 226,243 | 226,233 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
 | Blocks in the 1,774-body subset | 70,030 | 70,017 |
 | Independently rejected mutations in that subset | 1,774 | 1,774 |
@@ -696,13 +696,13 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,645 bodies per target, `Flow.result` checks that the return place
+For 12,648 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
 orders right-hand operands before the store. A call writes its destination
 on the normal edge. The verifier rejects a read added before the first
-assignment and a move inserted before return. Of these bodies, 12,628
+assignment and a move inserted before return. Of these bodies, 12,631
 have an explicit assignment. The remaining 17 have no normal return
 instruction. The 1,689 unit or unit-like bodies are excluded.
 
@@ -716,19 +716,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,430 ARM64 and 7,428 x86_64
+[The error reader](residual.py) checks all 7,432 ARM64 and 7,430 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,328 and 5,327 cases respectively. The remaining successful
+Continue in 5,330 and 5,329 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,813 bodies on each target there are 7,416
-conversions on ARM64 and 7,414 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,813 bodies on each target there are 7,418
+conversions on ARM64 and 7,416 on x86_64. Of these, 200 use constant Err
 and 605 use None on each target. The two new None conversions in
 `parse_f80` check the decimal field slice and the index of the separator
 in its translated copy. The two extra payload transfers are in
@@ -2162,10 +2162,28 @@ two invalid operands. The guests checked ip against sysfs, found the
 local fixture in ss, compared 65,792 bytes from curl and wget, and
 preserved the previous file on HTTP 404. Only guest loopback was used.
 
+## Stream checksum lengths
+
+The [reader](sum_path.py) follows the `sum` operand loop and both
+counting loops in ConsoleTools and Utilities. Three [wrapper graphs](SumPath.mir.in)
+cover the checksum call and error conversions. The typed conversion
+replaces a straight-line call previously counted by the operand reader.
+Both checked additions add a Try route. A read error and an overflow
+take different paths to the diagnostic or errno.
+
+The [12 theorems](SumPath.lean.in) include induction over chunk sizes.
+Starting from a valid count, the scan succeeds exactly when the total
+is less than 2^64. The addition precedes digest updates. A positive
+read decreases remaining bytes and EOF advances the operand loop,
+assuming finite inputs and serviced I/O. Both targets rejected 21
+mutations each, including acceptance on overflow. The [guest checks](../qualification/README.md#stream-checksums)
+cover the callers. These claims leave the SHA-2 rounds and general
+verification behavior open.
+
 ## Console tools and dispatch
 
 The [reader](consoletools.py) checks 75 graphs, 141 promoted constants,
-6,761 blocks on ARM64 and 6,764 on x86_64 with two variant graphs.
+6,769 blocks on ARM64 and 6,772 on x86_64 with two variant graphs.
 It checks utmp field offsets and follows wc counters into the output
 column order. The [local claims](ConsoleTools.lean.in) include set ranges,
 checksum block counts, buffer consumption and dispatch. Lean rejected 75
@@ -2282,7 +2300,7 @@ regular files.
 
 ## File utilities and streaming codecs
 
-The [reader](utilities.py) checks 109 graphs, 8,816 blocks and 160 promoted
+The [reader](utilities.py) checks 109 graphs, 8,822 blocks and 160 promoted
 constants. Ten graphs differ on x86_64. It also verifies that the four
 SHA-2 callbacks each pass the entire chunk to the expected update method
 once before returning success. The [local claims](Utilities.lean.in)
@@ -6563,14 +6581,14 @@ leave the general parser and patch placement algorithms open.
 
 ## Closure operands, filesystem calls, diagnostics and packed words
 
-The [operand reader](bindings.py) checks 881 bodies per architecture using
+The [operand reader](bindings.py) checks 880 bodies per architecture using
 724 distinct Lean certificates. It reads closure patterns at the source span
 and single-expression functions from the expanded Rust syntax tree. The
 reader separately traces argument registers, captures, declaration fields,
 reborrows and temporaries through straight-line MIR. Lean compares the source
 operands with the values obtained by following those bindings.
 
-* 658 calls preserve the ordered request and response under a returning
+* 657 calls preserve the ordered request and response under a returning
   callee contract. The reader checks the printed target against the Rust
   spelling and trusts rustc for method resolution, shortened paths and types.
 * 61 other calls check the conversion of each possible response to a Boolean
@@ -7514,7 +7532,7 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 
 | Family | ARM64 | x86_64 | Obligation |
 | --- | ---: | ---: | --- |
-| Tuple and variant constructors | 1,112 | 1,112 | The declared name and every argument in order, including constant-evaluation copies |
+| Tuple and variant constructors | 1,114 | 1,114 | The declared name and every argument in order, including constant-evaluation copies |
 | Direct copies in derived Clone | 391 | 391 | The returned value is the receiver |
 | Derived Eq markers | 266 | 266 | The compiler's marker method returns unit without doing work |
 | Fieldless enum equality | 154 | 154 | Distinct variants have distinct tags and both operands are compared |
@@ -7541,7 +7559,7 @@ The [Lean semantics](../../proofs/ValueMir.lean) distinguish actual operations f
 | Linux file types | 17 | 17 | Compare bits 12 through 15 of the architecture-specific stat mode against the requested type |
 | Owned literal messages | 66 | 66 | Copy the source string |
 | Display and ToString | 143 | 143 | Preserve the argument and both surrounding literals |
-| Constant error codes | 48 | 48 | Return the numeric literal or Linux errno |
+| Constant error codes | 47 | 47 | Return the numeric literal or Linux errno |
 | Parse to Option | 49 | 49 | Keep integer successes and discard errors |
 | Checked addition | 12 | 12 | Return the exact sum in range and None on overflow |
 | Direct call forwarding | 192 | 192 | Preserve the destination, argument order, literals and arbitrary response |
