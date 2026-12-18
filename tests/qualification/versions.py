@@ -2,7 +2,7 @@
 from pathlib import Path
 import csv, hashlib, json, os, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
-from help_replay import info_names
+from help_replay import check_aliases, entries, info_names
 
 # Failure statuses belong to the individual command, including nonzero
 # success for false. Unknown advertisements require a new review.
@@ -59,10 +59,9 @@ def exercise(stage):
         raise ValueError('requires the disposable Linux guest')
     env = dict(PATH=str(stage),LC_ALL='C',TZ='UTC0',HOME='/tmp')
     names = set()
-    for path in sorted(stage.iterdir()):
+    for path,name,rel in entries(stage):
         with tempfile.TemporaryDirectory() as work:
             p = subprocess.run([path,'--help'],cwd=work,env=env,input=b'',capture_output=True,timeout=8)
-        name = path.name
         if (b'--version' in p.stdout+p.stderr)!=(name in advertised):
             raise ValueError(('changed version advertisement',name))
         if (path.resolve().name=='rust-init')!=(name in init_names):
@@ -86,7 +85,7 @@ def exercise(stage):
                 short = boundary.partial(cmd,b'',env,1,output)
                 if short!=(True,expected[name],b'',diagnostic(name,27),output[:1]) or os.listdir():
                     raise ValueError((name,short))
-                print('VERSION',stage.parts[1],name,rc,expected[name],len(output),
+                print('VERSION' if rel==name else 'ALIAS',stage.parts[1],rel,rc,expected[name],len(output),
                       hashlib.sha256(path.read_bytes()).hexdigest(),hashlib.sha256(output).hexdigest())
             finally:
                 os.chdir('/tmp')
@@ -109,7 +108,7 @@ def run(stage,packages,guests,out,*,help_cases=False):
             if source.exists():
                 shutil.copytree(source,root/folder,symlinks=True)
         for mode in profiles:
-            shutil.copytree(stage/arch/mode/'usr/bin',root/mode/'usr/bin',symlinks=True)
+            shutil.copytree(stage/arch/mode,root/mode,symlinks=True)
         suite = 'help_replay.py' if help_cases else 'versions.py'
         for script in ('versions.py','help_replay.py','boundary.py','booleans.py'):
             shutil.copy(Path(__file__).with_name(script),root)
@@ -161,6 +160,7 @@ def collect(logs,before):
     for arch in arches:
         if logs[arch].count('WAVE_PASS')!=1 or 'WAVE_FAIL' in logs[arch]:
             raise ValueError('incomplete guest '+arch)
+        check_aliases(logs[arch],'VERSION')
         for line in logs[arch]:
             if not line.startswith('VERSION '):
                 continue

@@ -59,13 +59,46 @@ def helper_failure(name,number):
     return f'{prefix}write: Linux errno {number}\n'.encode()
 
 
+# The early boot links sit outside usr/bin. Both init paths use rust-init
+# without selecting a helper when the process is not PID 1.
+aliases = {'init':'rust-init','bin/mount':'mount','bin/umount':'umount'}
+aliases.update({'sbin/'+n:'rust-init' if n=='init' else n for n in
+                'agetty depmod getty hwclock init insmod ip klogd ldconfig lsmod mdev modinfo modprobe pivot_root rmmod switch_root syslogd udhcpc'.split()})
+
+
+def entries(stage):
+    root = stage.parents[1]
+    links = {str(p.relative_to(root)):p for d in ('bin','sbin') for p in (root/d).iterdir()}
+    links['init'] = root/'init'
+    if links.keys()!=aliases.keys():
+        raise ValueError(('changed boot links',links.keys()^aliases.keys()))
+    for path in sorted(stage.iterdir()):
+        yield path,path.name,path.name
+    for rel,path in sorted(links.items()):
+        name = aliases[rel]
+        if not path.is_symlink() or path.resolve(strict=True)!=(stage/name).resolve(strict=True):
+            raise ValueError(('incorrect boot link',rel))
+        yield path,name,rel
+
+
+def check_aliases(lines,tag):
+    normal = {}
+    for line in lines:
+        if line.startswith(tag+' '):
+            _,mode,name,rest = line.split(' ',3)
+            normal[mode,name] = rest
+    want = sorted(f'ALIAS {mode} {rel} {normal[mode,name]}'
+                  for mode in ('full','compact') for rel,name in aliases.items() if (mode,name) in normal)
+    if sorted(l for l in lines if l.startswith('ALIAS '))!=want:
+        raise ValueError('incomplete or different boot alias results for '+tag)
+
+
 def exercise(stage):
     import boundary
     if sys.platform!='linux' or stage not in (Path('/full/usr/bin'),Path('/compact/usr/bin')):
         raise ValueError('requires the disposable Linux guest')
     env = dict(PATH=str(stage),LC_ALL='C',TZ='UTC0',HOME='/tmp')
-    for path in sorted(stage.iterdir()):
-        name = path.name
+    for path,name,rel in entries(stage):
         cmd = [path,'--help']
         with tempfile.TemporaryDirectory() as work:
             os.chdir(work)
@@ -100,11 +133,11 @@ def exercise(stage):
                         silent = subprocess.run(cmd,env=env,input=b'',stdout=full,stderr=full,timeout=8)
                     if silent.returncode!=p.returncode or os.listdir():
                         raise ValueError((name,'silent'))
-                if name=='rust-init':
+                if rel=='rust-init':
                     init_usage(path,env)
-                if name in info_names:
+                if rel in info_names:
                     print('INFOWRITE',stage.parts[1],name,*codes)
-                print('HELPCASE',stage.parts[1],name,stream,p.returncode,hashlib.sha256(path.read_bytes()).hexdigest(),
+                print('HELPCASE' if rel==name else 'ALIAS',stage.parts[1],rel,stream,p.returncode,hashlib.sha256(path.read_bytes()).hexdigest(),
                       hashlib.sha256(output).hexdigest(),*codes)
             finally:
                 os.chdir('/tmp')
@@ -137,6 +170,7 @@ def collect(logs,before):
     for arch in arches:
         if logs[arch].count('WAVE_PASS')!=1 or 'WAVE_FAIL' in logs[arch]:
             raise ValueError('incomplete guest '+arch)
+        check_aliases(logs[arch],'HELPCASE')
         extra = [line for line in logs[arch] if line.startswith('INITUSAGE ')]
         wanted = []
         for mode in profiles:

@@ -83,7 +83,8 @@ for arch in arches:
     src = logs[arch]
     i, = [i for i,s in enumerate(src) if s.startswith('HELPCASE compact link ')]
     for marker in ('INITUSAGE compact -h ','INITUSAGE full version ','HELPCASE full rust-init ',
-                   'INFOWRITE compact ncal ','INFOWRITE full users '):
+                   'INFOWRITE compact ncal ','INFOWRITE full users ',
+                   'ALIAS full init ','ALIAS compact sbin/init ','ALIAS full bin/mount '):
         offset, = [j for j,s in enumerate(src) if s.startswith(marker)]
         reject({**logs,arch:src[:offset]+[src[offset][:-1]+'0']+src[offset+1:]},arch)
     line = src[i]

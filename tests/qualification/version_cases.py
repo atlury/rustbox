@@ -54,6 +54,8 @@ for name in sorted(versions.banners):
 
 for arch in arches:
     original = logs[arch]
+    for marker in ('ALIAS full init ','ALIAS compact sbin/init ','ALIAS full bin/mount '):
+        reject({**logs,arch:[s for s in original if not s.startswith(marker)]},marker)
     i, = [i for i,s in enumerate(original) if s.startswith('VERSION compact false ')]
     line = original[i]
     prefix,digest = line.rsplit(' ',1)
