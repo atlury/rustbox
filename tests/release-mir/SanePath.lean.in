@@ -17,6 +17,15 @@ def dec : List Edit := [.bitOr 3 0xa10, .bitAnd 0 0xfffff7ff, .cc 0 3, .cc 2 127
 def raw : List Edit := [.bitAnd 0 0xffffc000, .bitAnd 1 0xfffffffe, .bitAnd 3 0xfffffff8, .cc 6 1, .cc 5 0]
 def cooked : List Edit := [.bitOr 0 0x526, .bitOr 1 1, .bitOr 3 3, .cc 4 4, .cc 11 0]
 
+def even : List Edit := [.bitAnd 2 0xfffffdcf, .bitOr 2 256, .bitOr 2 32]
+def odd : List Edit := [.bitAnd 2 0xffffffcf, .bitOr 2 256, .bitOr 2 512, .bitOr 2 32]
+def eight : List Edit := [.bitAnd 2 0xfffffecf, .bitOr 2 48]
+def passEight := eight ++ [.bitAnd 0 0xffffffdf]
+def seven : List Edit := [.bitAnd 2 0xffffffcf, .bitOr 2 256, .bitOr 2 32, .bitOr 0 32]
+def lower : List Edit := [.bitOr 3 4, .bitOr 0 512, .bitOr 1 2]
+def undoLower : List Edit := [.bitAnd 3 0xfffffffb, .bitAnd 0 0xfffffdff, .bitAnd 1 0xfffffffd]
+def restoreNL : List Edit := [.bitAnd 0 0xffffff3f, .bitOr 0 256, .bitAnd 1 0xffffffd7, .bitOr 1 4]
+
 def run (denied lost failed : Bool) : List Step := @route@
 def speed (x : BitVec 32) :=
   if x &&& @mask@ == 0 then x ||| ((x &&& @baud@) <<< (@shift@ : Nat)) else x
@@ -31,7 +40,15 @@ theorem stty : ∀ denied lost failed, run denied lost failed =
     else [.openTTY,.read,.apply,.mark,.next,.update,if failed then .error else .ok] := by decide
 
 theorem settings : combinations = [
-    ("decctlq", [.bitAnd 0 0xfffff7ff]), ("-decctlq", [.bitOr 0 0x800]), ("dec", dec),
+    ("cbreak", [.bitAnd 3 0xfffffffd]), ("-cbreak", [.bitOr 3 2]),
+    ("tabs", [.bitAnd 1 0xffffe7ff]), ("-tabs", [.bitOr 1 0x1800]),
+    ("decctlq", [.bitAnd 0 0xfffff7ff]), ("-decctlq", [.bitOr 0 0x800]),
+    ("crt", [.bitOr 3 0xa10]), ("dec", dec), ("ek", [.cc 2 127, .cc 3 21]),
+    ("evenp", even), ("parity", even), ("-evenp", eight), ("-parity", eight), ("-oddp", eight),
+    ("oddp", odd), ("pass8", passEight), ("-pass8", seven),
+    ("litout", passEight ++ [.bitAnd 1 0xfffffffe]), ("-litout", seven ++ [.bitOr 1 1]),
+    ("lcase", lower), ("LCASE", lower), ("-lcase", undoLower), ("-LCASE", undoLower),
+    ("nl", [.bitAnd 0 0xfffffeff, .bitAnd 1 0xfffffffb]), ("-nl", restoreNL),
     ("raw", raw), ("-cooked", raw), ("-raw", cooked), ("cooked", cooked)] := by decide
 
 theorem windows : ∀ failed,

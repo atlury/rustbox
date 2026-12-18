@@ -28,7 +28,9 @@ def sane(prior):
     return i,o,c|termios.CREAD,l,line,defaults+cc[17:]
 
 
-settings = ('dec','cooked','-raw','raw','-cooked','decctlq','-decctlq')
+settings = ('dec cooked -raw raw -cooked decctlq -decctlq cbreak -cbreak tabs -tabs crt ek '
+            'lcase -lcase LCASE -LCASE nl -nl evenp -evenp parity -parity oddp -oddp '
+            'pass8 -pass8 litout -litout').split()
 
 
 def combinations(cmd,tty,env,full,result):
@@ -40,7 +42,7 @@ def combinations(cmd,tty,env,full,result):
     control = termios.CS8 | termios.CREAD | termios.B38400
     speed = control | (termios.B38400 << 16)
 
-    def run(label,args,flags=(0,0,0),changed=(),cc=None,dimensions=start,out=b'',error=b'',fault=None,sink=False):
+    def run(label,args,flags=(0,0,0),changed=(),cc=None,dimensions=start,out=b'',error=b'',fault=None,sink=False,extra=0):
         def pack(bits,c,keys):
             return bits[0],bits[1],c,bits[2],0,keys
         initial = pack(flags,control,chars)
@@ -56,7 +58,7 @@ def combinations(cmd,tty,env,full,result):
         finally:
             fcntl.ioctl(tty,termios.TCSETS,attributes.pack(*original))
             fcntl.ioctl(tty,termios.TIOCSWINSZ,geometry)
-        want = pack(changed,speed,cc or chars) if changed else initial
+        want = pack(changed,speed|extra,cc or chars) if changed else initial
         result(label,actual,(int(bool(error)),out,error,want,dimensions))
 
     # Expand the advertised combinations independently of the mode tables.
@@ -73,6 +75,27 @@ def combinations(cmd,tty,env,full,result):
         run(token,[token],(0x7fff,5,15),(0x4000,4,8),bytes(raw))
     run('decctlq',['decctlq'],(0x800,0,0),(0,0,0))
     run('-decctlq',['-decctlq'],changed=(0x800,0,0))
+    run('cbreak',['cbreak'],(0,0,10),(0,0,8))
+    run('-cbreak',['-cbreak'],changed=(0,0,2))
+    run('tabs',['tabs'],(0,0x1801,0),(0,1,0))
+    run('-tabs',['-tabs'],changed=(0,0x1800,0))
+    run('crt',['crt'],changed=(0,0,0xa10))
+    run('ek',['ek'],changed=(0,0,0),cc=chars[:2]+bytes([127,21])+chars[4:])
+    for token in ('lcase','LCASE'):
+        run(token,[token],changed=(0x200,2,4))
+        run('-'+token,['-'+token],(0x201,3,5),(1,1,1))
+    run('nl',['nl'],(0x101,5,0),(1,1,0))
+    run('-nl',['-nl'],(0xc1,0x29,0),(0x101,5,0))
+
+    # A Linux PTY forces CS8 without PARENB but retains the other edits.
+    invalid = b"stty: 'standard input': Invalid argument\n"
+    for token in ('evenp','parity','oddp'):
+        run(token,[token],changed=(0,0,0),error=invalid,extra=termios.PARODD if token=='oddp' else 0)
+        run('-'+token,['-'+token],changed=(0,0,0))
+    run('pass8',['pass8'],(0x21,1,0),(1,1,0))
+    run('-pass8',['-pass8'],changed=(0x20,0,0),error=invalid)
+    run('litout',['litout'],(0x21,1,0),(1,0,0))
+    run('-litout',['-litout'],changed=(0x20,1,0),error=invalid)
     run('order',['intr','^A','dec','eof','^B','cooked','erase','^D'],changed=(0x526,1,0xa13),
         cc=bytes([3,91,4,21,4])+chars[5:11]+bytes([0])+chars[12:])
     run('sizes',['size','rows','33','size','cols','70','size','rows','0','columns','65535','size'],

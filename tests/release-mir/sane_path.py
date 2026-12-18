@@ -23,14 +23,30 @@ def edits(t,pc):
     block = t[target]
     require(block[-1],'goto -> bb130;')
     result = []
+    # A compound mask uses a straight line of move-only temporaries.
+    field = r'\(\(\*_1\)\.(\d): u32\)'
+    pending = None
     for stmt in block[:-1]:
-        bits = re.fullmatch(r'\(\(\*_1\)\.(\d): u32\) = Bit(And|Or)\(copy \(\(\*_1\)\.\1: u32\), const (\d+)_u32\);',stmt)
-        if bits:
-            field,op,value = bits.groups()
-            result.append(f'.bit{op} {field} {value}')
+        load = re.fullmatch(r'(_\d+) = copy '+field+';',stmt)
+        if load:
+            require(pending,None)
+            pending,source = load.groups()
+            continue
+        if pending is None:
+            key = re.fullmatch(r'\(\(\*_1\)\.5: \[u8; 32\]\)\[(\d+) of \d+\] = const (\d+)_u8;',stmt)
+            if key:
+                result.append(f'.cc {key[1]} {key[2]}')
+                continue
+            source = re.search(r'copy '+field,stmt)[1]
+            operand = 'copy ((*_1).'+source+': u32)'
         else:
-            index,value = re.fullmatch(r'\(\(\*_1\)\.5: \[u8; 32\]\)\[(\d+) of \d+\] = const (\d+)_u8;',stmt).groups()
-            result.append(f'.cc {index} {value}')
+            operand = 'move '+pending
+        target,op,value = re.fullmatch(r'(.+) = Bit(And|Or)\('+re.escape(operand)+r', const (\d+)_u32\);',stmt).groups()
+        pending = target if re.fullmatch(r'_\d+',target) else None
+        if pending is None:
+            require(target,'((*_1).'+source+': u32)')
+        result.append(f'.bit{op} {source} {value}')
+    require(pending,None)
     return '("'+token+'", ['+', '.join(result)+'])'
 
 
@@ -84,7 +100,9 @@ def extract(c):
                       {267:'apply',271:'mark',276:'next'},180,{179:finish})
     route = project(s,{150:'denied',155:'lost',159:0,164:0,166:0},
                     {149:'openTTY',152:'error',153:'read',156:'error'},149,{179:setting})
-    combinations = '['+', '.join(edits(t,i) for i in (36,38,42,69,70,71,72))+']'
+    # Every literal comparison between the drain and sane arms.
+    comparisons = [i for i in range(28,73) if '<str as PartialEq>::eq(' in t[i][-1]]
+    combinations = '['+', '.join(edits(t,i) for i in comparisons)+']'
 
     # Window queries use the same pending dimensions as resize. Project
     # failures up to return, and a successful size token to the next setting.
@@ -132,10 +150,12 @@ changes = (
     ('stty',155,'bb156','bb157','run false true false = [.openTTY,.read,.error]'),
     ('stty',290,'bb291','bb296','run false false false = [.openTTY,.read,.apply,.mark,.next,.update,.ok]'),
     ('stty',292,'bb293','bb295','run false false true = [.openTTY,.read,.apply,.mark,.next,.update,.error]'),
-    ('termios',(43,3),'[2 of 3]','[1 of 2]','combinations[2]? = some ("dec", dec)'),
-    ('termios',(107,3),'4_u8','0_u8','combinations[6]? = some ("cooked", cooked)'),
-    ('termios',(108,0),'4294950912','0','combinations[3]? = some ("raw", raw)'),
-    ('termios',(37,0),'4294965247','2048','combinations[0]? = some ("decctlq", [.bitAnd 0 0xfffff7ff])'),
+    ('termios',(43,3),'[2 of 3]','[1 of 2]','combinations[7]? = some ("dec", dec)'),
+    ('termios',(107,3),'4_u8','0_u8','combinations[28]? = some ("cooked", cooked)'),
+    ('termios',(108,0),'4294950912','0','combinations[25]? = some ("raw", raw)'),
+    ('termios',(37,0),'4294965247','2048','combinations[4]? = some ("decctlq", [.bitAnd 0 0xfffff7ff])'),
+    ('termios',(112,1),'4294966735','4294967247','combinations[9]? = some ("evenp", even)'),
+    ('termios',(68,4),'4294967255','4294967295','combinations[24]? = some ("-nl", restoreNL)'),
     ('stty',169,'1: bb170','1: bb171','display true = [.window,.error]'),
     ('stty',244,'1: bb245','1: bb246','query true = [.window,.error]'),
     ('stty',(246,-2),'_155','_156','query false = [.window,.rows,.height,.cols,.width,.append,.next]'),

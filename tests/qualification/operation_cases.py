@@ -102,8 +102,12 @@ for cmd,wrapper in (('pwd','rustbox-fs'),('tty','rustbox-env'),
         passed.add((wrapper,cmd+' '+op))
         passed.add(('rustbox-primitives',cmd+' '+op))
         passed.add(('rustbox-primitives',wrapper+' '+cmd+' '+op))
-passed.update({('stty','sane'),('rustbox-env','stty sane'),('rustbox-primitives','stty sane'),
-                ('rustbox-primitives','rustbox-env stty sane')})
+for name,prefix in (('stty',''),('rustbox-env','stty '),('rustbox-primitives','stty '),
+                    ('rustbox-primitives','rustbox-env stty ')):
+    passed.update((name,prefix+op) for op in ('sane cooked -cooked dec raw -raw decctlq -decctlq '
+                  'cbreak -cbreak crt ek evenp -evenp oddp -oddp parity -parity pass8 -pass8 '
+                  'litout -litout lcase -lcase LCASE -LCASE nl -nl tabs -tabs').split())
+    partial.update((name,prefix+op) for op in ('--all','size','mixed window and mode changes'))
 for cmd in ('clear','reset'):
     for entry in (cmd,'rustbox-primitives'):
         prefix = '' if cmd==entry else cmd+' '
@@ -133,8 +137,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=909 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=326 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1037 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=442 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -153,8 +157,10 @@ with TemporaryDirectory() as tmp:
     for cmd in ('clear','reset'):
         reject('unexpected terminal advertisement '+cmd,operations.write_reports,names,
                dict(surfaces,**{cmd:[0,'clear [-x] | reset [-x]\n','']}),covered)
-    reject('unexpected terminal advertisement stty',operations.write_reports,names,
-           dict(surfaces,stty=[0,surfaces['stty'][1].replace('cread -ignbrk','cread ignbrk'),'']),covered)
+    for fragment in ('cread -ignbrk','eof and eol','kill ^u','same as -ixany','-imaxbel -xcase min',
+                     'including preceding settings','same as tab0','-parenb -istrip','same as [-]evenp'):
+        reject('unexpected terminal advertisement stty',operations.write_reports,names,
+               dict(surfaces,stty=[0,surfaces['stty'][1].replace(fragment,'?'),'']),covered)
     for key in covered:
         reject('missing compiled Boolean operation',operations.write_reports,names,surfaces,covered-{key})
     controls = [('ports','boolStatus'),('diagnosticstatus','boolRun'),
@@ -169,7 +175,7 @@ with TemporaryDirectory() as tmp:
     controls.extend(('processorspath',claim) for claim in (
         'confine lookup installed presentCount nproc sparse independent cpuInput quotaCount hierarchy '
         'positive cpuLimit minimum maximumMode threads rounding ancestors progress bounds cli strict digitStep saturated').split())
-    controls.extend(('sanepath',claim) for claim in 'stty termState termios characters finished'.split())
+    controls.extend(('sanepath',claim) for claim in 'stty termState termios characters finished settings windows updates'.split())
     controls.extend(('terminalpath',claim) for claim in (
         'console bytes clearCLI resetCLI resetFinish isolation stopped bound atomicSize rawState setTerm').split())
     controls.extend(('userspath',claim) for claim in (

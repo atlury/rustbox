@@ -74,7 +74,7 @@ def supplemental(arch,suite):
         prepare(*args,suite=suite)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         boot(Path(tmp),arch,stage/arch/'full/usr/bin',packages/('virt-'+arch),
-             out/f'{arch}-{suite}.log',setup,lan=False,cpus=2)
+             out/f'{arch}-{suite}.log',setup,lan=False,cpus=2,timeout=360 if suite=='terminal' else 180)
 
 
 def direct(arch):

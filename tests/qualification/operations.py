@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-import advertised, users_cases, logname_cases, compression_cases, radix_cases
+import advertised, terminal_cases, users_cases, logname_cases, compression_cases, radix_cases
 from installed_names import arches, inventory
 import lexical, standard_cli
 
@@ -416,9 +416,17 @@ def contracts(name,covered):
         for route in ('stty','rustbox-env stty','rustbox-primitives stty','rustbox-primitives rustbox-env stty'):
             entry,*args = route.split()
             if name==entry:
-                yield ' '.join((*args,'sane')),'Terminal commands',(
-                    ('pass',sane_state),('pass','sanepath.finished output.scheduledReplies'),
-                    ('pass',sane_errors+' output.portDiagnostic'),('pass',sane_progress))
+                for token in ('sane',*terminal_cases.settings):
+                    state = sane_state if token=='sane' else 'sanepath.stty sanepath.termState sanepath.settings'
+                    yield ' '.join((*args,token)),'Terminal commands',(
+                        ('pass',state),('pass','sanepath.finished output.scheduledReplies'),
+                        ('pass',sane_errors+' output.portDiagnostic'),('pass',sane_progress))
+                for option in ('size','--all','mixed window and mode changes'):
+                    path = 'sanepath.windows'
+                    if option=='mixed window and mode changes':
+                        path += ' sanepath.updates sanepath.settings'
+                    yield ' '.join((*args,option)),'Terminal commands',(
+                        ('open',path),('open',''),('open',path+' output.portDiagnostic'),('open',''))
         if name=='rustbox-primitives':
             for command in ('clear','reset'):
                 yield from terminal_commands(command,command+' ')
@@ -535,8 +543,24 @@ def write_reports(names,surfaces,covered):
         if list(surfaces.get(name,()))!=[0,'clear [-x] | reset\n','']:
             sys.exit('unexpected terminal advertisement '+name)
     status,help_text,error = surfaces['stty']
-    sane = help_text.partition('\n   sane ')[2].partition('\n\n')[0]
-    if status or error or sane.split()!=(
+    combinations = help_text.partition('Combination settings:')[2].partition('\n\n')[0]
+    words = ' '.join(help_text.split())
+    if ('size print rows and columns including preceding settings' not in words
+            or '* tabs same as tab0 * -tabs same as tab3' not in words):
+        sys.exit('unexpected terminal advertisement stty')
+    if status or error or combinations.split()!=(
+            '* [-]LCASE same as [-]lcase cbreak same as -icanon -cbreak same as icanon '
+            'cooked same as brkint ignpar istrip icrnl ixon opost isig icanon, eof and eol characters '
+            'to their default values -cooked same as raw crt same as echoe echoctl echoke '
+            'dec same as echoe echoctl echoke -ixany intr ^c erase 0177 kill ^u '
+            '* decctlq same as -ixany * -decctlq same as ixany ek erase and kill characters to their default values '
+            'evenp same as parenb -parodd cs7 -evenp same as -parenb cs8 * [-]lcase same as xcase iuclc olcuc '
+            'litout same as -parenb -istrip -opost cs8 -litout same as parenb istrip opost cs7 '
+            'nl same as -icrnl -onlcr -nl same as icrnl -inlcr -igncr onlcr -ocrnl -onlret '
+            'oddp same as parenb parodd cs7 -oddp same as -parenb cs8 [-]parity same as [-]evenp '
+            'pass8 same as -parenb -istrip cs8 -pass8 same as parenb istrip cs7 '
+            'raw same as -ignbrk -brkint -ignpar -parmrk -inpck -istrip -inlcr -igncr -icrnl -ixon '
+            '-ixoff -icanon -opost -isig -iuclc -ixany -imaxbel -xcase min 1 time 0 -raw same as cooked sane '
             'same as cread -ignbrk brkint -inlcr -igncr icrnl icanon iexten echo echoe echok -echonl '
             '-noflsh -ixoff -iutf8 -iuclc -ixany imaxbel -xcase -olcuc -ocrnl opost -ofill onlcr '
             '-onocr -onlret nl0 cr0 tab0 bs0 vt0 ff0 isig -tostop -ofdel -echoprt echoctl echoke '
