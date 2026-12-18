@@ -125,6 +125,19 @@ with TemporaryDirectory() as tmp:
             check(root,'incomplete hexadecimal scale evidence '+arch)
         for item in root.iterdir():
             item.unlink()
+        log = arch+'-hexargs.log'
+        for item in sweep.iterdir():
+            if item.name!=log:
+                (root/item.name).symlink_to(item)
+        source = (sweep/log).read_text()
+        for marker in ('HEX_ARGUMENTS '+arch+' compact 4096','HEX_ROUTE printf 1 rustbox-text ',
+                       'seq 0-edge pass','sleep 1-over pass','timeout 2-long pass','watch 3-edge pass'):
+            if marker not in source:
+                sys.exit('missing hexadecimal argument marker '+marker)
+            (root/log).write_text(source.replace(marker,marker+'X',1))
+            check(root,'incomplete hexadecimal argument evidence '+arch)
+        for item in root.iterdir():
+            item.unlink()
         log = arch+'-echo.log'
         for item in sweep.iterdir():
             if item.name!=log:

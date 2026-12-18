@@ -73,6 +73,12 @@ if sys.argv[2:]==['--decimal-operations']:
     print('DECIMAL_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--hexfloat-arguments']:
+    import hexfloat_cli
+    hexfloat_cli.arguments(stage,workspace,files,snapshot,record,env)
+    print('HEX_ARG_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--hexfloat-operations']:
     import hexfloat_cli
     hexfloat_cli.check(stage,workspace,files,snapshot,record,env)

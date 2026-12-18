@@ -35,3 +35,17 @@ def check(sweep,binaries):
         actual = (sweep/f'{arch}-hexfloat.log').read_text().splitlines()
         if [line.rstrip() for line in actual if line.strip()]!=expected+['WAVE_PASS']:
             sys.exit('incomplete hexadecimal scale evidence '+arch)
+
+        expected = []
+        for mode in ('full','compact'):
+            expected.extend(['BEGIN '+mode,f'HEX_ARGUMENTS {arch} {mode} 4096'])
+            digest = binaries[arch,mode,'rustbox-primitives']
+            for name in (*text,*timers):
+                group = 'rustbox-text' if name in text else 'rustbox-env'
+                for i,entry in enumerate((name,group,'rustbox-primitives','rustbox-primitives')):
+                    expected.append(f'HEX_ROUTE {name} {i} {entry} {digest}')
+                    expected.extend(f'EFFECT {name} {i}-{label} pass' for label in ('edge','over','long'))
+            expected.extend(['HEX_ARG_OPERATIONS 60 0','END '+mode])
+        actual = (sweep/f'{arch}-hexargs.log').read_text().splitlines()
+        if [line.rstrip() for line in actual if line.strip()]!=expected+['WAVE_PASS']:
+            sys.exit('incomplete hexadecimal argument evidence '+arch)

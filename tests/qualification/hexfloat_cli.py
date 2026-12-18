@@ -1,5 +1,5 @@
 """Shared hexadecimal fraction scale in text, macro and time commands."""
-import hashlib, os, subprocess
+import errno, hashlib, os, subprocess
 
 
 def check(stage,workspace,files,snapshot,record,env):
@@ -51,3 +51,40 @@ def check(stage,workspace,files,snapshot,record,env):
                                    ('control','0x1.08','1.031')]:
                 run('watch',key+label,[*route,'watch','-n',arg,'-x','-e','/bin/busybox','false'],
                     f'Every {want}s: /bin/busybox false\n\n'.encode(),1)
+
+
+def arguments(stage,workspace,files,snapshot,record,env):
+    arch = os.uname().machine
+    pages = os.sysconf('SC_PAGE_SIZE')
+    print('HEX_ARGUMENTS',arch,stage.parts[1],pages)
+    if pages!=4096:
+        raise ValueError(('expected a 4 KiB page guest',pages))
+    with workspace():
+        files()
+        before = snapshot()
+        for name,group,pre,post,want,status in (
+            ('printf','rustbox-text',['%.5f'],[],b'1.00000',0),
+            ('seq','rustbox-text',['-f','%.2f'],[],b'1.00\n',0),
+            ('sleep','rustbox-env',[],[],b'',0),
+            ('timeout','rustbox-env',[],['/bin/busybox','true'],b'',0),
+            ('watch','rustbox-env',['-n'],['-x','-e','/bin/busybox','false'],b'Every 1.000s: /bin/busybox false\n\n',1)):
+            for i,route in enumerate(([name],[group,name],['rustbox-primitives',name],
+                                      ['rustbox-primitives',group,name])):
+                exe = stage/route[0]
+                print('HEX_ROUTE',name,i,exe.name,hashlib.sha256(exe.resolve().read_bytes()).hexdigest())
+                # The terminating NUL shares the kernel's 32-page budget.
+                for label,size in [('edge',32*pages-1),('over',32*pages),('long',250013)]:
+                    # A compensated one. Fill spare bytes with leading integer zeros.
+                    pos = size-12
+                    part = '.'+'0'*(pos-1)+'1p+'+str(4*pos)
+                    token = '0x'+'0'*(size-len(part)-2)+part
+                    if len(token)!=size:
+                        raise ValueError((size,len(token)))
+                    try:
+                        child=subprocess.run([exe,*route[1:],*pre,token,*post],input=b'',
+                                             capture_output=True,env=env,timeout=5)
+                        got=child.returncode,child.stdout,child.stderr
+                    except OSError as exc:
+                        got=exc.errno
+                    expected = (status,want,b'') if label=='edge' else errno.E2BIG
+                    record(name,f'{i}-{label}',got==expected and snapshot()==before,(got,expected))

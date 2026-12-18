@@ -456,6 +456,9 @@ for name,group in sorted(rows.items()):
         progress += ' + SIGTERM during observed nanosleep'
     if name in hexfloat_cases.entries:
         regular.append('hexadecimal scale after leading fractional zeros')
+    if name in hexfloat_cases.entries and name!='m4':
+        regular.append('hexadecimal one at the 4 KiB guest argument boundary')
+        fault += ' + kernel rejection for oversized arguments before execution'
     if name=='m4':
         regular.append('large hexadecimal exponents cancel leading and trailing positions')
     if name in ('echo','rustbox-text','rustbox-primitives'):
