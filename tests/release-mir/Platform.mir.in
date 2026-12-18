@@ -6631,7 +6631,7 @@ goto -> bb47;
 return;
 
 rustbox_sys loopFree fn loop_free() -> Result<u32, alloc::string::String> {
-_2 = CStr::as_ptr(const Slice { alloc_id: alloc1052, meta: 18 }: &CStr) -> [return: bb1, unwind unreachable];
+_2 = CStr::as_ptr(const Slice { alloc_id: alloc1053, meta: 18 }: &CStr) -> [return: bb1, unwind unreachable];
 _1 = open64(move _2, const 557058_i32) -> [return: bb2, unwind unreachable];
 _3 = Lt(copy _1, const 0_i32); switchInt(move _3) -> [0: bb5, otherwise: bb3];
 _4 = failure(const "open loop control") -> [return: bb4, unwind unreachable];
@@ -7618,7 +7618,7 @@ _40 = move ((_36 as Break).0: core::result::Result<core::convert::Infallible, al
 goto -> bb138;
 _42 = <Result<alloc::ffi::CString, alloc::string::String> as Try>::branch(move _43) -> [return: bb42, unwind unreachable];
 _44 = discriminant(_42); switchInt(move _44) -> [0: bb43, 1: bb44, otherwise: bb3];
-_46 = move ((_42 as Continue).0: alloc::ffi::CString); _41 = move _46; _48 = CStr::as_ptr(const Slice { alloc_id: alloc1128, meta: 14 }: &CStr) -> [return: bb46, unwind unreachable];
+_46 = move ((_42 as Continue).0: alloc::ffi::CString); _41 = move _46; _48 = CStr::as_ptr(const Slice { alloc_id: alloc1129, meta: 14 }: &CStr) -> [return: bb46, unwind unreachable];
 _45 = move ((_42 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<ArchiveSession, alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _45) -> [return: bb45, unwind unreachable];
 goto -> bb137;
 _47 = open64(move _48, const 2637824_i32) -> [return: bb47, unwind unreachable];

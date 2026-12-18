@@ -13,7 +13,7 @@ _16 = move ((_11 as Continue).0: alloc::vec::Vec<rustbox_sys::primitives::DnsPee
 _15 = move ((_11 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<core::option::Option<[u8; 4]>, alloc::string::String> as FromResidual<core::result::Result<Infallible, alloc::string::String>>>::from_residual(move _15) -> [return: bb12, unwind unreachable];
 goto -> bb18;
 _18 = resolve(move _1, move _19, move _20, move _21, const 1_u16) -> [return: bb14, unwind unreachable];
-_17 = core::option::Option::<(alloc::vec::Vec<u8>, alloc::vec::Vec<DnsAnswer>)>::and_then::<[u8; 4], {closure@applets/primitives/src/hostid.rs:70:71: 70:85}>(move _18, const ZeroSized: {closure@applets/primitives/src/hostid.rs:70:71: 70:85}) -> [return: bb15, unwind unreachable];
+_17 = core::option::Option::<(alloc::vec::Vec<u8>, alloc::vec::Vec<DnsAnswer>)>::and_then::<[u8; 4], {closure@applets/primitives/src/hostid.rs:72:71: 72:85}>(move _18, const ZeroSized: {closure@applets/primitives/src/hostid.rs:72:71: 72:85}) -> [return: bb15, unwind unreachable];
 _0 = core::result::Result::<core::option::Option<[u8; 4]>, alloc::string::String>::Ok(move _17); drop(_10) -> [return: bb16, unwind unreachable];
 drop(_3) -> [return: bb17, unwind unreachable];
 goto -> bb20;
@@ -23,7 +23,7 @@ return;
 
 rustbox_primitives ids fn query_ids(_1: &rustbox_sys::primitives::Sys) -> core::result::Result<[u8; 14], alloc::string::String> {
 _2 = [const 0_u8; 14]; _7 = &mut _2; _6 = copy _7 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _5 = primitives::entries::<impl rustbox_sys::primitives::Sys>::random_bytes(move _1, move _6) -> [return: bb1, unwind unreachable];
-_4 = core::result::Result::<(), i32>::map_err::<alloc::string::String, {closure@applets/primitives/src/hostid.rs:84:18: 84:21}>(move _5, const ZeroSized: {closure@applets/primitives/src/hostid.rs:84:18: 84:21}) -> [return: bb2, unwind unreachable];
+_4 = core::result::Result::<(), i32>::map_err::<alloc::string::String, {closure@applets/primitives/src/hostid.rs:86:18: 86:21}>(move _5, const ZeroSized: {closure@applets/primitives/src/hostid.rs:86:18: 86:21}) -> [return: bb2, unwind unreachable];
 _3 = <core::result::Result<(), alloc::string::String> as Try>::branch(move _4) -> [return: bb3, unwind unreachable];
 _8 = discriminant(_3); switchInt(move _8) -> [0: bb5, 1: bb6, otherwise: bb4];
 unreachable;
@@ -36,8 +36,8 @@ rustbox_primitives peers fn peers(_1: &ResolvConf) -> core::result::Result<alloc
 _7 = &((*_1).0: alloc::vec::Vec<rustbox_primitive_core::dns::IpAddr>); _6 = <alloc::vec::Vec<rustbox_primitive_core::dns::IpAddr> as Deref>::deref(move _7) -> [return: bb1, unwind unreachable];
 _5 = core::slice::<impl [rustbox_primitive_core::dns::IpAddr]>::iter(move _6) -> [return: bb2, unwind unreachable];
 _4 = <core::slice::Iter<'_, rustbox_primitive_core::dns::IpAddr> as Iterator>::take(move _5, const 3_usize) -> [return: bb3, unwind unreachable];
-_3 = <core::iter::Take<core::slice::Iter<'_, rustbox_primitive_core::dns::IpAddr>> as Iterator>::map::<core::net::IpAddr, {closure@applets/primitives/src/hostid.rs:92:14: 92:17}>(move _4, const ZeroSized: {closure@applets/primitives/src/hostid.rs:92:14: 92:17}) -> [return: bb4, unwind unreachable];
-_2 = <Map<core::iter::Take<core::slice::Iter<'_, rustbox_primitive_core::dns::IpAddr>>, {closure@applets/primitives/src/hostid.rs:92:14: 92:17}> as Iterator>::collect::<alloc::vec::Vec<core::net::IpAddr>>(move _3) -> [return: bb5, unwind unreachable];
+_3 = <core::iter::Take<core::slice::Iter<'_, rustbox_primitive_core::dns::IpAddr>> as Iterator>::map::<core::net::IpAddr, {closure@applets/primitives/src/hostid.rs:94:14: 94:17}>(move _4, const ZeroSized: {closure@applets/primitives/src/hostid.rs:94:14: 94:17}) -> [return: bb4, unwind unreachable];
+_2 = <Map<core::iter::Take<core::slice::Iter<'_, rustbox_primitive_core::dns::IpAddr>>, {closure@applets/primitives/src/hostid.rs:94:14: 94:17}> as Iterator>::collect::<alloc::vec::Vec<core::net::IpAddr>>(move _3) -> [return: bb5, unwind unreachable];
 _9 = &_2; _8 = alloc::vec::Vec::<core::net::IpAddr>::is_empty(move _9) -> [return: bb6, unwind unreachable];
 switchInt(move _8) -> [0: bb10, otherwise: bb7];
 _11 = &mut _2; _13 = [const 127_u8, const 0_u8, const 0_u8, const 1_u8]; _12 = <[u8; 4] as Into<core::net::IpAddr>>::into(move _13) -> [return: bb8, unwind unreachable];
@@ -55,16 +55,16 @@ _8 = const b"." as &[u8] (PointerCoercion(Unsize, Implicit)); _7 = core::slice::
 switchInt(copy _7) -> [0: bb4, otherwise: bb3];
 _9 = const true; _15 = copy _9; switchInt(move _15) -> [0: bb68, otherwise: bb67];
 _12 = core::slice::<impl [u8]>::iter(copy _1) -> [return: bb5, unwind unreachable];
-_11 = <core::slice::Iter<'_, u8> as Iterator>::filter::<{closure@applets/primitives/src/hostid.rs:112:40: 112:45}>(move _12, const ZeroSized: {closure@applets/primitives/src/hostid.rs:112:40: 112:45}) -> [return: bb6, unwind unreachable];
-_10 = <Filter<core::slice::Iter<'_, u8>, {closure@applets/primitives/src/hostid.rs:112:40: 112:45}> as Iterator>::count(move _11) -> [return: bb7, unwind unreachable];
+_11 = <core::slice::Iter<'_, u8> as Iterator>::filter::<{closure@applets/primitives/src/hostid.rs:114:40: 114:45}>(move _12, const ZeroSized: {closure@applets/primitives/src/hostid.rs:114:40: 114:45}) -> [return: bb6, unwind unreachable];
+_10 = <Filter<core::slice::Iter<'_, u8>, {closure@applets/primitives/src/hostid.rs:114:40: 114:45}> as Iterator>::count(move _11) -> [return: bb7, unwind unreachable];
 _14 = copy ((*_2).2: u8); _13 = <usize as From<u8>>::from(move _14) -> [return: bb8, unwind unreachable];
 _9 = Ge(move _10, move _13); _15 = copy _9; switchInt(move _15) -> [0: bb73, otherwise: bb72];
 _22 = core::slice::<impl [alloc::vec::Vec<u8>]>::iter(move _23) -> [return: bb10, unwind unreachable];
-_21 = <core::slice::Iter<'_, alloc::vec::Vec<u8>> as Iterator>::filter::<{closure@applets/primitives/src/hostid.rs:117:49: 117:52}>(move _22, const ZeroSized: {closure@applets/primitives/src/hostid.rs:117:49: 117:52}) -> [return: bb11, unwind unreachable];
-_20 = <Filter<core::slice::Iter<'_, alloc::vec::Vec<u8>>, {closure@applets/primitives/src/hostid.rs:117:49: 117:52}> as Iterator>::take(move _21, const 6_usize) -> [return: bb12, unwind unreachable];
-_19 = <core::iter::Take<Filter<core::slice::Iter<'_, alloc::vec::Vec<u8>>, {closure@applets/primitives/src/hostid.rs:117:49: 117:52}>> as IntoIterator>::into_iter(move _20) -> [return: bb13, unwind unreachable];
+_21 = <core::slice::Iter<'_, alloc::vec::Vec<u8>> as Iterator>::filter::<{closure@applets/primitives/src/hostid.rs:119:49: 119:52}>(move _22, const ZeroSized: {closure@applets/primitives/src/hostid.rs:119:49: 119:52}) -> [return: bb11, unwind unreachable];
+_20 = <Filter<core::slice::Iter<'_, alloc::vec::Vec<u8>>, {closure@applets/primitives/src/hostid.rs:119:49: 119:52}> as Iterator>::take(move _21, const 6_usize) -> [return: bb12, unwind unreachable];
+_19 = <core::iter::Take<Filter<core::slice::Iter<'_, alloc::vec::Vec<u8>>, {closure@applets/primitives/src/hostid.rs:119:49: 119:52}>> as IntoIterator>::into_iter(move _20) -> [return: bb13, unwind unreachable];
 _25 = move _19; goto -> bb14;
-_27 = &mut _25; _26 = <core::iter::Take<Filter<core::slice::Iter<'_, alloc::vec::Vec<u8>>, {closure@applets/primitives/src/hostid.rs:117:49: 117:52}>> as Iterator>::next(move _27) -> [return: bb15, unwind unreachable];
+_27 = &mut _25; _26 = <core::iter::Take<Filter<core::slice::Iter<'_, alloc::vec::Vec<u8>>, {closure@applets/primitives/src/hostid.rs:119:49: 119:52}>> as Iterator>::next(move _27) -> [return: bb15, unwind unreachable];
 _28 = discriminant(_26); switchInt(move _28) -> [0: bb18, 1: bb17, otherwise: bb16];
 unreachable;
 _29 = copy ((_26 as Some).0: &alloc::vec::Vec<u8>); _30 = alloc::slice::<impl [u8]>::to_vec(copy _1) -> [return: bb19, unwind unreachable];
@@ -102,12 +102,12 @@ _71 = discriminant(_68); switchInt(move _71) -> [1: bb49, 0: bb71, otherwise: bb
 switchInt(copy (((_68 as Some).0: (u8, alloc::vec::Vec<rustbox_primitive_core::dns::Record>)).0: u8)) -> [0: bb50, otherwise: bb71];
 _72 = move (((_68 as Some).0: (u8, alloc::vec::Vec<rustbox_primitive_core::dns::Record>)).1: alloc::vec::Vec<rustbox_primitive_core::dns::Record>); _77 = &_72; _76 = <alloc::vec::Vec<rustbox_primitive_core::dns::Record> as Deref>::deref(move _77) -> [return: bb51, unwind unreachable];
 _75 = core::slice::<impl [rustbox_primitive_core::dns::Record]>::iter(move _76) -> [return: bb52, unwind unreachable];
-_74 = &mut _75; _73 = <core::slice::Iter<'_, rustbox_primitive_core::dns::Record> as Iterator>::any::<{closure@applets/primitives/src/hostid.rs:134:26: 134:29}>(move _74, const ZeroSized: {closure@applets/primitives/src/hostid.rs:134:26: 134:29}) -> [return: bb53, unwind unreachable];
+_74 = &mut _75; _73 = <core::slice::Iter<'_, rustbox_primitive_core::dns::Record> as Iterator>::any::<{closure@applets/primitives/src/hostid.rs:136:26: 136:29}>(move _74, const ZeroSized: {closure@applets/primitives/src/hostid.rs:136:26: 136:29}) -> [return: bb53, unwind unreachable];
 switchInt(move _73) -> [0: bb59, otherwise: bb54];
 _79 = <alloc::vec::Vec<u8> as Clone>::clone(move _52) -> [return: bb55, unwind unreachable];
 _83 = move _72; _82 = <alloc::vec::Vec<rustbox_primitive_core::dns::Record> as IntoIterator>::into_iter(move _83) -> [return: bb56, unwind unreachable];
-_81 = <alloc::vec::IntoIter<rustbox_primitive_core::dns::Record> as Iterator>::map::<DnsAnswer, {closure@applets/primitives/src/hostid.rs:138:45: 138:48}>(move _82, const ZeroSized: {closure@applets/primitives/src/hostid.rs:138:45: 138:48}) -> [return: bb57, unwind unreachable];
-_80 = <Map<alloc::vec::IntoIter<rustbox_primitive_core::dns::Record>, {closure@applets/primitives/src/hostid.rs:138:45: 138:48}> as Iterator>::collect::<alloc::vec::Vec<DnsAnswer>>(move _81) -> [return: bb58, unwind unreachable];
+_81 = <alloc::vec::IntoIter<rustbox_primitive_core::dns::Record> as Iterator>::map::<DnsAnswer, {closure@applets/primitives/src/hostid.rs:140:45: 140:48}>(move _82, const ZeroSized: {closure@applets/primitives/src/hostid.rs:140:45: 140:48}) -> [return: bb57, unwind unreachable];
+_80 = <Map<alloc::vec::IntoIter<rustbox_primitive_core::dns::Record>, {closure@applets/primitives/src/hostid.rs:140:45: 140:48}> as Iterator>::collect::<alloc::vec::Vec<DnsAnswer>>(move _81) -> [return: bb58, unwind unreachable];
 _78 = (move _79, move _80); _0 = core::option::Option::<(alloc::vec::Vec<u8>, alloc::vec::Vec<DnsAnswer>)>::Some(move _78); _85 = discriminant(_68); switchInt(move _85) -> [1: bb63, 0: bb63, otherwise: bb16];
 drop(_72) -> [return: bb60, unwind unreachable];
 _84 = discriminant(_68); switchInt(move _84) -> [1: bb61, 0: bb61, otherwise: bb16];
