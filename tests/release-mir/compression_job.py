@@ -149,6 +149,7 @@ def validate(arch,files,out):
     constants["effects"], = re.findall(r"^def staged : List Flags := (.*)$",
                                        (out/(arch+"-compose.lean")).read_text(),re.M)
     verify(arch,out,"CompressionJob",c,hits,lambda code: extract(code) | constants,"destination",(
+        ("destination",6,"bb9","bb23","suffix true false false false false false false = .strip"),
         ("destination",12,"bb22","bb13","suffix true true true true false true false = .again"),
         ("destination",14,"bb15","bb16","suffix true true true false true true false = .again"),
         ("compressRun",577,"bb578","bb579","autoMulti true false true false = true"),

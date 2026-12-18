@@ -3162,13 +3162,17 @@ run checks the following properties separately on both targets.
 
 | Reader | Theorems | Isolated mutations | What is checked |
 | --- | ---: | ---: | --- |
-| [Command arguments](compression_args.py) | 14 | 19 | Seven gzip and LZ4 names, option switches, protected pairs, delimiter, output selection and Kbuild |
+| [Command arguments](compression_args.py) | 16 | 24 | All 16 alias defaults, common decode flags, test mode, gzip and LZ4 planner and Kbuild |
 | [LZ4 blocks](lz_match.py) | 35 | 37 | Block acceptance and output, token fields, capacity, termination and overlapping copies |
 | [Kernel bindings](module_kernel.py) | 7 | 20 | File acquisition, job checks, C strings, syscall arguments, status before cleanup, dry runs and duplicate loads |
 
 The [command model](CompressionArgs.lean.in) uses UTF-8 arguments and
-fixed worker counts. It checks selected parser decisions and their
-composition. It excludes automatic worker selection and help/version
+fixed worker counts. The complete alias table checks suffix, decode,
+stdout, multi-input and retention defaults. The reader checks the codec
+tag layout and follows the two separate compiled suffix tests for
+display commands. The switch projection checks the common option
+assignments and the final test override. The longer argument planner
+covers selected gzip and LZ4 combinations only. It excludes automatic worker selection and help/version
 exits. A missing plan can indicate an argument outside this subset.
 
 The [LZ4 proof](LzMatch.lean.in) uses the [block format](https://github.com/lz4/lz4/blob/dev/doc/lz4_Block_format.md)
@@ -3439,7 +3443,7 @@ rows have the following checks on each architecture.
 | [Dispatch and input](archive_front.py) | 12 | 15 | 16 | Name switches, status, retries and buffered byte order |
 | [Creation](arch_create.py) | 21 | 27 | 24 | Member selection, traversal decisions, name stripping, counts and finalization |
 | [Extraction](newc_path.py) | 12 | 26 | 20 | Hard-link delivery, replay, segment reset and deferred links |
-| [Compression jobs](compression_job.py) | 9 | 38 | 58 | LZ4 operands, destination keys, dictionary limits, sync, commit, input changes and restore |
+| [Compression jobs](compression_job.py) | 9 | 40 | 59 | LZ4 operands, destination keys, dictionary limits, sync, commit, input changes and restore |
 | [Modules](module_path.py) | 24 | 30 | 27 | Metadata, dependency ordering, index publication and inspection mode |
 
 The [newc proof](NewcPath.lean.in) compares the visitor counts for a
@@ -3454,6 +3458,13 @@ borrows to check which name each rename, stat and unlink uses. The
 claims also cover the 256-attempt bound,
 the second identity and single-link checks and preservation of a new
 occupant during recovery under the private sibling assumption.
+The ordinary suffix result covers entry to the strip path after the
+special archive suffixes are exhausted. The exclusive publication result
+assumes two private stages, successful bodies and metadata, and an atomic
+no-replace rename with one success and one collision. The losing job
+attempts cleanup and never requests source removal. The composition
+reader also rejects an inverted rename flag with unchanged syscall
+results, since outcome checks alone cannot detect that change.
 The [module proof](ModulePath.lean.in) derives
 reverse postorder for finite DFS derivations with valid indices and fresh
 visit stamps. These results rely on the mapping of MIR operands and calls

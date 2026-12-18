@@ -411,6 +411,23 @@ def validate(arch, out):
 
 
 def regression(arch, out, proof, data, code):
+    # A late writer must not overwrite the winner of an exclusive commit.
+    # Flip the actual flag passed by the closure, keeping the rename outcome
+    # constant. The event trace alone cannot distinguish this mutation.
+    key = "stage::{closure#0}"
+    block = code[key][1]
+    i = block.index("_5 = Not(move _6);")
+    original = block[i]
+    try:
+        block[i] = "_5 = move _6;"
+        archive(code,[False]*5,False,False)
+    except ValueError as error:
+        require(error.args,((False,True),))
+    else:
+        raise ValueError("accepted replacement during exclusive publication")
+    finally:
+        block[i] = original
+    print(arch, "inverted archive replacement flag rejected")
     # Mutate after graph matching to exercise the path reader independently.
     for key, old, new in (
         ("missing", "Sub(copy _30, const 1_usize)", "Sub(copy _30, const 2_usize)"),

@@ -4,6 +4,7 @@ import compression_job
 from abi import graph
 from compose import require
 from flow import edges
+from graph_group import check_layouts
 from launch_path import group, project, verify
 
 
@@ -39,7 +40,10 @@ def words(r,root,miss):
 def alias(r,name,pc):
     suffix, = re.findall(r'const b"(\.[a-z0-9]+)"',r[pc][0])
     fmt, = re.findall(r"const (\w+);",r[pc][1])
-    decode,cat = False,name.endswith("cat")
+    tags = {"Gzip":(2,".gz"),"Xz":(3,".xz"),"Bzip2":(4,".bz2"),"Zstd":(5,".zst"),"Lz4":(6,".lz4")}
+    tag_number,expected = tags[fmt]
+    require(suffix,expected)
+    decode = False
     pc, = edges(r[pc])
     while pc not in (73,104,105):
         if len(edges(r[pc]))==1:
@@ -56,8 +60,11 @@ def alias(r,name,pc):
             require(int(n),len(name))
             tag = ord(name[int(k)])
         pc = choices.get(tag,default)
-    keep = project(r,{109:{"Zstd":5,"Lz4":6}.get(fmt,0)},{},109,{110:"false",111:"true"})
-    flags = ",".join(str(x).lower() for x in (pc==104 or cat,cat,name=="lz4cat"))
+    def ends_with(block):
+        ending, = re.findall(r'const b"(.*?)"',r[block][0])
+        return name.endswith(ending)
+    keep = project(r,{109:tag_number},{},109,{110:"false",111:"true"})
+    flags = ",".join(str(x).lower() for x in (pc==104 or ends_with(105),ends_with(107),name=="lz4cat"))
     return f'("{name}","{suffix}",{flags},{keep})'
 
 
@@ -73,6 +80,10 @@ def extract(c):
         514:"keep",515:"force",516:"test",517:"stdout",518:"encode",519:"decode",520:"threads"}
     for pc in (110,111,372,373,514):
         require(r[pc][0],"_16 = const "+("false;" if pc in (110,372) else "true;"))
+    for pc in (376,516):
+        require(r[pc][0],"_18 = const true;")
+    for pc in (377,378,518,519):
+        require(r[pc][0],"_7 = const "+("true;" if pc in (378,519) else "false;"))
     for pc in (379,517):
         require(r[pc][0],"_11 = const true;")
     flags = words(r,119,120) | words(r,415,271) | words(r,326,327)
@@ -116,6 +127,8 @@ def extract(c):
 
 
 def validate(arch,files,out):
+    check_layouts(arch,out,("rustbox_compression",),{
+        "Format":"Plain Deflate Gzip Xz Bzip2: Zstd Lz4: Legacy"})
     keys = {"compressRun"}
     c,hits = group(files,arch,"ArchiveTools",len(keys),__name__,keys.__contains__)
     text = files[0].read_text()
@@ -129,6 +142,11 @@ def validate(arch,files,out):
     require(re.findall(r'const (\d+)_u8',constants[11]),["1","9"])
     pair = '["a.lz4","b.lz4"]'
     cases = (
+        ((105,0),'b"cat"','b"dog"','aliases.lookup "xzcat" = some (".xz",true,true,false,false)'),
+        ((107,0),'b"cat"','b"dog"','aliases.lookup "bzcat" = some (".bz2",true,true,false,false)'),
+        (109,"5: bb111","5: bb110",'aliases.lookup "unzstd" = some (".zst",true,false,false,true)'),
+        (109,"6: bb111","6: bb110",'aliases.lookup "lz4c" = some (".lz4",false,false,false,true)'),
+        (506,"116: bb516","116: bb515",'options.lookup "-t" = some .test'),
         (101,"bb102","bb73",'aliases.lookup "unlz4" = some (".lz4",true,false,false,true)'),
         (506,"107: bb514","107: bb515",'options.lookup "-k" = some .keep'),
         (506,"99: bb517","99: bb515",'options.lookup "-c" = some .stdout'),

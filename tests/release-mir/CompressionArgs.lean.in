@@ -165,14 +165,30 @@ theorem compressRun (s : State) :
   simp only [choose,modes,forceDecode,pop,automatic]
   grind
 
-theorem applets :
-    aliases.lookup "lz4" = some (".lz4",false,false,false,true) ∧
-    aliases.lookup "lz4c" = aliases.lookup "lz4" ∧
-    aliases.lookup "unlz4" = some (".lz4",true,false,false,true) ∧
-    aliases.lookup "lz4cat" = some (".lz4",true,true,true,true) ∧
-    aliases.lookup "gzip" = some (".gz",false,false,false,false) ∧
-    aliases.lookup "gunzip" = some (".gz",true,false,false,false) ∧
-    aliases.lookup "zcat" = some (".gz",true,true,false,false) := by repeat constructor
+-- Check the entire dispatch table, including the absence of extra names.
+theorem applets : aliases = [
+    ("bunzip2",".bz2",true,false,false,false), ("bzcat",".bz2",true,true,false,false),
+    ("bzip2",".bz2",false,false,false,false), ("gunzip",".gz",true,false,false,false),
+    ("gzip",".gz",false,false,false,false), ("lz4",".lz4",false,false,false,true),
+    ("lz4c",".lz4",false,false,false,true), ("lz4cat",".lz4",true,true,true,true),
+    ("unlz4",".lz4",true,false,false,true), ("unxz",".xz",true,false,false,false),
+    ("unzstd",".zst",true,false,false,true), ("xz",".xz",false,false,false,false),
+    ("xzcat",".xz",true,true,false,false), ("zcat",".gz",true,true,false,false),
+    ("zstd",".zst",false,false,false,true), ("zstdcat",".zst",true,true,false,true)] := by rfl
+
+theorem decodeFlags :
+    options.lookup "-t" = some .test ∧ options.lookup "--test" = some .test ∧
+    options.lookup "-d" = some .decode ∧ options.lookup "--decompress" = some .decode ∧
+    options.lookup "--uncompress" = some .decode ∧ options.lookup "--compress" = some .encode ∧
+    options.lookup "-c" = some .stdout ∧ options.lookup "--stdout" = some .stdout ∧
+    options.lookup "--to-stdout" = some .stdout ∧ options.lookup "--rm" = some .remove ∧
+    options.lookup "--keep" = some .keep ∧ options.lookup "-k" = some .keep := by decide +kernel
+
+-- This normalization step is shared across formats even though the full
+-- argument planner below only handles gzip and LZ4.
+theorem testing (s : State) (h : s.test = true) :
+    (modes s).decode ∧ (modes s).stdout ∧ (modes s).test := by
+  simp [modes,h,forceDecode]
 
 theorem bounds (lz legacy specified : Bool) (n : Nat) :
     levelOK lz legacy specified n = true ↔

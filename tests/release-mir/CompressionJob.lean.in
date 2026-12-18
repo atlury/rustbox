@@ -51,6 +51,7 @@ def chunk (display : Bool) : Trace := @chunk@
 
 theorem destination : ∀ a b c d e f g,
     suffix a b c d e f g = .tar ↔ (a && b && c && !d && !e && f) = true := by decide +kernel
+theorem ordinarySuffix : ∀ m e s f a, suffix true false m e s f a = .strip := by decide
 theorem compressionSuffix : ∀ b c d e f g,
     suffix false b c d e f g = if g then .reject else .append := by decide +kernel
 theorem automatic : ∀ test decode many all,
@@ -154,6 +155,16 @@ theorem preserve (bad io rm stale changed err : Bool) (later : Fin 5) :
   dsimp only
   rw [removal]
   simp only [Bool.not_not,Bool.and_eq_true,Bool.not_eq_true',(commit bad io later).1,and_assoc]
+
+-- Two private stages, absent target and atomic no-replace. The kernel
+-- serializes the two renames. After the first success the second returns
+-- EEXIST. Indices 4 and 3 are success and rename failure after a good body,
+-- close and metadata. Cleanup records an attempt, not an infallible unlink.
+theorem exclusiveCommit : ∀ rm stale changed err : Bool,
+    result false false 4 = (true,true,false) ∧
+    result false false 3 = (true,false,true) ∧
+    publish (!(result false false 3).2.1) rm stale changed err = [.output,.fail] := by
+  decide +kernel
 
 -- Claim, inspect without following links, unlink, restore.
 theorem namesUsed : follow = false ∧
