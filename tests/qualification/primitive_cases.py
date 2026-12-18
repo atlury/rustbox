@@ -27,14 +27,17 @@ tsort_labels.extend(('empty file stdin odd extra missing directory invalid cycle
                      'cycle-pair cycle-close-first cycle-drain-first cycle-nonblock cycle-prefix resume disconnect').split())
 
 
-rev_labels = ('empty files help help-sink version version-sink invalid missing later directory same '
+rev_labels = ('empty files help help-sink version version-sink invalid unknown attached '
+              'prefix-flag priority-flag help-first missing later directory same alias '
               'lf-bytes lf-utf8 zero-bytes zero-utf8 long-bytes long-utf8 repeat-bytes repeat-utf8 '
-              'scalars split1 split2 split3 ctype lang priority read late pair close-first drain-first nonblock '
+              'scalars split1 split2 split3 ctype lang priority absent posix latin other mixed stream-line stream-nul '
+              'read late pair diagnostic-pair close-first diagnostic-close-first drain-first diagnostic-drain-first '
+              'nonblock diagnostic-nonblock '
               'prefix resume disconnect').split()
 
 
 def check(sweep,binaries):
-    for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',70,rev_labels)]:
+    for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels)]:
         wrapper = 'rustbox-hash' if name=='sum' else 'rustbox-text'
         routes = (name,'rustbox-primitives') if name=='rev' else (name,wrapper,'rustbox-primitives','rustbox-primitives')
         for arch in ('aarch64','x86_64'):
