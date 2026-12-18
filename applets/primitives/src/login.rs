@@ -37,10 +37,13 @@ impl Record<'_> {
 }
 pub(super) fn visit(
     input: &stream::Operand,
+    live: bool,
     mut session: impl FnMut(Record<'_>),
 ) -> Result<(), String> {
     records(input.open()?, |r| {
-        session(r);
+        if !live || !r.user_session() || r.pid <= 0 || Sys::session_exists(r.pid)? {
+            session(r);
+        }
         Ok(())
     })
 }
@@ -105,10 +108,9 @@ pub fn users(args: &[&[u8]]) -> Result<(), String> {
     let file = stream::login_records(name, live)?;
     let mut names = Vec::new();
     if let Some(input) = file {
-        visit(&input, |r| {
+        visit(&input, live, |r| {
             let name = r.user;
-            let pid = r.pid;
-            if r.user_session() && (!live || pid <= 0 || Sys::session_exists(pid)) {
+            if r.user_session() {
                 let end = name.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
                 names.push(name[..end].to_vec());
             }
@@ -151,7 +153,7 @@ pub fn logname(args: &[&[u8]]) -> Result<(), String> {
         && let Some(tty) = tty.strip_prefix(b"/dev/")
     {
         let mut found = None;
-        visit(&inputs[2], |r| {
+        visit(&inputs[2], false, |r| {
             let (line, name) = (r.line, r.user);
             if r.user_session() && tty == line && found.is_none() {
                 found = Some(name.to_vec());
@@ -191,11 +193,11 @@ pub fn uptime(args: &[&[u8]]) -> Result<(), String> {
     };
     let mut users = 0usize;
     if let Some(input) = stream::login_records(db, live)? {
-        visit(&input, |r| {
+        visit(&input, live, |r| {
             if r.kind == 2 && r.time > 0 {
                 elapsed = now.checked_sub(r.time);
             }
-            if r.user_session() && (!live || r.pid <= 0 || Sys::session_exists(r.pid)) {
+            if r.user_session() {
                 users += 1;
             }
         })?;

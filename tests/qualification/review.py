@@ -468,6 +468,8 @@ for name,group in sorted(rows.items()):
             regular.append('reset applies sane and preserves unrelated terminal fields before output')
             race += ' + reset never overwrites peer settings after entering output'
             fault += ' + failed reset probe, read or set and locked ECHO readback mismatch'
+    if name in ('users','who','uptime','rustbox-env','rustbox-primitives'):
+        fault += ' + failed live PID probe before any session output'
     if name in ('users','rustbox-env','rustbox-primitives'):
         regular.append('sorted live and named session listings with duplicates')
         race += ' + users readers during fragmented input and replacement after the scan'

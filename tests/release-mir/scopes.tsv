@@ -114,7 +114,7 @@ rustbox_compression	legacy_encode	Vec::new	-1
 rustbox_jq	eval_sink::{closure#11}	clone	arg0
 rustbox_primitives	pager::run::{closure#1}	open	arg0
 rustbox_primitives	match_opt::{closure#0}	rustbox_core::argmatch::format_argmatch_error	-1
-rustbox_primitives	visit	open	arg1
+rustbox_primitives	visit	open	arg2
 rustbox_primitives	kind	into_iter	-1
 rustbox_primitives	read_env0_records::{closure#0}	format_error	-1	quote_locale	-1
 rustbox_primitives	chmod::run::{closure#0}::{closure#0}	quote_locale	1	to_vec	-1

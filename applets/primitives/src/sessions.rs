@@ -244,7 +244,7 @@ pub fn pinky(args: &[&[u8]]) -> Result<(), String> {
         });
     }
     if let Some(db) = stream::login_database(UTMP, true)? {
-        visit(&db, |r| {
+        visit(&db, false, |r| {
             if !r.user_session() || !opt.operands.is_empty() && !opt.operands.contains(&r.user) {
                 return;
             }
@@ -434,9 +434,6 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
         ));
     }
     let mut render = |r: Record| {
-        if live && r.user_session() && r.pid > 0 && !Sys::session_exists(r.pid) {
-            return;
-        }
         if f(b'q') {
             if r.user_session() {
                 if count != 0 {
@@ -548,7 +545,7 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
         rows.push(row);
     };
     if let Some(db) = stream::login_database(name, live)? {
-        visit(&db, &mut render)?;
+        visit(&db, live, &mut render)?;
     }
     if f(b'q') {
         stream::confine(&[])?;

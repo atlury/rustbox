@@ -968,7 +968,7 @@ def fail_stdin_ioctl(request):
     return lambda: fail_call(nr,request)
 
 
-def fail_call(nr,stdin_ioctl=None):
+def fail_call(nr,stdin_ioctl=None,*,error=None):
     import ctypes as c
     import errno
     import struct
@@ -980,7 +980,7 @@ def fail_call(nr,stdin_ioctl=None):
     filters = []
     for i,(offset,value) in enumerate(fields):
         filters.extend([(0x20,0,0,offset),(0x15,0,2*(len(fields)-i)-1,value)])
-    filters.extend([(6,0,0,0x50000|errno.EIO),(6,0,0,0x7fff0000)])
+    filters.extend([(6,0,0,0x50000|(error or errno.EIO)),(6,0,0,0x7fff0000)])
     buf = c.create_string_buffer(b''.join(struct.pack('@HBBI',*f) for f in filters))
     prog = c.create_string_buffer(struct.pack('@HP',len(filters),c.addressof(buf)))
     libc = c.CDLL(None,use_errno=True)

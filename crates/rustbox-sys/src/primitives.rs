@@ -425,8 +425,18 @@ impl Sys {
             },
         )
     }
-    pub fn session_exists(pid: i32) -> bool {
-        pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || errno() != libc::ESRCH)
+    pub fn session_exists(pid: i32) -> Result<bool, String> {
+        if pid <= 0 {
+            return Ok(false);
+        }
+        if unsafe { libc::kill(pid, 0) } == 0 {
+            return Ok(true);
+        }
+        match errno() {
+            libc::ESRCH => Ok(false),
+            libc::EPERM => Ok(true),
+            e => Err(alloc::format!("session probe: Linux errno {e}")),
+        }
     }
     pub fn input_terminal() -> Result<Vec<u8>, i32> {
                 let mut buf = [0u8; libc::PATH_MAX as usize];

@@ -2211,7 +2211,7 @@ def error_owners(hits):
         ("rustbox_sys", "sample_proc"): {3: [1]},
         ("rustbox_sys", "check_input"): {1: ["arg0"]},
         ("rustbox_jq", "eval_sink::{closure#11}"): {4: ["arg0"]},
-        ("rustbox_primitives", "fn visit"): {1: ["arg1"]},
+        ("rustbox_primitives", "fn visit"): {1: ["arg2"]},
         ("rustbox_sys", "rewrite.rs:332:1: 332:17>::pin::{closure#0}"): {6: ["%1.1"]},
         ("rustbox_sys", "split.rs:17:1: 17:12>::contexts"): {4: ["%2.0"]},
         ("rustbox_sys", "editor.rs:12:1: 12:12>::open"): {3: ["%1.1"], 6: [3, "%1.1"]},

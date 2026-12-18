@@ -172,7 +172,9 @@ with TemporaryDirectory() as tmp:
         for marker in ('USERS '+arch+' compact 1 rustbox-env ','USERS '+arch+' full 3 rustbox-primitives ',
                        'users 0-live pass','users 1-explicit pass','users 2-split pass',
                        'users 3-truncate pass','users 2-middle pass','users 1-resume pass',
-                       'users 0-disconnect pass'):
+                       'users 0-disconnect pass','users 1-users-probe pass','users 2-who-probe pass',
+                       'users 0-uptime-probe pass','users 3-count-probe pass','users 1-denied pass',
+                       'users 2-archive-probe pass'):
             if marker not in source:
                 sys.exit('missing session listing marker '+marker)
             (root/log).write_text(source.replace(marker,marker+'X',1))

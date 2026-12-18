@@ -2,14 +2,21 @@ import Std
 namespace Checked
 
 inductive Event where
-  | live | file | openDb | visit | sort | probe | trim | save
+  | live | file | openDb | visit | sort | probe | found | absent | next | trim | save
   | name | space | newline | separator | iterate | error | done
   deriving DecidableEq
 abbrev Trace := List Event
 def keep (byte : Nat) := byte != @pad@
 def endPos (index : Nat) := index + @step@
 def source (zero one : Bool) : Trace := @source@
-def choose (active live nonpositive existsNow : Bool) : Trace := @choose@
+def start (failed : Bool) : Trace := @visit@
+def recordResult (failed : Bool) : Trace := @records@
+def whoResult (failed : Bool) : Trace := @who@
+def uptimeResult (failed : Bool) : Trace := @uptime@
+def probe (success : Bool) (err : Nat) : Trace := @probe@
+def gate (active live nonpositive existsNow failed : Bool) : Trace := @choose@
+def choose (active live nonpositive existsNow : Bool) : Trace :=
+  gate active live nonpositive existsNow false
 def scan (opened present complete : Bool) : Trace := @scan@
 def send (more sent last ended : Bool) : Trace := @send@
 
@@ -21,6 +28,19 @@ theorem endIndex (i : Nat) (h : i < 32) : endPos i = i+1 ∧ endPos i ≤ 32 := 
 
 theorem users : ∀ zero one, source zero one =
     if zero then [.live,.openDb] else if one then [.file,.openDb] else [.error] := by decide
+
+theorem visit : start true = [.error] ∧ start false = [.visit] := by decide
+theorem records : recordResult true = [.error] ∧ recordResult false = [.next] := by decide
+theorem who : whoResult true = [.error] ∧ whoResult false = [.next] := by decide
+theorem uptime : uptimeResult true = [.error] ∧ uptimeResult false = [.next] := by decide
+
+theorem session (success : Bool) (err : Nat) :
+    probe success err = if success || err == 1 then [.found]
+      else if err == 3 then [.absent] else [.error] := by
+  cases success <;> by_cases h : err = 3 <;> simp [probe,h]
+
+theorem filterSession : ∀ existsNow, gate true true false existsNow true = [.probe,.error] := by
+  decide
 
 theorem selectSession : ∀ active live nonpositive existsNow,
     choose active live nonpositive existsNow =

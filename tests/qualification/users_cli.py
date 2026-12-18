@@ -1,8 +1,9 @@
 """Live and named session databases in the disposable Linux guest."""
 from contextlib import ExitStack
 from pathlib import Path
-import fcntl, hashlib, os, resource, signal, subprocess, tempfile, termios, time
+import errno, fcntl, hashlib, os, resource, signal, subprocess, tempfile, termios, time
 import boundary
+from standard_cli import fail_call
 
 
 def check(stage,workspace,files,snapshot,record,env):
@@ -39,14 +40,14 @@ def check(stage,workspace,files,snapshot,record,env):
             cmd = [exe,*route[1:]]
             print('USERS',arch,stage.parts[1],i,exe.name,hashlib.sha256(exe.resolve().read_bytes()).hexdigest())
 
-            def test(label,data,output=b'',error=b'',args=(),**opts):
+            def test(label,data,output=b'',error=b'',args=(),command=cmd,**opts):
                 with ExitStack() as owned:
                     if data is not None:
                         with db.open('xb') as f:
                             owned.callback(db.unlink)
                             f.write(data)
                         inode = db.stat().st_ino
-                    p = subprocess.run([*cmd,*args],env=env,timeout=5,stdin=subprocess.DEVNULL,
+                    p = subprocess.run([*command,*args],env=env,timeout=5,stdin=subprocess.DEVNULL,
                                        stdout=opts.pop('stdout',subprocess.PIPE),stderr=subprocess.PIPE,**opts)
                     got = p.returncode,p.stdout or b'',p.stderr
                     intact = (not db.exists() if data is None else
@@ -64,6 +65,19 @@ def check(stage,workspace,files,snapshot,record,env):
             test('explicit',sessions,b'amy amy era gone live zed\n',args=[db])
             test('dash',None,b'amy amy era gone live zed\n',args=['--','-old'])
             test('bytes',row(b'\xff')+row(b'a\0tail')+row(b'A')+row(b'x'*32),b'A a '+b'x'*32+b' \xff\n')
+            # The first entry would be printable. An inconclusive probe
+            # for the next one must fail before publishing any result.
+            def probe(error=errno.EIO):
+                fail_call({'aarch64':129,'x86_64':62}[arch],error=error)
+            mixed = row(b'amy')+row(b'gone',pid=2147483647)
+            for name in ('users','who','uptime'):
+                command = [*cmd[:-1],name] if i else [stage/name]
+                test(name+'-probe',mixed,error=b'session probe: Linux errno 5\n',
+                     command=command,preexec_fn=probe)
+            test('count-probe',mixed,error=b'session probe: Linux errno 5\n',
+                 command=[*cmd[:-1],'who'] if i else [stage/'who'],args=['-q'],preexec_fn=probe)
+            test('denied',row(pid=os.getpid()),b'tess\n',preexec_fn=lambda:probe(errno.EPERM))
+            test('archive-probe',mixed,b'amy gone\n',args=[db],preexec_fn=probe)
             test('partial',row()[:-1],error=short)
             test('late',sessions+b'x',error=short,args=[db])
             test('sink',sessions,error=b'write: Linux errno 28\n',stdout=full)
