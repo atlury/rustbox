@@ -3,10 +3,13 @@ import sys
 
 routes = ('users','rustbox-env users','rustbox-primitives users',
           'rustbox-primitives rustbox-env users')
-labels = ('missing named-missing extra directory empty inactive live explicit dash bytes '
+options = ('short-option long-option attached help help-sink version version-sink '
+           'pair diagnostic-pair close-first diagnostic-close-first drain-first diagnostic-drain-first '
+           'nonblock diagnostic-nonblock').split()
+labels = options + ('marker literal missing named-missing extra directory empty inactive live explicit dash bytes '
           'users-probe who-probe uptime-probe count-probe denied archive-probe partial '
           'late users-read who-read uptime-read pinky-read count-read').split()
-output = 'sink space middle newline resume disconnect split truncate'.split()
+output = 'sink space middle newline named-replace resume disconnect split truncate'.split()
 dump = 'dump dump-short dump-read dump-write'.split()
 
 

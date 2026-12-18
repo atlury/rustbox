@@ -32,6 +32,7 @@ def check(stage,workspace,files,snapshot,record,env):
     with workspace(), open('/dev/full','wb') as full:
         files()
         Path('-old').write_bytes(sessions)
+        Path('-').write_bytes(row(b'literal'))
         Path('archive').write_bytes(row(b'next'))
         before = snapshot()
         for i,route in enumerate((['users'],['rustbox-env','users'],['rustbox-primitives','users'],
@@ -55,6 +56,12 @@ def check(stage,workspace,files,snapshot,record,env):
                     want = int(bool(error)),output,error
                     record('users',f'{i}-{label}',got==want and intact and snapshot()==before,(got,want))
 
+            def report(label,ok,detail):
+                record('users',f'{i}-{label}',ok and not db.exists() and snapshot()==before,detail)
+            usage = b'users [FILE]\nPrint sorted login names, once per active session.\n'
+            boundary.session_options(cmd,env,test,report,usage,full)
+            test('marker',row(),b'tess\n',args=['--'])
+            test('literal',None,b'literal\n',args=['-'])
             test('missing',None)
             test('named-missing',None,error=b'pin login database: Linux errno 2\n',args=[db])
             test('extra',None,error=b'users: extra operand\n',args=['archive','archive'])
@@ -112,6 +119,13 @@ def check(stage,workspace,files,snapshot,record,env):
                     prefix.seek(0)
                     if prefix.read()!=b'amy zed\n'[:length]:
                         raise ValueError('wrong prefix before failed output')
+
+            with tempfile.TemporaryDirectory(dir=db.parent) as tmp:
+                named = Path(tmp)/'records'
+                named.write_bytes(sessions)
+                ok,detail = boundary.pinned_replacement([*cmd,named],env,named,row(b'peer'),
+                                                        b'amy amy era gone live zed\n',b'peer\n')
+                report('named-replace',ok,detail)
 
             for label in ('resume','disconnect'):
                 with boundary.deadline(cmd) as held:

@@ -533,13 +533,13 @@ for name,group in sorted(rows.items()):
         fault += ' + utmpdump keeps complete lines on truncation or read failure and stops on write failure'
     if name in ('users','rustbox-env','rustbox-primitives'):
         regular.append('sorted live and named session listings with duplicates')
-        race += ' + users readers during fragmented input and replacement after the scan'
+        race += ' + users readers during fragmented input and replacement before and after scanning'
         fault += ' + incomplete records and failed name, space and newline writes'
         progress += ' + users resumed on input completion, EOF, output service or disconnect'
     if name in ('logname','rustbox-env','rustbox-primitives'):
         regular.append('first account for the audit UID or first active terminal session for absent or unset UID')
         race += ' + logname readers across loginuid, passwd and session file replacement'
-        fault += ' + invalid UID, failed reads, truncated sessions and failed name and newline writes'
+        fault += ' + invalid or oversized UID, pin and read errors, truncated sessions and failed name and newline writes'
         progress += ' + logname rejected all three FIFOs and resumed or failed after output service or disconnect'
     if name in sleep_cases.entries:
         regular.append('56 sleep checks across four routes')

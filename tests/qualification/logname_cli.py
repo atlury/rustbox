@@ -44,14 +44,14 @@ def check(stage,workspace,files,snapshot,record,env):
             cmd = [exe,*route[1:]]
             print('LOGNAME',arch,stage.parts[1],i,exe.name,hashlib.sha256(exe.resolve().read_bytes()).hexdigest())
 
-            def test(label,data,output=b'',error=b'',**opts):
+            def test(label,data,output=b'',error=b'',args=(),**opts):
                 with ExitStack() as owned:
                     if data is not None:
                         with db.open('xb') as f:
                             owned.callback(db.unlink)
                             f.write(data)
                         inode = db.stat().st_ino
-                    p = subprocess.run(cmd,env=env,timeout=5,stdin=opts.pop('stdin',slave),
+                    p = subprocess.run([*cmd,*args],env=env,timeout=5,stdin=opts.pop('stdin',slave),
                                        stdout=opts.pop('stdout',subprocess.PIPE),stderr=subprocess.PIPE,**opts)
                     got = p.returncode,p.stdout or b'',p.stderr
                     intact = (not db.exists() if data is None else
@@ -59,6 +59,11 @@ def check(stage,workspace,files,snapshot,record,env):
                     want = int(bool(error)),output,error
                     record('logname',f'{i}-{label}',got==want and intact and unchanged(),(got,want))
 
+            def report(label,ok,detail):
+                record('logname',f'{i}-{label}',ok and not db.exists() and unchanged(),detail)
+            boundary.session_options(cmd,env,test,report,b'logname\nPrint the login name of this session.\n',full)
+            test('extra',None,error=b'logname: extra operand\n',args=['--','--help'])
+            test('marker',row(),b'tess\n',args=['--'])
             test('missing',None,error=b'pin input: Linux errno 2\n')
             test('no-terminal',row(),error=missing,stdin=subprocess.DEVNULL)
             test('empty',b'',error=missing)
@@ -85,6 +90,12 @@ def check(stage,workspace,files,snapshot,record,env):
                 prefix.seek(0)
                 if prefix.read()!=b'tess':
                     raise ValueError('lost username before failed newline')
+
+            with ExitStack() as owned:
+                db.write_bytes(row())
+                owned.callback(db.unlink)
+                ok,detail = boundary.pinned_replacement(cmd,env,db,row(b'peer'),b'tess\n',b'peer\n',stdin=slave)
+                record('logname',f'{i}-session-replace',ok and unchanged(),detail)
 
             for label in ('replace','disconnect'):
                 with boundary.deadline(cmd) as held:
@@ -142,19 +153,33 @@ def check(stage,workspace,files,snapshot,record,env):
             cmd = [stage/route[0],*route[1:]]
             def result(label,ok,detail):
                 record('logname',f'{i}-{label}',ok and unchanged() and db.read_bytes()==row(),detail)
-            def lookup(label,data,out=b'',err=b'',fault=None,users=table,sink=False):
+            def lookup(label,data,out=b'',err=b'',fault=None,users=table,sink=False,stdin=slave):
                 uid.unlink(missing_ok=True)
                 if data is not None:
                     uid.write_bytes(data)
-                accounts.write_bytes(users)
-                p = subprocess.run(cmd,env=env,stdin=slave,timeout=5,preexec_fn=fault,
+                if users is None:
+                    accounts.unlink(missing_ok=True)
+                else:
+                    accounts.write_bytes(users)
+                p = subprocess.run(cmd,env=env,stdin=stdin,timeout=5,preexec_fn=fault,
                                    stdout=full if sink else subprocess.PIPE,stderr=subprocess.PIPE)
                 got = p.returncode,p.stdout or b'',p.stderr
                 intact = (not uid.exists() if data is None else uid.read_bytes()==data)
-                result(label,got==(int(bool(err)),out,err) and intact and accounts.read_bytes()==users,got)
+                intact &= not accounts.exists() if users is None else accounts.read_bytes()==users
+                result(label,got==(int(bool(err)),out,err) and intact,got)
             lookup('absent-id',None,b'tess\n')
             lookup('unset-id',b'4294967295',b'tess\n')
             lookup('id',b'42',b'first\n')
+            lookup('no-tty',b'42\n',b'first\n',stdin=subprocess.DEVNULL)
+            lookup('limit',b'42'+b' '*30,b'first\n')
+            lookup('zero',b'0',b'root\n',users=b'root:x:0:0:::\n')
+            lookup('overflow',b'4294967296',err=b'logname: invalid loginuid\n')
+            lookup('pin-error',b'42',err=b'pin loginuid: Linux errno 5\n',
+                   fault=lambda:fail_call(56 if arch=='aarch64' else 2))
+            lookup('skip',b'42',b'first\n',users=b'#comment\n\nskip:x:8:0:::\n'+table)
+            lookup('refill',b'42',b'first\n',users=b'#'+b'x'*65531+b'\n'+table)
+            lookup('account-missing',b'42',err=b'pin input: Linux errno 2\n',users=None)
+            lookup('unused-account',b'4294967295\n',b'tess\n',users=None)
             lookup('max-id',b'4294967294',b'last\n',users=b'last:x:4294967294:0:::')
             lookup('unknown-id',b'44',err=missing)
             lookup('bad-id',b'42x',err=b'logname: invalid loginuid\n')
@@ -175,15 +200,5 @@ def check(stage,workspace,files,snapshot,record,env):
                 result(label+'-fifo',ok,got)
             uid.write_bytes(b'42')
             for path,label,new in ((uid,'id',b'43'),(accounts,'account',table.replace(b'first',b'other'))):
-                with boundary.pinned(cmd,env,path) as (file,task):
-                    replacement = path.with_suffix('.new')
-                    replacement.write_bytes(new)
-                    replacement.replace(path)
-                    peer = subprocess.run(cmd,env=env,capture_output=True,timeout=4)
-                    file.close()
-                    out,err = task.communicate()
-                    got = task.returncode,out,err
-                    other = peer.returncode,peer.stdout,peer.stderr
-                    ok = got==(0,b'first\n',b'') and other==(0,b'other\n',b'') and path.read_bytes()==new
-                    result(label+'-replace',ok,(got,other))
+                result(label+'-replace',*boundary.pinned_replacement(cmd,env,path,new,b'first\n',b'other\n'))
                 uid.write_bytes(b'42')

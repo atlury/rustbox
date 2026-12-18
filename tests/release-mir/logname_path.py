@@ -20,7 +20,8 @@ def extract(c):
     require('::Some(move _13)' in select[7][0],True)
     require(select[8][1],'(*_17) = move _12;')
     p = c['logname']
-    for pc,call in [(15,'::input_terminal()'),(18,'login_inputs(const login::UTMP)'),
+    for pc,call in [(0,'options(move _1, move _5, const false, move _6)'),(4,'::info('),
+                    (13,'::is_empty(move _18)'),(15,'::input_terminal()'),(18,'login_inputs(const login::UTMP)'),
                     (21,'login_uid(move _99)'),(29,'login_file(move _39)'),(32,'::open(move _42)'),
                     (41,'::next(move _49, const 10_u8'),(48,'lookup_uid_in_passwd(move _55, copy _33)'),
                     (63,'const b"/dev/"'),(65,'login_file(move _76)'),(68,'visit::<')]:
@@ -29,8 +30,12 @@ def extract(c):
         require('write_fd(const 1_i32,' in p[pc][-1],True)
     for pc in (53,80):
         require(r'const b"\n"' in p[pc][0] and p[pc][-1].startswith('_0 = '),True)
-    for pc in (22,27,33,38,45,54,69,74,81):
+    for pc in (5,10,22,27,33,38,45,54,69,74,81):
         require('::from_residual(' in p[pc][-1],True)
+    require(p[57],['goto -> bb41;'])
+    inputs = c['sources']
+    require('_14 = [move _15, move _17, move _19];' in inputs[10],True)
+    require('::push(move _30, move _28)' in inputs[17][-1] and 'for_streams(move _33,' in inputs[22][-1],True)
     uid = c['audit']
     require('read_limited(move _18, const 32_usize)' in uid[11][-1],True)
     require('parse_loginuid(' in uid[25][-1] and '::ok_or_else' in uid[27][-1],True)
@@ -38,8 +43,10 @@ def extract(c):
     return dict(
         tag=tag,
         pick=project(select,{1:'active',3:'same',5:'vacant'},{6:'copyName',8:'save'}),
-        # Select the exhausted arm of the three-element iterator.
-        setup=project(c['sources'],{2:'bad',13:0,24:'denied'},{0:'pin',4:'inputs',22:'confine'},0,
+        entry=project(p,{2:'bad',8:'failed',9:'printed',14:'empty'},{0:'options',4:'info'},0,
+                      {5:'[.failure]',10:'[.failure]',12:'[.done]',15:'[.terminal]',16:'[.failure]'}),
+        descriptor=project(inputs,{13:'more',16:'pinned'},{17:'includeFd'},13,{12:'[.next]',22:'[.confine]'}),
+        setup=project(inputs,{2:'bad',13:0,24:'denied'},{0:'pin',4:'inputs',22:'confine'},0,
                       {5:'[.failure]',25:'[.ready]',26:'[.failure]'}),
         fileOK=project(c['regular'],{2:'bad',7:'nonregular'},{},0,{5:'false',8:'false',10:'true'}),
         auditID=project(uid,{0:'present',4:'bad',10:'denied',16:'failed',22:'unset'},
@@ -62,11 +69,19 @@ def validate(arch,files,out):
     code,_ = group(inputs,None,'ConsoleTools',len(targets),__name__,targets.__contains__)
     system, = [p for p in files if p.name.startswith('rustbox_sys-')]
     extra,hits = group([*inputs,system],None,'LognameSources',3,__name__)
-    verify(arch,out,'LognamePath',dict(code,**extra),hits,extract,'session',changes)
+    verify(arch,out,'LognamePath',dict(code,**extra),hits,extract,'options',changes)
     return hits
 
 
 changes = (
+    ('logname',2,'1: bb5','1: bb4','entry true false false true = [.options,.failure]'),
+    ('logname',8,'1: bb10','1: bb9','entry false true true true = [.options,.info,.failure]'),
+    ('logname',9,'bb12','bb13','entry false false true true = [.options,.info,.done]'),
+    ('logname',14,'bb16','bb15','entry false false false false = [.options,.info,.failure]'),
+    ('logname',14,'bb15','bb16','entry false false false true = [.options,.info,.terminal]'),
+    ('sources',13,'1: bb14','1: bb15','descriptor true false = [.next]'),
+    ('sources',16,'1: bb17','1: bb19','descriptor true true = [.includeFd,.next]'),
+    ('sources',16,'0: bb19','0: bb17','descriptor true false = [.next]'),
     ('session',0,'7: bb1','8: bb1','activeUser 7 false = true'),
     ('loginArg',1,'bb11','bb2','pick false true true = []'),
     ('loginArg',3,'bb10','bb4','pick true false true = []'),

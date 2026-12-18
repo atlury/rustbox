@@ -62,6 +62,7 @@ def extract(c):
     fd, = re.findall(r'const (\d+)_i32',c['dumpArg'][write][-1])
 
     p = c['users']
+    require('options(move _1, move _5, const false, move _6)' in p[0][-1] and '::info(' in p[4][-1],True)
     require(p[14][0],'_19 = PtrMetadata(copy _17);')
     require(p[17][-2],'_66 = const false;')
     require(p[18][:2],['_21 = const login::UTMP;','_66 = const true;'])
@@ -70,13 +71,15 @@ def extract(c):
     for pc,op in ((27,'visit::<'),(35,'::sort_unstable('),(41,'::next('),
                   (45,'write_fd(const 1_i32, move _54)'),(54,'write_fd(const 1_i32, move _59)')):
         require(op in p[pc][-1],True)
-    for pc in (24,31,49,58):
+    for pc in (5,10,24,31,49,58):
         require('_0 = ' in p[pc][-1] and '::from_residual(' in p[pc][-1],True)
     require(p[48][0],'_61 = Add(copy _50, const 1_usize);')
     require(p[51][0],'_60 = Eq(move _61, move _62);')
     require('const b"\\n"' in p[52][0] and 'const b" "' in p[53][0],True)
     require(p[57][-1],'goto -> bb41;')
     return dict(pad=pad,step=step,**framing(c['records'],callback),
+        entry=project(p,{2:'bad',8:'failed',9:'printed'},{0:'parse',4:'info'},0,
+                      {5:'[.error]',10:'[.error]',12:'[.done]',13:'[.next]'}),
         visit=project(c['visit'],{2:'failed'},{4:'visit',5:'error'},2),
         records=propagate('records',callback+2),
         who=propagate('who',99),uptime=propagate('uptime',50),pinky=propagate('pinky',87),
@@ -114,6 +117,10 @@ def validate(arch,files,out):
 
 
 changes = (
+    ('users',2,'1: bb5','1: bb4','entry true false false = [.parse,.error]'),
+    ('users',8,'1: bb10','1: bb9','entry false true true = [.parse,.info,.error]'),
+    ('users',9,'bb12','bb13','entry false false true = [.parse,.info,.done]'),
+    ('users',9,'bb13','bb12','entry false false false = [.parse,.info,.next]'),
     ('records',(1,0),'0_usize','1_usize','reset = 0'),
     ('records',6,'bb9','bb8','frame 1 0 true = [.read,.error]'),
     ('records',8,'bb15','bb11','frame 0 1 false = [.read,.advance]'),

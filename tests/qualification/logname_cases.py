@@ -1,11 +1,13 @@
 """Require both login sources and their installed executable on each route."""
 import sys
+from users_cases import options
 
 routes = ('logname','rustbox-env logname','rustbox-primitives logname',
           'rustbox-primitives rustbox-env logname')
-labels = ('missing no-terminal empty inactive unnamed other match end first width bytes '
-          'partial late read sink newline replace disconnect').split()
-accounts = ('absent-id unset-id id max-id unknown-id bad-id empty-id long-id id-read account-read '
+labels = options + ('extra marker missing no-terminal empty inactive unnamed other match end first width bytes '
+                    'partial late read sink newline session-replace replace disconnect').split()
+accounts = ('absent-id unset-id id no-tty limit zero overflow pin-error skip refill account-missing '
+            'unused-account max-id unknown-id bad-id empty-id long-id id-read account-read '
             'account-sink id-fifo account-fifo session-fifo id-replace account-replace').split()
 
 

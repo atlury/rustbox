@@ -41,20 +41,35 @@ def deadline(cmd):
 
 
 @contextmanager
-def pinned(cmd,env,path,fault=None):
+def pinned(cmd,env,path,fault=None,*,stdin=None):
     # O_PATH does not break a Linux write lease. Reopening for read does.
     old = signal.pthread_sigmask(signal.SIG_BLOCK,{signal.SIGIO})
     try:
         with deadline(cmd) as stack:
             file = stack.enter_context(path.open('r+b'))
             fcntl.fcntl(file,fcntl.F_SETLEASE,fcntl.F_WRLCK)
-            task = stack.enter_context(subprocess.Popen(cmd,env=env,preexec_fn=fault,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+            task = stack.enter_context(subprocess.Popen(cmd,env=env,stdin=stdin,preexec_fn=fault,
+                                                        stdout=subprocess.PIPE,stderr=subprocess.PIPE))
             stack.callback(task.kill)
             if not signal.sigtimedwait({signal.SIGIO},4):
                 raise TimeoutError(('missing lease break',cmd,task.poll()))
             yield file,task
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK,old)
+
+
+def pinned_replacement(cmd,env,path,new,old_output,new_output,*,stdin=None):
+    with pinned(cmd,env,path,stdin=stdin) as (file,task):
+        replacement = path.with_suffix('.new')
+        replacement.write_bytes(new)
+        replacement.replace(path)
+        peer = subprocess.run(cmd,env=env,stdin=stdin,capture_output=True,timeout=4)
+        file.close()
+        out,err = task.communicate()
+        got = task.returncode,out,err
+        other = peer.returncode,peer.stdout,peer.stderr
+        ok = got==(0,old_output,b'') and other==(0,new_output,b'') and path.read_bytes()==new
+        return ok,(got,other)
 
 
 def fifo_readers(cmd,path,env,stdin=None):
@@ -211,6 +226,21 @@ def partial(cmd,data,env,fault,reference):
 
 def schedules(emits):
     return ('pair','close-first','drain-first','nonblock') if emits else ('pair',)
+
+
+def session_options(cmd,env,test,report,usage,full):
+    """users and logname share the empty option table and standard information flags."""
+    test('short-option',None,error=b'unknown short option\n',args=['-?'])
+    test('long-option',None,error=b'unknown long option\n',args=['--bogus','--help'])
+    test('attached',None,error=b'unexpected option argument\n',args=['--help=x'])
+    for flag,out in [('help',usage),('version',b'Rustbox 0.1.0\n')]:
+        test(flag,None,out,args=['x','y','--'+flag[0],'-x'])
+        test(flag+'-sink',None,error=b'write: Linux errno 28\n',args=['--'+flag],stdout=full)
+    for order,n in zip(schedules(True),(28,32,32,11),strict=True):
+        ok,bad = paired(cmd+['--version'],b'',env,1,True,order)
+        report(order,ok==[0,b'Rustbox 0.1.0\n',b''] and bad==[1,b'',f'write: Linux errno {n}\n'.encode()],(ok,bad))
+        ok,bad = paired(cmd+['-x'],b'',env,2,True,order)
+        report('diagnostic-'+order,ok==[1,b'',b'unknown short option\n'] and bad==[1,b'',b''],(ok,bad))
 
 
 def exercise(stage, workspace, files, snapshot, run, record, env):

@@ -210,6 +210,8 @@ with TemporaryDirectory() as tmp:
                 (root/item.name).symlink_to(item)
         source = (sweep/log).read_text()
         for marker in ('USERS '+arch+' compact 1 rustbox-env ','USERS '+arch+' full 3 rustbox-primitives ',
+                       'users 1-literal pass','users 0-help-sink pass','users 2-diagnostic-close-first pass',
+                       'users 3-named-replace pass',
                        'users 0-live pass','users 1-explicit pass','users 2-split pass',
                        'users 3-truncate pass','users 2-middle pass','users 1-resume pass',
                        'users 0-disconnect pass','users 1-users-probe pass','users 2-who-probe pass',
@@ -229,6 +231,8 @@ with TemporaryDirectory() as tmp:
                 (root/item.name).symlink_to(item)
         source = (sweep/log).read_text()
         for marker in ('LOGNAME '+arch+' compact 1 rustbox-env ','LOGNAME '+arch+' full 3 rustbox-primitives ',
+                       'logname 0-session-replace pass','logname 1-refill pass','logname 2-pin-error pass',
+                       'logname 3-limit pass','logname 0-extra pass','logname 3-diagnostic-nonblock pass',
                        'logname 0-late pass','logname 1-first pass','logname 2-newline pass',
                        'logname 3-replace pass','logname 3-disconnect pass','logname 2-read pass',
                        'logname 0-id-read pass','logname 1-account-read pass','logname 2-long-id pass',

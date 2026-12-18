@@ -4,18 +4,25 @@ namespace Checked
 inductive Op where
   | copyName | save | account | missing | strip | scan | failure | writeName | newline
   | pin | inputs | check | openFile | read | parse | fallback | next | confine | ready
+  | options | info | done | terminal | includeFd
   deriving DecidableEq
 abbrev Trace := List Op
 def activeUser (kind : Int) (empty : Bool) := if kind == @tag@ then !empty else false
 def pick (active same vacant : Bool) : Trace := @pick@
 def lookup (uid tty devPath regular complete found sent : Bool) : Trace := @lookup@
 
+def entry (bad failed printed empty : Bool) : Trace := @entry@
 def setup (bad denied : Bool) : Trace := @setup@
+def descriptor (more pinned : Bool) : Trace := @descriptor@
 def fileOK (bad nonregular : Bool) : Bool := @fileOK@
 def auditID (present bad denied failed unset : Bool) : Trace := @auditID@
 def source (failed bad : Bool) : Trace := @source@
 def accountFile (failed denied : Bool) : Trace := @accountFile@
 def accountRow (failed more matched sent : Bool) : Trace := @accountRow@
+
+theorem options : ∀ bad failed printed empty, entry bad failed printed empty =
+    if bad then [.options,.failure] else [.options,.info,
+    if failed then .failure else if printed then .done else if empty then .terminal else .failure] := by decide
 
 theorem session (kind : Int) (empty : Bool) :
     activeUser kind empty = (decide (kind = 7) && !empty) := by
@@ -32,7 +39,10 @@ theorem logname : ∀ uid tty devPath regular complete found sent,
       if !found then [.strip,.scan,.missing] else
       [.strip,.scan,.writeName,if sent then .newline else .failure] := by decide
 
--- Assume the three-element pin iterator runs to exhaustion.
+theorem pins : ∀ more pinned, descriptor more pinned =
+    if !more then [.confine] else if pinned then [.includeFd,.next] else [.next] := by decide
+
+-- The three-element array iterator removes one candidate on each step.
 theorem sources : ∀ bad denied, setup bad denied =
     if bad then [.pin,.failure] else [.pin,.inputs,.confine,if denied then .failure else .ready] := by decide
 
@@ -53,6 +63,29 @@ theorem account : ∀ failed denied, accountFile failed denied =
 theorem row : ∀ failed more matched sent, accountRow failed more matched sent =
     if failed then [.failure] else if !more then [.missing] else if !matched then [.next]
     else [.writeName,if sent then .newline else .failure] := by decide
+
+-- A row contains its matching name or none. The final read may fail.
+-- Count calls to Records::next, including the terminal read when reached.
+def scan (failed : Bool) : List (Option Nat) → Nat × Option Nat × Trace
+  | [] => (1, none, accountRow failed false false true)
+  | name :: rest =>
+    let step := accountRow false true name.isSome true
+    if step == [.next] then
+      let (n, result) := scan failed rest
+      (n+1, result)
+    else (1, name, step)
+
+theorem accounts (rows : List (Option Nat)) (failed : Bool) :
+    (scan failed rows).1 ≤ rows.length + 1 ∧
+    (scan failed rows).2 =
+      match rows.findSome? id with
+      | some n => (some n, [.writeName,.newline])
+      | none => (none, [if failed then .failure else .missing]) := by
+  induction rows with
+  | nil => cases failed <;> simp [scan, row]
+  | cons name rest ih =>
+    cases name <;> simp [scan, row, List.findSome?, ih.2]
+    exact ih.1
 
 def choice (prior : Option Nat) (r : Bool × Bool × Nat) : Option Nat :=
   if pick r.1 r.2.1 prior.isNone == [.copyName,.save] then some r.2.2 else prior

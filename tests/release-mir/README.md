@@ -2602,7 +2602,8 @@ For a positive PID, the result distinguishes success and permission
 denial from absence and other errors. The shared callback propagates
 an unexpected error through the record loop. The caller checks cover
 `users`, `who` and `uptime` before any listing is published.
-For `users`, the reader also projects file selection, trimming, collection,
+For `users`, the reader also projects argument and information handling,
+file selection, trimming, collection,
 sort entry and one output iteration. The active record predicate comes
 from the [terminal login check](#terminal-login-fallback).
 
@@ -2616,12 +2617,12 @@ step. A read error stops immediately. EOF succeeds only at a record
 boundary. The caller checks include `pinky` and the direct return of the
 `utmpdump` write result through the callback.
 
-The [22 theorems](UsersPath.lean.in) include preservation of duplicate
+The [23 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 38 individual changes, including accepting
+the loop. Each target rejects 42 individual changes, including accepting
 an unexpected probe error as a live session, dropping a permission-denied
 session, continuing after a failed scan and ignoring a failed separator.
 
@@ -2638,13 +2639,19 @@ an atomic filesystem snapshot.
 
 The [reader](logname_path.py) projects three ConsoleTools graphs and
 [three source graphs](LognameSources.mir.in) for `logname`. The
-[twelve theorems](LognamePath.lean.in) cover confinement after input
-selection, regular-file checks before reopening, and the absent and
-unset branches of the audit ID lookup. Setup assumes the three-element
-pin iterator runs to exhaustion. A failed ID read or parse must stop
-lookup. One account step distinguishes a failed read, EOF, a skipped
-record and a match. These claims assume the results of the reader,
-parser, comparisons and system calls.
+[15 theorems](LognamePath.lean.in) cover argument rejection and information
+returns before lookup, inclusion of each available pin before confinement,
+regular-file checks before reopening, and the absent and unset branches
+of the audit ID lookup. Assume the array iterator yields each of the
+three candidates once. A failed ID read or parse must stop lookup.
+
+Each account step distinguishes a failed read, EOF, a skipped record
+and a match. Induction over the row results proves first-match selection
+and a bound of one more request than the number of rows. A match ends
+the search before a later fault. Without a match the final read decides
+between failure and absence. This assumes the record, parser, comparison
+and system call contracts. The [record reader](rev_path.py) checks the
+same refill, delimiter and buffer consumption paths used by `rev`.
 
 The terminal checks require type 7, a nonempty name, a matching line
 and an empty result slot. A failed
@@ -2658,8 +2665,8 @@ rule preserves a saved name and agrees with taking the first active
 matching record. Two independent folds return the first matches for
 their respective sequences. This assumes separate state and does not
 establish filesystem isolation, snapshot consistency or scheduling
-progress. Each target rejected 30 changed paths, including ignoring an
-audit read error, accepting a nonregular input, overwriting the first
+progress. Each target rejected 38 changed paths, including skipping a
+pin, accepting extra operands, ignoring an audit read error, accepting a nonregular input, overwriting the first
 match, accepting a truncated scan and following a failed write with a
 newline.
 

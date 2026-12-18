@@ -3,11 +3,12 @@ namespace Checked
 
 inductive Event where
   | live | file | openDb | visit | sort | probe | found | absent | next | trim | save
-  | name | space | newline | separator | iterate | error | done | read | truncated | advance
+  | name | space | newline | separator | iterate | error | done | read | truncated | advance | parse | info
   deriving DecidableEq
 abbrev Trace := List Event
 def keep (byte : Nat) := byte != @pad@
 def endPos (index : Nat) := index + @step@
+def entry (bad failed printed : Bool) : Trace := @entry@
 def source (zero one : Bool) : Trace := @source@
 def start (failed : Bool) : Trace := @visit@
 def recordResult (failed : Bool) : Trace := @records@
@@ -31,6 +32,10 @@ theorem nonSpace (b : Nat) : keep b = decide (b ≠ 32) := by
 theorem endIndex (i : Nat) (h : i < 32) : endPos i = i+1 ∧ endPos i ≤ 32 := by
   unfold endPos
   omega
+
+theorem options : ∀ bad failed printed, entry bad failed printed =
+    if bad then [.parse,.error] else [.parse,.info,
+    if failed then .error else if printed then .done else .next] := by decide
 
 theorem users : ∀ zero one, source zero one =
     if zero then [.live,.openDb] else if one then [.file,.openDb] else [.error] := by decide
@@ -120,10 +125,10 @@ theorem duplicates (live : Bool) (rows : List Session) (sorted : List (List UInt
   rw [← listing]
   exact sortPerm.count_eq name
 
-theorem independent (old fresh : List Session) :
-    (collected true old, collected true fresh) =
-    ((old.filter (eligible true)).map Session.trimmed,
-     (fresh.filter (eligible true)).map Session.trimmed) := by rw [listing,listing]
+theorem independent (live peer : Bool) (old fresh : List Session) :
+    (collected live old, collected peer fresh) =
+    ((old.filter (eligible live)).map Session.trimmed,
+     (fresh.filter (eligible peer)).map Session.trimmed) := by rw [listing,listing]
 
 -- One iteration consumes one element before re-entering the iterator.
 def drain : Nat → Trace
