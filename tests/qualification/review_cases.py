@@ -180,6 +180,8 @@ with TemporaryDirectory() as tmp:
                        'host 2-resolv.conf-read pass','nslookup 3-resolv.conf-fifo pass',
                        'who 0-hosts-replace pass','wget 3-resolv.conf-replace pass',
                        'ADDRESS 0 literal pass','ADDRESS 1 local pass','ADDRESS 2 retry pass','ADDRESS 3 tcp pass'),
+            'uptime': ('UPTIME '+arch+' compact 1 rustbox-env ','uptime 3-stale pass',
+                       'uptime 0-future pass','uptime 2-archive-stale pass','uptime 1-archive-future pass'),
             'utmpdump': ('UTMPDUMP '+arch+' compact 1 rustbox-primitives ','utmpdump 0-stdin pass',
                          'utmpdump 1-dash pass','utmpdump 1-same pass','utmpdump 0-replace pass',
                          'utmpdump 0-read pass','utmpdump 1-partial pass','utmpdump 0-resume pass',

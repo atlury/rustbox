@@ -274,6 +274,7 @@ primitive_cases.check(sweep,binaries)
 primitive_cases.slots(sweep,binaries)
 users_cases.check(sweep,binaries)
 users_cases.check_dump(sweep,binaries)
+users_cases.check_uptime(sweep,binaries)
 terminal_cases.check(sweep,binaries)
 sleep_cases.check(sweep,binaries)
 compression_cases.check(sweep,binaries)
@@ -536,6 +537,8 @@ for name,group in sorted(rows.items()):
     if name in ('users','who','uptime','pinky','logname','rustbox-env','rustbox-primitives'):
         regular.append('ignored login records with only ASCII whitespace in the user field')
         fault += ' + late session read failure before buffered output'
+    if name in ('uptime','rustbox-env','rustbox-primitives'):
+        regular.append('kernel uptime despite stale or future boot records, file timestamps for explicit paths')
     if name in ('utmpdump','rustbox-primitives'):
         regular.append('native utmp records in UTC from stdin and named files')
         race += ' + utmpdump pinned file replacement and independent blocked readers'

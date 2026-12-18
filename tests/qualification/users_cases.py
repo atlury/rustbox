@@ -21,6 +21,11 @@ def check(sweep,binaries):
     verify(sweep,binaries,'users','session listing',cases)
 
 
+def check_uptime(sweep,binaries):
+    checks = 'empty stale archive-stale future archive-future'.split()
+    verify(sweep,binaries,'uptime','uptime',[(r.split()[0].replace('users','uptime'),checks) for r in routes])
+
+
 def check_dump(sweep,binaries):
     checks = options + ('empty stdin dash full-fields named unused missing directory extra same short prefix '
                         'stat read partial data-pair data-close-first data-drain-first data-nonblock '

@@ -49,6 +49,28 @@ def who_paths(code,row):
                               {10:'space',12:'trim',13:'name',14:'save'},0,{17:'[.next]'}))
 
 
+def uptime_paths(code,row):
+    require(code[17][-2],'_165 = const false;')
+    require(code[18][:2],['_22 = const login::UTMP;','_165 = const true;'])
+    require(code[20][0],'_17 = copy _165;')
+    require('switchInt(copy _17)' in code[35][-1],True)
+    require('::clock_boottime_timespec(' in code[36][-1],True)
+    require('::None;' in code[40][0],True)
+    require(code[48][2:6],['_58 = &_17;','_59 = &mut _42;','_60 = &_30;','_61 = &mut _46;'])
+    require(row[0][:2],['_11 = no_retag copy ((*_1).0: &bool);','_3 = copy (*_11);'])
+    require(row[1][0],'_4 = copy (_2.0: i16);')
+    require(row[2][:2],['_6 = copy (_2.1: i64);','_5 = Gt(copy _6, const 0_i64);'])
+    require('::checked_sub(move _8, move _6)' in row[3][-1],True)
+    require('((*_1).1: &mut core::option::Option<i64>)' in row[4][0],True)
+    require(row[4][1],'(*_13) = move _7;')
+    require('::user_session(' in row[6][-1],True)
+    require(row[8][-2],'(*_14) = Add(copy (*_15), const 1_usize);')
+    return dict(
+        operand=project(code,{14:('zero',0,1),16:'one'},{17:'file',18:'live'},14,{15:'[.error]',20:'[]'}),
+        initial=project(code,{35:'live'},{36:'clock',40:'absent'},35,{41:'[.openDb]'}),
+        boot=project(row,{0:'live',1:('boot',2,0),2:'positive',7:'active'},{3:'subtract',4:'save',8:'count'}))
+
+
 def extract(c):
     take = c['selectSession']
     require(take[0][0],'_3 = copy (_2.6: &[u8]);')
@@ -77,8 +99,8 @@ def extract(c):
         code = c[name]
         require('::from_residual(' in code[pc+2][-1],True)
         return project(code,{pc:'failed'},{pc+2:'error'},pc,{pc+1:'[.next]'})
-    for name,pc,flag in [('who',105,'_180'),('uptime',48,'_163')]:
-        require('visit::<' in c[name][pc][-1] and ', move '+flag+', move' in c[name][pc][-1],True)
+    for name,pc,flag in [('who',105,'move _180'),('uptime',48,'copy _17')]:
+        require('visit::<' in c[name][pc][-1] and ', '+flag+', move' in c[name][pc][-1],True)
     require('visit::<' in c['pinky'][85][-1] and 'const false' in c['pinky'][85][-1],True)
     require('_0 = records::<' in c['dump'][29][-1],True)
     require('::from_residual(' in c['dump'][30][-1],True)
@@ -87,7 +109,7 @@ def extract(c):
 
     require('session_input(move _23, copy _180)' in c['who'][98][-1],True)
     require('session_input(const sessions::UTMP, const true)' in c['pinky'][78][-1],True)
-    require('login_records(move _21, copy _163)' in c['uptime'][41][-1],True)
+    require('login_records(move _22, copy _17)' in c['uptime'][41][-1],True)
     db,login = c['sessionInput'],c['loginRecords']
     require('database_input(move _1, copy _2,' in db[0][-1],True)
     require('Operand::regular_size(move _10)' in db[8][-1],True)
@@ -120,6 +142,7 @@ def extract(c):
     require(p[57][-1],'goto -> bb41;')
     return dict(pad=pad,step=step,**framing(c['records'],callback),
         **who_paths(c['who'],c['whoArg']),
+        **uptime_paths(c['uptime'],c['uptimeArg']),
         pinflags=pinflags,flags=flags,mask=mask,kind=kind,
         metadata=project(stat,{11:'failed'},{9:'stat',13:'error',16:'next'},9),
         connect=project(reopen,{3:'failed'},{0:'descriptor',5:'error',6:'next'}),
@@ -148,7 +171,7 @@ def extract(c):
 
 def validate(arch,files,out):
     inputs = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn users(' in p.read_text()]
-    names = {'users','records','who','whoArg','uptime','pinky','dump','dumpArg'}
+    names = {'users','records','who','whoArg','uptime','uptimeArg','pinky','dump','dumpArg'}
     code,hits = group(inputs,arch,'ConsoleTools',len(names),__name__,names.__contains__)
     more,closures = group(inputs+[p for p in files if p.name.startswith('rustbox_sys-')],None,'UsersPath',7,__name__)
     platform = {'session','pinFile','size','reopen'}
@@ -222,6 +245,15 @@ changes = (
     ('filterSession',7,'bb10','bb9','gate true true false true true = [.probe,.error]'),
     ('visit',2,'bb5','bb4','start true = [.error]'),
     ('who',107,'bb109','bb108','whoResult true = [.error]'),
+    ('uptime',14,'0: bb18','0: bb17','operand true false = [.live]'),
+    ('uptime',16,'bb15','bb17','operand false false = [.error]'),
+    ('uptime',35,'bb36','bb40','initial true = [.clock,.openDb]'),
+    ('uptime',35,'bb40','bb36','initial false = [.absent,.openDb]'),
+    ('uptimeArg',0,'bb6','bb1','visitBoot true true true false = []'),
+    ('uptimeArg',0,'bb1','bb6','visitBoot false true true false = [.subtract,.save]'),
+    ('uptimeArg',1,'2: bb2','3: bb2','visitBoot false true true false = [.subtract,.save]'),
+    ('uptimeArg',2,'bb6','bb3','visitBoot false true false false = []'),
+    ('uptimeArg',7,'bb9','bb8','visitBoot true false false false = []'),
     ('uptime',50,'bb52','bb51','uptimeResult true = [.error]'),
     ('session',6,'bb7','bb8','probe false 5 = [.error]'),
     ('session',6,'bb8','bb7','probe false 1 = [.found]'),

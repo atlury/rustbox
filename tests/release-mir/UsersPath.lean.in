@@ -2,7 +2,7 @@ import Std
 namespace Checked
 
 inductive Event where
-  | mine | terminal | pin | descriptor | stat | sessions | streams
+  | clock | subtract | count | mine | terminal | pin | descriptor | stat | sessions | streams
   | live | file | openDb | visit | sort | probe | found | absent | next | trim | save
   | name | space | newline | separator | iterate | error | done | read | truncated | advance | parse | info
   deriving DecidableEq
@@ -24,6 +24,9 @@ def source (zero one : Bool) : Trace := @source@
 def start (failed : Bool) : Trace := @visit@
 def recordResult (failed : Bool) : Trace := @records@
 def whoResult (failed : Bool) : Trace := @who@
+def operand (zero one : Bool) : Trace := @operand@
+def initial (live : Bool) : Trace := @initial@
+def visitBoot (live boot positive active : Bool) : Trace := @boot@
 def uptimeResult (failed : Bool) : Trace := @uptime@
 def pinkyResult (failed : Bool) : Trace := @pinky@
 def dumpStart (failed : Bool) : Trace := @dump@
@@ -99,6 +102,23 @@ theorem whoArg : ∀ mine different quick active first,
     else [] := by decide
 
 theorem who : whoResult true = [.error] ∧ whoResult false = [.next] := by decide
+theorem uptimeSource : (∀ zero one, operand zero one =
+    [if zero then .live else if one then .file else .error]) ∧
+    (∀ live, initial live = [if live then .clock else .absent,.openDb]) := by decide
+theorem uptimeArg : ∀ live boot positive active, visitBoot live boot positive active =
+    (if !live && boot && positive then [.subtract,.save] else []) ++
+    (if active then [.count] else []) := by decide
+
+def observeBoot (now : Int) (live : Bool) (elapsed : Option Int) (r : Bool × Int) :=
+  if (visitBoot live r.1 (decide (r.2 > 0)) false).contains .save then some (now - r.2)
+  else elapsed
+
+theorem liveClock (now : Int) (clock : Option Int) (rows : List (Bool × Int)) :
+    rows.foldl (observeBoot now true) clock = clock := by
+  induction rows with
+  | nil => rfl
+  | cons row rest ih => simpa [observeBoot,uptimeArg] using ih
+
 theorem uptime : uptimeResult true = [.error] ∧ uptimeResult false = [.next] := by decide
 theorem pinky : pinkyResult true = [.error] ∧ pinkyResult false = [.next] := by decide
 theorem dump : dumpStart true = [.error] ∧ dumpStart false = [.visit] := by decide

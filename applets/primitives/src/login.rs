@@ -208,7 +208,7 @@ pub fn uptime(args: &[&[u8]]) -> Result<(), String> {
     let mut users = 0usize;
     if let Some(input) = stream::login_records(db, live)? {
         visit(&input, live, |r| {
-            if r.kind == 2 && r.time > 0 {
+            if !live && r.kind == 2 && r.time > 0 {
                 elapsed = now.checked_sub(r.time);
             }
             if r.user_session() {
