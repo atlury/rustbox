@@ -2594,6 +2594,24 @@ checks cover actual dispatch, formatting, partial changes and later
 writers. These checks leave arbitrary batches open. They cannot make
 a read-modify-write atomic or force a device to drain.
 
+### Implicit time inputs
+
+[ZonePath](zone_path.py) follows the two constant mode arguments through
+the pinned input selector. For configuration, the only route to a
+readable open requires successful metadata and a regular file on the
+same operand. Stream mode bypasses that test. The [graphs](ZonePath.mir.in)
+also cover the date environment lookup and the release of the selected
+zone buffer. The shared environment and inherited environment paths
+agree on UTC fallback when no `TZ` is set and loading fails.
+
+Both architectures check [seven theorems](ZonePath.lean.in) and reject
+13 mutations. These include admitting a FIFO, accepting failed metadata,
+switching the two modes and losing either buffer release. The check assumes
+kernel pin identity, stable descriptor ownership, returning metadata
+operations and the [session descriptor model](#session-listings).
+The [installed cases](../qualification/README.md#implicit-time-inputs)
+also exercise the locale archive and deliberate batch streams.
+
 ### Session listings
 
 The [users reader](users_path.py) checks the ConsoleTools entries, the

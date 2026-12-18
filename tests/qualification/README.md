@@ -990,6 +990,31 @@ also compare ordinary results against a bitwise CRC, zlib and hashlib.
 Only the length paths have been reviewed for these other callers.
 All four decisions remain open for `cksum` and the SHA-2 names.
 
+### Implicit time inputs
+
+Run [the timezone suite](zone_cli.py) with `--zone-inputs` in the
+disposable guest. The [reader](zone_cases.py) requires 64 results per
+installation, including each direct and dispatch route. Without `TZ`,
+a FIFO at `/etc/localtime` must have no reader. A nonblocking writer
+detects and releases an incorrect reader. Check UTC fallback against
+`TZ=UTC0` or, for `uptime`, bracket the invocation with the guest clock.
+Preserve the FIFO identity and workspace.
+
+At `32d951c4`, 208 probes connected through `who`, `uptime`, `pinky`,
+`find -daystart`, `date`, `stat`, `ls`, `dir`, `vdir`, `du`, `touch`,
+`pr`, `cal` and `ncal`. Another 16 connected to the locale archive when
+`date` formatted a locale-dependent field. At `3ca50500`, all 224
+rejected the implicit pipe before opening it. A missing or unusable
+zone retains the existing UTC fallback. A missing locale retains the
+built-in formatting. These checks do not establish correct interpretation
+of arbitrary timezone or locale data.
+
+The other 32 probes passed on both revisions. For `date -f`, an explicit
+FIFO at the same path must consume the supplied timestamp and finish at
+EOF. With a write lease on a regular zone file, replace the pathname
+and require a second reader to finish first. The original and new offsets
+produce 05:30 and 18:00 respectively at the same instant.
+
 ### Uptime
 
 Run [the installed cases](uptime_cli.py) with `--uptime-operations` on
