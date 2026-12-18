@@ -56,6 +56,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
     }
 
     let term = if use_nuls { b'\0' } else { b'\n' };
+    // Repeated names can expand a small environment into a very large
+    // answer. Reuse one record and stop on the first failed write.
     let mut out = Vec::new();
 
     if parsed.operands.is_empty() {
@@ -76,8 +78,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 push_bytes!(out, name, b'=', val);
             }
             out.push(term);
+            if let Err(code) = write_stdout_checked(sys, program_name, &out, PRINTENV_FAILURE) {
+                return code;
+            }
+            out.clear();
         }
-        return crate::common::emit_stdout_exit(sys, program_name, &out, PRINTENV_FAILURE);
+        return 0;
     }
 
     let qstyle = resolve_quoting_style(program_name, locale, sys, use_nuls, false);
@@ -94,13 +100,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
                 out.extend_from_slice(val);
             }
             out.push(term);
+            if let Err(code) = write_stdout_checked(sys, program_name, &out, PRINTENV_FAILURE) {
+                return code;
+            }
+            out.clear();
             matches += 1;
         }
     }
 
-    let exit_code = if matches == parsed.operands.len() { 0 } else { 1 };
-    match write_stdout_checked(sys, program_name, &out, PRINTENV_FAILURE) {
-        Ok(()) => exit_code,
-        Err(code) => code,
-    }
+    if matches == parsed.operands.len() { 0 } else { 1 }
 }

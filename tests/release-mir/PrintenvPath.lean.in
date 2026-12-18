@@ -1,0 +1,121 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | parse | fail | next | stop | scan | tail | help | write | run | version | nul | zero | lf
+  | init | allStyle | oneStyle | vars | all | named | raw | probe | env | style | warn | choose
+  | quote | done | entry | visit | advance | quotedName | equals | quotedValue | ready
+  | name | value | check | find | missing | term | clear | count
+  deriving DecidableEq
+abbrev Trace := List Op
+abbrev Bytes := List Nat
+
+def start (bad : Bool) : Trace := @start@
+def stopping : Trace := @stop@
+def operand : Trace := @operand@
+def help (more : Bool) : Trace := @help@
+def version (more : Bool) : Trace := @version@
+def nul (more : Bool) : Trace := @nul@
+def initial : Bool := @initial@
+def enabled : Bool := @enabled@
+def mode (nul empty : Bool) : Trace := @mode@
+def forceAll : Bool := @forceAll@
+def forceOne : Bool := @forceOne@
+def style (nul all tty present known literal : Bool) : Trace := @style@
+def styles : List Bool := @styles@
+def walk (absent endOfTable : Bool) : Trace := @walk@
+def step : Nat := @step@
+def slots : List Nat := @slots@
+def listing (more quote empty always : Bool) : Trace := @all@
+def named (more assignment found quote complete : Bool) : Trace := @named@
+def listWrite (bad : Bool) : Trace := @listWrite@
+def nameWrite (bad : Bool) : Trace := @nameWrite@
+def chars : Bytes := @chars@
+def counts : List Nat := @counts@
+def codes : List Nat := @codes@
+def send (listMode failed : Bool) := if listMode then listWrite failed else nameWrite failed
+
+theorem printenv : codes = [2,2,2,0,2,2,0,1] ∧ initial = false ∧ enabled = true ∧ ∀ b,
+    start b = (if b then [.parse,.fail] else [.parse,.next]) ∧
+    help b = (if b then [.help,.write] else [.run]) ∧
+    version b = (if b then [.version,.write] else [.run]) ∧
+    nul b = (if b then [.nul,.next] else [.run]) := by decide
+
+theorem getopt : stopping = [.stop,.scan] ∧ operand = [.tail] := by decide
+
+theorem dispatch : chars = [0,10,61,61] ∧ forceAll = true ∧ forceOne = false ∧
+    ∀ n e, mode n e = [if n then .zero else .lf,.init] ++
+      (if e then [.allStyle,.vars,.all] else [.oneStyle,.vars,.named]) := by decide
+
+theorem quoteStyle : styles = [false,true,false,false,false,false,false,true,false,true] ∧
+    ∀ n a t p k l, style n a t p k l =
+      if n then [.raw] else (if a then [] else [.probe]) ++
+        (if !a && !t then [.raw] else [.env] ++ (if !p then [] else
+          if k then [.style] else [.style,.warn]) ++ [.choose,if l then .raw else .quote]) := by decide
+
+theorem visit : step = 1 ∧ ∀ a e, walk a e =
+    if a || e then [.done] else [.entry,.visit,.advance,.next] := by decide
+
+theorem eachEnv (i n : Nat) (h : i < n) : n - (i+step) < n-i := by
+  simp only [step]
+  omega
+
+theorem vars : ∀ more q empty always, listing more q empty always =
+    if !more then [.done] else if !q then [.name,.equals,.value,.ready]
+    else [.quotedName,.equals] ++ (if !empty || always then [.quotedValue] else []) ++
+      [.ready] := by decide
+
+theorem key : slots = [0,1,0,1] ∧ counts = [0,1] ∧ ∀ more assignment found quote complete,
+    named more assignment found quote complete =
+      if !more then [if complete then .done else .missing] else
+      if assignment then [.check,.next] else if !found then [.check,.find,.next]
+      else [.check,.find,if quote then .quotedValue else .value,.ready] := by decide
+
+theorem publication : ∀ listing failed, send listing failed =
+    [.term,.write] ++ (if failed then [.fail] else if listing then [.clear,.next]
+      else [.clear,.count,.next]) := by decide
+
+-- Each successful record starts the next iteration with zero live bytes.
+-- A missing name contributes no record. Lengths include the terminator.
+def retained (listing : Bool) (n : Nat) : Nat :=
+  if (send listing false).contains .clear then 0 else n
+
+def peak (listing : Bool) : Nat → List Nat → Nat
+  | n, [] => n
+  | n, r::rs => max (n+r) (peak listing (retained listing (n+r)) rs)
+
+theorem bounded (listing : Bool) (lengths : List Nat) (limit : Nat)
+    (h : ∀ n ∈ lengths, n ≤ limit) : peak listing 0 lengths ≤ limit := by
+  have clear (n : Nat) : retained listing n = 0 := by
+    cases listing <;> rfl
+  induction lengths with
+  | nil => exact Nat.zero_le _
+  | cons n ns ih =>
+    rw [peak,clear,Nat.zero_add]
+    exact Nat.max_le.mpr ⟨h n (by simp), ih (fun x hx => h x (by simp [hx]))⟩
+
+def records (term : Nat) : List (Option Bytes) → List Bytes
+  | [] => []
+  | none::xs => records term xs
+  | some x::xs => (x ++ [term]) :: records term xs
+
+theorem selected (term : Nat) (xs : List (Option Bytes)) :
+    (records term xs).length = xs.length ↔ none ∉ xs := by
+  have bound (ys : List (Option Bytes)) : (records term ys).length ≤ ys.length := by
+    induction ys with
+    | nil => exact Nat.le_refl _
+    | cons y ys ih => cases y <;> simp [records] <;> omega
+  induction xs with
+  | nil => simp [records]
+  | cons x xs ih =>
+    cases x with
+    | none => have h := bound xs; simp [records]; omega
+    | some x => simp [records,ih]
+
+-- A failing sink may retain any prefix of the current record. No later
+-- result can turn the write error into success or a missing-name status.
+theorem failedPrefix (listing : Bool) (prior later : List Bytes) (r : Bytes) (n : Nat) :
+    send listing true = [.term,.write,.fail] ∧
+    (prior.flatten ++ r.take n) <+: (prior ++ r::later).flatten := by
+  refine ⟨by cases listing <;> rfl, ⟨r.drop n ++ later.flatten, ?_⟩⟩
+  simp [List.append_assoc,← List.append_assoc (r.take n) (r.drop n)]
