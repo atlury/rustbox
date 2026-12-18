@@ -1,4 +1,4 @@
-"""Compiled selection and output decisions for logname's terminal fallback."""
+"""Compiled selection and output decisions for logname."""
 import re
 from compose import require
 from launch_path import group, project, verify
@@ -20,36 +20,49 @@ def extract(c):
     require('::Some(move _13)' in select[7][0],True)
     require(select[8][1],'(*_17) = move _12;')
     p = c['logname']
-    require('discriminant(_28)' in p[27][0],True)
-    require('::input_terminal()' in p[15][-1],True)
-    require('discriminant(_20)' in p[56][0],True)
-    require('const b"/dev/"' in p[58][-1],True)
-    require('const 2_usize' in p[60][-1],True)
-    require('::None;' in p[60][1],True)
-    require('visit::<' in p[61][-1],True)
-    require('::branch(move _70)' in p[62][-1],True)
-    require('discriminant(_68)' in p[64][0],True)
-    require('move ((_68 as Some).0:' in p[67][0],True)
-    require('write_fd(const 1_i32, move _82)' in p[68][-1],True)
-    require('::branch(move _81)' in p[69][-1],True)
-    require('const b"\\n"' in p[71][0],True)
-    require('_0 = rustbox_sys::write_fd(const 1_i32, move _86)' in p[71][-1],True)
-    for pc in (65,72):
+    for pc,call in [(15,'::input_terminal()'),(18,'login_inputs(const login::UTMP)'),
+                    (21,'login_uid(move _99)'),(29,'login_file(move _39)'),(32,'::open(move _42)'),
+                    (41,'::next(move _49, const 10_u8'),(48,'lookup_uid_in_passwd(move _55, copy _33)'),
+                    (63,'const b"/dev/"'),(65,'login_file(move _76)'),(68,'visit::<')]:
+        require(call in p[pc][-1],True)
+    for pc in (50,53,77,80):
+        require('write_fd(const 1_i32,' in p[pc][-1],True)
+    for pc in (53,80):
+        require(r'const b"\n"' in p[pc][0] and p[pc][-1].startswith('_0 = '),True)
+    for pc in (22,27,33,38,45,54,69,74,81):
         require('::from_residual(' in p[pc][-1],True)
+    uid = c['audit']
+    require('read_limited(move _18, const 32_usize)' in uid[11][-1],True)
+    require('parse_loginuid(' in uid[25][-1] and '::ok_or_else' in uid[27][-1],True)
+    # project starts at the first switch for each step and stops before back edges.
     return dict(
         tag=tag,
         pick=project(select,{1:'active',3:'same',5:'vacant'},{6:'copyName',8:'save'}),
-        lookup=project(p,{27:'uid',56:('tty',0,1),59:'devPath',63:('complete',0,1),64:'found',
-                          70:('sent',0,1)},{58:'strip',61:'scan',68:'writeName'},27,
-                       {28:'[.account]',101:'[.missing]',76:'[.missing]',65:'[.failure]',
-                        75:'[.missing]',71:'[.newline]',72:'[.failure]'}))
+        # Select the exhausted arm of the three-element iterator.
+        setup=project(c['sources'],{2:'bad',13:0,24:'denied'},{0:'pin',4:'inputs',22:'confine'},0,
+                      {5:'[.failure]',25:'[.ready]',26:'[.failure]'}),
+        fileOK=project(c['regular'],{2:'bad',7:'nonregular'},{},0,{5:'false',8:'false',10:'true'}),
+        auditID=project(uid,{0:'present',4:'bad',10:'denied',16:'failed',22:'unset'},
+                        {2:'check',6:'openFile',11:'read'},0,
+                        {1:'[.fallback]',7:'[.failure]',12:'[.failure]',18:'[.failure]',23:'[.fallback]',25:'[.parse]'}),
+        source=project(p,{20:'failed',25:'bad'},{},18,{22:'[.failure]',26:'[.ready]',27:'[.failure]'}),
+        accountFile=project(p,{31:'failed',36:'denied'},{29:'check',32:'openFile'},29,
+                            {33:'[.failure]',38:'[.failure]',37:'[.ready]'}),
+        accountRow=project(p,{43:'failed',44:'more',49:'matched',52:('sent',0,1)},{50:'writeName'},41,
+                           {45:'[.failure]',58:'[.missing]',57:'[.next]',53:'[.newline]',54:'[.failure]'}),
+        lookup=project(p,{26:'uid',61:('tty',0,1),64:'devPath',67:('regular',0,1),72:('complete',0,1),
+                          73:'found',79:('sent',0,1)},{63:'strip',68:'scan',77:'writeName'},26,
+                       {29:'[.account]',117:'[.missing]',85:'[.missing]',69:'[.failure]',74:'[.failure]',
+                        84:'[.missing]',80:'[.newline]',81:'[.failure]'}))
 
 
 def validate(arch,files,out):
     targets = {'session','loginArg','logname'}
     inputs = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn logname(' in p.read_text()]
-    code,hits = group(inputs,None,'ConsoleTools',len(targets),__name__,targets.__contains__)
-    verify(arch,out,'LognamePath',code,hits,extract,'session',changes)
+    code,_ = group(inputs,None,'ConsoleTools',len(targets),__name__,targets.__contains__)
+    system, = [p for p in files if p.name.startswith('rustbox_sys-')]
+    extra,hits = group([*inputs,system],None,'LognameSources',3,__name__)
+    verify(arch,out,'LognamePath',dict(code,**extra),hits,extract,'session',changes)
     return hits
 
 
@@ -59,10 +72,28 @@ changes = (
     ('loginArg',3,'bb10','bb4','pick true false true = []'),
     ('loginArg',5,'bb9','bb6','pick true true false = []'),
     ('loginArg',5,'bb6','bb9','pick true true true = [.copyName,.save]'),
-    ('logname',27,'bb28','bb56','lookup true true true true true true = [.account]'),
-    ('logname',56,'bb101','bb57','lookup false false true true true true = [.missing]'),
-    ('logname',59,'bb76','bb60','lookup false true false true true true = [.strip,.missing]'),
-    ('logname',63,'bb65','bb64','lookup false true true false true true = [.strip,.scan,.failure]'),
-    ('logname',64,'bb75','bb67','lookup false true true true false true = [.strip,.scan,.missing]'),
-    ('logname',70,'bb72','bb71','lookup false true true true true false = [.strip,.scan,.writeName,.failure]'),
-    ('logname',70,'bb71','bb72','lookup false true true true true true = [.strip,.scan,.writeName,.newline]'))
+    ('sources',2,'1: bb5','1: bb4','setup true false = [.pin,.failure]'),
+    ('sources',24,'1: bb26','1: bb25','setup false true = [.pin,.inputs,.confine,.failure]'),
+    ('regular',2,'1: bb5','1: bb4','fileOK true false = false'),
+    ('regular',7,'bb8','bb10','fileOK false true = false'),
+    ('audit',0,'0: bb1','0: bb2','auditID false false false false false = [.fallback]'),
+    ('audit',4,'1: bb7','1: bb6','auditID true true false false false = [.check,.failure]'),
+    ('audit',10,'1: bb12','1: bb11','auditID true false true false false = [.check,.openFile,.failure]'),
+    ('audit',16,'1: bb18','1: bb23','auditID true false false true false = [.check,.openFile,.read,.failure]'),
+    ('audit',22,'bb23','bb24','auditID true false false false true = [.check,.openFile,.read,.fallback]'),
+    ('logname',20,'1: bb22','1: bb21','source true false = [.failure]'),
+    ('logname',25,'1: bb27','1: bb26','source false true = [.failure]'),
+    ('logname',31,'1: bb33','1: bb32','accountFile true false = [.check,.failure]'),
+    ('logname',36,'1: bb38','1: bb37','accountFile false true = [.check,.openFile,.failure]'),
+    ('logname',43,'1: bb45','1: bb44','accountRow true false false false = [.failure]'),
+    ('logname',44,'bb58','bb47','accountRow false false false false = [.missing]'),
+    ('logname',49,'0: bb57','0: bb50','accountRow false true false true = [.next]'),
+    ('logname',52,'1: bb54','1: bb53','accountRow false true true false = [.writeName,.failure]'),
+    ('logname',26,'bb29','bb61','lookup true true true true true true true = [.account]'),
+    ('logname',61,'bb117','bb62','lookup false false true true true true true = [.missing]'),
+    ('logname',64,'bb85','bb65','lookup false true false true true true true = [.strip,.missing]'),
+    ('logname',67,'bb69','bb68','lookup false true true false true true true = [.strip,.failure]'),
+    ('logname',72,'bb74','bb73','lookup false true true true false true true = [.strip,.scan,.failure]'),
+    ('logname',73,'bb84','bb76','lookup false true true true true false true = [.strip,.scan,.missing]'),
+    ('logname',79,'bb81','bb80','lookup false true true true true true false = [.strip,.scan,.writeName,.failure]'),
+    ('logname',79,'bb80','bb81','lookup false true true true true true true = [.strip,.scan,.writeName,.newline]'))

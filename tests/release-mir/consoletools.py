@@ -26,7 +26,7 @@ def validate(arch, files, out):
     scope = ["<impl at applets/primitives/src/lib.rs:194:1: 194:17>"] + (
              "calendar checksum clocks "
              "console_more dispatch_table draw dump env_startup factor fs fs_startup fullname gpgv "
-             "hostid inflate is_fs_applet is_text_applet length literal load login logname packet "
+             "hostid inflate is_fs_applet is_text_applet length literal load login login_uid logname packet "
              "parse_options pinky pinky_long prev primitives primitives_startup print_counts read_counts "
              "records report roff run_hostname run_path_part script sessions sum text timestamp tr "
              "translation unquote users vi wc who").split()

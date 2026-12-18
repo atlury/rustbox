@@ -28,7 +28,6 @@ rustbox_primitive_core	expr_eval::<impl at engines/primitive-core/src/expr_eval.
 rustbox_primitives	admin::hex	Vec::new
 rustbox_primitives	is_posixly_correct	env_var
 rustbox_primitives	attr_walk	Vec::new
-rustbox_primitives	logname::{closure#0}	arg0
 rustbox_primitives	m4::<impl at applets/primitives/src/../ports/m4.rs:273:1: 273:13>::warn	current_file_line.0
 rustbox_primitives	m4::<impl at applets/primitives/src/../ports/m4.rs:273:1: 273:13>::emit_bytes	current_file_line.0
 rustbox_primitives	m4::<impl at applets/primitives/src/../ports/m4.rs:273:1: 273:13>::take_builtin_token::{closure#1}	arg0

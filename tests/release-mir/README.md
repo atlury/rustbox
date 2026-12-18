@@ -574,11 +574,11 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,339 | 14,339 |
-| Blocks | 276,620 | 276,602 |
-| Blocks in bodies with local checks | 276,620 | 276,602 |
-| Acyclic bodies | 12,465 | 12,466 |
-| Cyclic bodies | 1,874 | 1,873 |
+| Function bodies | 14,342 | 14,342 |
+| Blocks | 276,720 | 276,702 |
+| Blocks in bodies with local checks | 276,720 | 276,702 |
+| Acyclic bodies | 12,467 | 12,468 |
+| Cyclic bodies | 1,875 | 1,874 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
 
@@ -632,10 +632,10 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,339 | 14,339 |
-| Block and flag combinations | 292,191 | 292,173 |
-| Explicit non-consuming uses including value returns | 234,703 | 234,513 |
-| Consuming uses including whole drops | 226,311 | 226,301 |
+| Functions | 14,342 | 14,342 |
+| Block and flag combinations | 292,291 | 292,273 |
+| Explicit non-consuming uses including value returns | 234,752 | 234,562 |
+| Consuming uses including whole drops | 226,387 | 226,377 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
 | Blocks in the 1,773-body subset | 69,973 | 69,960 |
 | Independently rejected mutations in that subset | 1,773 | 1,773 |
@@ -696,13 +696,13 @@ has a runtime check.
 
 ### Result assignments and error returns
 
-For 12,650 bodies per target, `Flow.result` checks that the return place
+For 12,653 bodies per target, `Flow.result` checks that the return place
 is live at every normal return and every explicit read, borrow, move or
 projected update. Execution starts without a value. A whole assignment
 makes it live. A move consumes it, including on a back edge. The reader
 orders right-hand operands before the store. A call writes its destination
 on the normal edge. The verifier rejects a read added before the first
-assignment and a move inserted before return. Of these bodies, 12,633
+assignment and a move inserted before return. Of these bodies, 12,636
 have an explicit assignment. The remaining 17 have no normal return
 instruction. The 1,689 unit or unit-like bodies are excluded.
 
@@ -716,19 +716,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,443 ARM64 and 7,441 x86_64
+[The error reader](residual.py) checks all 7,452 ARM64 and 7,450 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,341 and 5,340 cases respectively. The remaining successful
+Continue in 5,349 and 5,348 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,816 bodies on each target there are 7,429
-conversions on ARM64 and 7,427 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,819 bodies on each target there are 7,438
+conversions on ARM64 and 7,436 on x86_64. Of these, 200 use constant Err
 and 601 use None on each target. The `hostid` reader now forwards four
 error payloads where it previously returned None. Its caller forwards a
 fifth payload. The two None conversions in
@@ -2185,7 +2185,7 @@ verification behavior open.
 ## Console tools and dispatch
 
 The [reader](consoletools.py) checks 75 graphs, 141 promoted constants,
-6,790 blocks on ARM64 and 6,793 on x86_64 with two variant graphs.
+6,809 blocks on ARM64 and 6,812 on x86_64 with two variant graphs.
 It checks utmp field offsets and follows wc counters into the output
 column order. The [local claims](ConsoleTools.lean.in) include set ranges,
 checksum block counts, buffer consumption and dispatch. Lean rejected 75
@@ -2636,10 +2636,18 @@ an atomic filesystem snapshot.
 
 ### Terminal login fallback
 
-The [reader](logname_path.py) projects three ConsoleTools graphs for
-`logname`. The [six theorems](LognamePath.lean.in) check type 7 with a
-nonempty name, the matching line and empty result slot, and the branch
-from the optional login ID to the account or terminal lookup. A failed
+The [reader](logname_path.py) projects three ConsoleTools graphs and
+[three source graphs](LognameSources.mir.in) for `logname`. The
+[twelve theorems](LognamePath.lean.in) cover confinement after input
+selection, regular-file checks before reopening, and the absent and
+unset branches of the audit ID lookup. Setup assumes the three-element
+pin iterator runs to exhaustion. A failed ID read or parse must stop
+lookup. One account step distinguishes a failed read, EOF, a skipped
+record and a match. These claims assume the results of the reader,
+parser, comparisons and system calls.
+
+The terminal checks require type 7, a nonempty name, a matching line
+and an empty result slot. A failed
 scan precedes any write of a matched name. Only a successful name write
 reaches the newline call. The proof stops at this call and leaves its
 return handling to the [guest checks](../qualification/README.md#terminal-login-fallback).
@@ -2650,9 +2658,10 @@ rule preserves a saved name and agrees with taking the first active
 matching record. Two independent folds return the first matches for
 their respective sequences. This assumes separate state and does not
 establish filesystem isolation, snapshot consistency or scheduling
-progress. Both targets rejected 12 changes, including overwriting
-the first match, accepting a truncated scan and following a failed
-write with a newline.
+progress. Each target rejected 30 changed paths, including ignoring an
+audit read error, accepting a nonregular input, overwriting the first
+match, accepting a truncated scan and following a failed write with a
+newline.
 
 ### Decimal fields
 
@@ -5542,9 +5551,9 @@ For all four recent-distance slots, the separate `reorder` theorem checks
 that moving the selected element to the front preserves the other three
 in order. The proof works for arbitrary words, including equal distances.
 
-For 304 bodies the reader checks 684 index operations across all paths.
-These include 113 element selections, 361 guarded loads or fixed array
-projections and 208 slice ranges. A range must
+For 303 bodies the reader checks 681 index operations across all paths.
+These include 113 element selections, 363 guarded loads or fixed array
+projections and 205 slice ranges. A range must
 be built immediately before use with matching start and end operands.
 Lean checks each selected element against its position. For half-open
 ranges it proves equivalence to taking the prefix through the exclusive
@@ -5713,11 +5722,11 @@ bodies with the same register operations can require different widths.
 
 | Ordered expressions | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 1,894 | 1,894 |
-| Closures | 1,223 | 1,225 |
+| Functions | 1,892 | 1,892 |
+| Closures | 1,221 | 1,223 |
 | Also checked as decisions | 26 | 26 |
 | With additional arithmetic proof | 94 | 95 |
-| Distinct trace and arithmetic theorems | 2,995 | 2,998 |
+| Distinct trace and arithmetic theorems | 2,991 | 2,994 |
 
 For eleven more bodies the reader follows promoted values to their
 initializers, checking the type, value and returned borrow. The
@@ -6026,7 +6035,7 @@ or released field. Linux guests replayed the projections with instrumented
 values in both overflow modes, checking release order and the empty case.
 The tests substitute observable destructors for the production ones.
 
-For 51 further bodies the [cleanup rules](cleanup.tsv) specify the owned
+For 50 further bodies the [cleanup rules](cleanup.tsv) specify the owned
 argument or the unique source operation producing the value to release.
 A numeric suffix selects a tuple field. The reader checks that all paths
 into the return block go through the specified cleanup and extracts the
@@ -6036,7 +6045,8 @@ This assumes returning destructors, valid lifetimes and the existing
 logical value model for references. Four more callers gained checks
 when their callbacks passed.
 
-Both target readers rejected omission and duplication at each of 53
+Before the `logname` reader closure was removed, both target readers
+rejected omission and duplication at each of 53
 drop sites. Lean rejected a missing event and a wrong owner in all 51
 bodies. Linux guests used an input that records its borrow and overwrites
 its bytes when dropped. With debug and overflow checks enabled and
@@ -6435,8 +6445,8 @@ The guest checks observe results, while the proofs check drop events.
 The reader matches a closure by argument count and expression at its original source span.
 It requires a unique emitted body in the same artifact and a separate
 certificate for that body. Cycles cannot justify themselves. The
-`ARCH-callbacks.tsv` index links 488 ARM64 callers to 641 callback references
-and 489 x86_64 callers to 643 references.
+`ARCH-callbacks.tsv` index links 487 ARM64 callers to 640 callback references
+and 488 x86_64 callers to 642 references.
 Removing each dependency in turn excluded its caller. All thirteen callers left open
 at `693a23aa` now have callback proofs. The reader rejected 218 changes to
 callback arguments and Lean rejected six altered claims per target.
@@ -6512,8 +6522,8 @@ initial byte and a strict comparison. Linux guests tested each helper
 on 132,612 combinations per mode and target, including all short reads
 through 256 bytes at four offsets and checks of both surrounding regions.
 
-Each architecture covers 4,575 paths through 1,008 bodies and
-304 bodies with error propagation. At `e46b23c4` the corresponding
+Each architecture covers 4,573 paths through 1,007 bodies and
+305 bodies with error propagation. At `e46b23c4` the corresponding
 Boolean counts were 254 and 117. The 80 additions
 since `d4659555` include 20 bodies using `?` on `Option` and 20 on
 `Result`. The reader rejected 1,373 mutations per target, including
