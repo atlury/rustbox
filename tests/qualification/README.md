@@ -1723,6 +1723,8 @@ mode has a separate contract.
 
 The [reader](env_cases.py) requires 17 cases on each of four routes
 per installation, including eight preserved controls per route.
+At `972efe95`, all 272 cases passed twice with matching logs. The
+reader rejected 608 omissions, duplicates and binary hash changes.
 See the [compiled checks](../release-mir/README.md#named-lock-targets).
 All four decisions remain open. Clock failure after acquisition, owner
 death, descriptor inheritance, arbitrary lock conversions, remote
@@ -1841,6 +1843,22 @@ also showed child exit before the drain with the expected diagnostics.
 The [log checker](env_cases.py) requires every result and the installed
 executable hashes. It rejected 512 single omissions, duplicate records
 and substitutions of a binary hash.
+
+One full ARM64 observation on the next build received a late KILL
+message on nonblocking stderr. The test drained the pipe after monitor
+exit, allowing the surviving reporter to write. At `91f9074e` the test
+waits for pipe hangup before reading. The expected diagnostic stays
+empty. Both 224-case runs on `972efe95` passed.
+
+In a separate experiment a subreaper adopted the stopped reporter
+after group KILL. Confirm the new parent and stopped state before
+resuming it. Draining the buffer before resumption admitted both
+messages in all 16 cases. Keeping the pipe full until hangup admitted
+none in the 16 paired cases. An earlier ARM64 attempt without the
+subreaper did not establish the stopped state after monitor exit.
+The first x86_64 guest in that experiment panicked in
+`hrtimer_start_range_ns` before the first test section. Its cause
+remains unexplained. The controlled repeat used fresh guests.
 
 With `-v` the command retains its original descriptors and process
 group. Only the monitor replaces stdout with a private nonblocking
