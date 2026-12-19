@@ -24,6 +24,37 @@ def affinity_errors(cmd,index,record,snapshot,before):
                and os.sched_getaffinity(0)=={0,1},(got,want))
 
 
+def present_inputs(stage,routes,record,snapshot,before):
+    target = Path('/sys/devices/system/cpu')
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory)/'present'
+        subprocess.run(['/bin/busybox','mount','-o','bind',directory,target],check=True,timeout=5)
+        try:
+            for index,route in enumerate(routes):
+                cmd = [*route,'nproc']
+                cmd[0] = stage/cmd[0]
+                # An implicit input has no cooperating writer. Detect an open
+                # directly and release an unexpected reader without a timeout.
+                with boundary.input_fixture(path) as inode:
+                    for label,args,want in (
+                            ('available',[],(0,b'2\n',b'')),
+                            ('all',['--all'],(1,b'',b'nproc: cannot determine installed processor count\n')),
+                            ('help',['--help'],(0,HELP,b'')),
+                            ('version',['--version'],(0,VERSION,b'')),
+                            ('invalid',['--ignore=-1'],(1,b'',b"nproc: invalid number: '-1'\n"))):
+                        got = boundary.fifo_readers([*cmd,*args],path,{},subprocess.DEVNULL)
+                        ok = path.is_fifo() and path.stat().st_ino==inode and snapshot()==before
+                        record('nproc',f'{index}-present-fifo-{label}',ok and got==want,got)
+                with boundary.input_fixture(path,b'0-2\n'):
+                    ok,got = boundary.pinned_replacement([*cmd,'--all'],{},path,b'0,2,4,6\n',
+                                                       b'3\n',b'4\n',stdin=subprocess.DEVNULL)
+                    record('nproc',f'{index}-present-replace',ok and snapshot()==before,got)
+        finally:
+            subprocess.run(['/bin/busybox','umount',target],check=True,timeout=5)
+    if (target/'present').read_bytes()!=b'0-1\n' or os.sched_getaffinity(0)!={0,1}:
+        raise ValueError('processor fixture changed')
+
+
 def check(stage,workspace,files,snapshot,record):
     if (Path('/sys/devices/system/cpu/present').read_bytes()!=b'0-1\n'
             or os.sched_getaffinity(0)!={0,1}):
@@ -92,6 +123,8 @@ def check(stage,workspace,files,snapshot,record):
                 _,err = job.communicate()
                 actual = job.returncode,data,err
                 record('nproc',f'{index}-peer',actual==(0,b'2\n',b'') and snapshot()==before,actual)
+
+        present_inputs(stage,routes,record,snapshot,before)
 
         # Only in the disposable guest. Each synthetic file covers precisely
         # the sysfs input. Never modify the underlying kernel attribute.

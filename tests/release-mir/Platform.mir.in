@@ -777,25 +777,14 @@ _4 = copy _2 as i32 (IntToInt); _3 = isatty(move _4) -> [return: bb1, unwind unr
 _0 = Eq(move _3, const 1_i32); return;
 
 rustbox_sys installed fn installed() -> usize {
-_2 = const b"/sys/devices/system/cpu/present" as &[u8] (PointerCoercion(Unsize, Implicit)); _1 = Operand::explicit(move _2) -> [return: bb1, unwind unreachable];
-_5 = &_1; _4 = Operand::open(move _5) -> [return: bb2, unwind unreachable];
-_6 = discriminant(_4); switchInt(move _6) -> [0: bb3, 1: bb18, otherwise: bb19];
-_3 = move ((_4 as Ok).0: stream::Reader); _12 = discriminant(_4); switchInt(move _12) -> [0: bb5, 1: bb16, otherwise: bb19];
-_0 = const 0_usize; goto -> bb13;
-_8 = read_limited(move _3, const 65536_usize) -> [return: bb6, unwind unreachable];
-_9 = discriminant(_8); switchInt(move _9) -> [0: bb7, 1: bb8, otherwise: bb19];
-_7 = move ((_8 as Ok).0: alloc::vec::Vec<u8>); _11 = &_7; _10 = <alloc::vec::Vec<u8> as Deref>::deref(move _11) -> [return: bb9, unwind unreachable];
-_0 = const 0_usize; goto -> bb13;
-_0 = processors::count(move _10) -> [return: bb10, unwind unreachable];
-drop(_7) -> [return: bb11, unwind unreachable];
-drop(_1) -> [return: bb12, unwind unreachable];
-goto -> bb15;
-drop(_1) -> [return: bb14, unwind unreachable];
-goto -> bb15;
+_3 = const b"/sys/devices/system/cpu/present" as &[u8] (PointerCoercion(Unsize, Implicit)); _2 = cpu_input(move _3, const 65536_usize) -> [return: bb1, unwind unreachable];
+_4 = discriminant(_2); switchInt(move _4) -> [0: bb2, 1: bb3, otherwise: bb8];
+_1 = move ((_2 as Ok).0: alloc::vec::Vec<u8>); _6 = &_1; _5 = <alloc::vec::Vec<u8> as Deref>::deref(move _6) -> [return: bb4, unwind unreachable];
+_0 = const 0_usize; goto -> bb7;
+_0 = processors::count(move _5) -> [return: bb5, unwind unreachable];
+drop(_1) -> [return: bb6, unwind unreachable];
+goto -> bb7;
 return;
-drop(_4) -> [return: bb5, unwind unreachable];
-drop(_4) -> [return: bb4, unwind unreachable];
-_13 = discriminant(_4); switchInt(move _13) -> [0: bb4, 1: bb17, otherwise: bb19];
 unreachable;
 
 rustbox_sys presentCount fn processors::count(_1: &[u8]) -> usize {

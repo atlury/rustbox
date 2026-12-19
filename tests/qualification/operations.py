@@ -177,10 +177,11 @@ def processor_counts():
     parsed = ('standardpath.getopt standardpath.equalsByte standardpath.startsWith '
                'standardpath.longSelection standardpath.longFlag standardpath.shortFlag '
               'standardpath.parse processorspath.cli processorspath.strict ports.portExit')
-    samples = 'processorspath.confine processorspath.lookup processorspath.nproc'
-    installed = ('processorspath.installed processorspath.presentCount processorspath.sparse '
-                 'processorspath.independent')
-    available = ('processorspath.cpuInput processorspath.quotaCount processorspath.hierarchy '
+    # Both samples run before parsing, even for information requests.
+    setup = 'processorspath.confine processorspath.cpuInput processorspath.installed'
+    samples = 'processorspath.lookup processorspath.nproc'
+    installed = 'processorspath.presentCount processorspath.sparse processorspath.independent'
+    available = ('processorspath.quotaCount processorspath.hierarchy '
                  'processorspath.positive processorspath.cpuLimit processorspath.rounding '
                  'processorspath.ancestors processorspath.progress getconfpath.processors getconfpath.grow getconfpath.count')
     omp = ('processorspath.minimum processorspath.maximumMode processorspath.threads '
@@ -195,11 +196,11 @@ def processor_counts():
             ('--all with --ignore',installed+' '+ignore),
             ('repeated options and order',installed+' '+available+' '+omp+' '+ignore),
             ('unavailable count',installed+' '+available)):
-        paths = ' '.join(filter(None,(samples if logic else '',logic)))
+        paths = ' '.join(filter(None,(setup,samples if logic else '',logic)))
         writes = 'standardpath.send standardpath.emit output.portStreams' if op not in ('invalid arguments','unavailable count') else ''
         yield op,'Processor counts',(
             ('pass',' '.join((parsed,paths,writes)).strip()),
-            ('pass',('output.scheduledReplies output.booleanIsolation processorspath.confine '+logic).strip()),
+            ('pass',('output.scheduledReplies output.booleanIsolation '+setup+' '+logic).strip()),
             ('pass',('standardpath.diagnose output.portDiagnostic file-results.write_all_sys_failure '+parsed+' '+paths+' '+writes).strip()),
             ('pass',('standardpath.scanProgress output.servicedWrite file-results.write_all_sys_bound '
                       'processorspath.cli '+paths).strip()))

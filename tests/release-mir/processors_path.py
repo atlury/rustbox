@@ -21,6 +21,13 @@ def extract(c):
         return {'_94':sample(87),'_95':sample(88)}[key]
     require('promoted[3]' in s[85][-1],True)
     require('const b"/sys/devices/system/cpu/present"' in i[0][0],True)
+    require('processors::count(move _5)' in i[4][-1],True)
+    reader, = re.findall(r'= (cpu_input|read_limited)\(move _3,',i[0][-1])
+    # The descriptor checked by stat must be the one reopened for reading.
+    file = c['cpuInput']
+    require('_9 = copy (_3.0: i32);' in file[4] and 'stat(move _9)' in file[4][-1],True)
+    require('stream::reopen(move _14)' in file[11][-1],True)
+    require('read_limited(move _12, move _2)' in file[15][-1],True)
     require('move _59)' in n[45][-1],True)
     require(n[45][1],'_59 = copy _11;')
     require(n[75][0],'_0 = copy ((_89 as Err).0: i32);')
@@ -72,10 +79,10 @@ def extract(c):
         samples='['+','.join('.'+sampleSlot(k) for k in re.findall(r'move (_\d+)',s[89][0]))+']',
         slots='['+slot(s[89][0])+','+slot(c['lookup'][2][0])+']',
         setup=project(s,{86:'requested'},{87:'available',88:'installed',89:'save'},86,{91:'[.ready]'}),
-        acquire=project(i,{2:'openError',6:'readError',3:0,18:1},
-            {0:'pin',1:'openFile',4:'unknown',5:'read',8:'unknown',9:'count',11:'drop',13:'drop'}),
-        limit=number(i,5,'usize'),maximum=number(p,18,'usize'),increment=number(p,36,'usize'),
-        failures='['+','.join(number(i,pc,'usize') for pc in (4,8))+']',
+        acquire=project(i,{1:'failed'},{0:'cpuFile' if reader=='cpu_input' else 'read',
+                                        3:'unknown',4:'count',5:'drop'}),
+        limit=number(i,0,'usize'),maximum=number(p,18,'usize'),increment=number(p,36,'usize'),
+        failure=number(i,3,'usize'),samePin=str(file[11][0]=='_14 = &_3;').lower(),
         eof=project(p,{6:'complete'},{38:'finish',39:'unknown'},6),
         step=project(p,{5:'complete',8:1,12:1,18:'overflow'},
                      {7:'unknown',10:'multiply',17:'add',19:'unknown',20:'digit'},5,{2:'[.next]'}),
@@ -178,10 +185,11 @@ changes = (
     ('confine',(89,0),'_95','_94','pick true = some .installed'),
     ('confine',(89,0),'_94','_95','pick false = some .available'),
     ('lookup',(2,0),'.18:','.17:','slots = [18,18]'),
-    ('installed',2,'bb18','bb3','acquire true false = [.pin,.openFile,.unknown,.drop]'),
-    ('installed',5,'65536','65535','limit = 65536'),
-    ('installed',6,'bb8','bb7','acquire false true = [.pin,.openFile,.read,.unknown,.drop]'),
-    ('installed',(8,0),'0_usize','1_usize','failures = [0,0]'),
+    ('installed',0,'cpu_input','read_limited','acquire true = [.cpuFile,.unknown]'),
+    ('installed',0,'65536','65535','limit = 65536'),
+    ('installed',1,'bb3','bb2','acquire true = [.cpuFile,.unknown]'),
+    ('installed',(3,0),'0_usize','1_usize','failure = 0'),
+    ('cpuInput',(11,0),'&_3','&_6','samePin = true'),
     ('presentCount',5,'bb7','bb8','step true false = [.unknown]'),
     ('presentCount',6,'bb39','bb38','eof false = [.unknown]'),
     ('presentCount',13,'bb28','bb27','closeRange false false false = [.unknown]'),

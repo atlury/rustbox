@@ -2,7 +2,7 @@ import Std
 namespace Checked
 
 inductive Op where
-  | available | installed | save | ready | pin | openFile | unknown | drop | read | count
+  | available | installed | save | ready | pin | cpuFile | openFile | unknown | drop | read | count
   | finish | multiply | add | digit | next | range | sum | reset | selectAll | ignore
   | raw | stat | scan | walk | parse | combine | truncate | ascend | pop | unlimited | round
   | advance | installedError | availableError | minimum | maximum | raise | cap
@@ -14,11 +14,12 @@ abbrev Trace := List Op
 def samples : Trace := @samples@
 def slots : List Nat := @slots@
 def setup (requested : Bool) : Trace := @setup@
-def acquire (openError readError : Bool) : Trace := @acquire@
+def acquire (failed : Bool) : Trace := @acquire@
 def limit : Nat := @limit@
 def maximum : Nat := @maximum@
 def increment : Nat := @increment@
-def failures : List Nat := @failures@
+def failure : Nat := @failure@
+def samePin : Bool := @samePin@
 def eof (complete : Bool) : Trace := @eof@
 def step (complete overflow : Bool) : Trace := @step@
 def closeRange (digit overlap backward : Bool) : Trace := @end@
@@ -66,9 +67,8 @@ theorem confine : setup true = [.available,.installed,.save,.ready] ∧
 theorem lookup : slots = [18,18] ∧ pick false = some .available ∧
     pick true = some .installed := by decide
 
-theorem installed : limit = 65536 ∧ failures = [0,0] ∧ ∀ o r,
-    acquire o r = [.pin,.openFile] ++ (if o then [.unknown] else
-      [.read,if r then .unknown else .count]) ++ [.drop] := by decide
+theorem installed : limit = 65536 ∧ failure = 0 ∧ ∀ failed,
+    acquire failed = .cpuFile :: (if failed then [.unknown] else [.count,.drop]) := by decide
 
 theorem presentCount : maximum = 2147483647 ∧ increment = 1 ∧
     (∀ c, eof c = [if c then .finish else .unknown]) ∧
@@ -77,7 +77,7 @@ theorem presentCount : maximum = 2147483647 ∧ increment = 1 ∧
     ∀ d o b, closeRange d o b = if !d then [.unknown] else [.range] ++
        (if o || b then [.unknown] else [.sum,.reset,.next]) := by decide
 
-theorem cpuInput : ∀ m s r o, pin m s r o = [.pin] ++ (if m then [.error] else
+theorem cpuInput : samePin = true ∧ ∀ m s r o, pin m s r o = [.pin] ++ (if m then [.error] else
     [.stat] ++ (if s || !r then [.error] else [.openFile,if o then .error else .read]) ++
     [.drop]) := by decide
 

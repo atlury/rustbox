@@ -2,9 +2,7 @@
 // Sample the installed set before confinement. Zero means unavailable
 // and is only an error for --all.
 pub(super) fn installed() -> usize {
-    let input = super::stream::Operand::explicit(b"/sys/devices/system/cpu/present");
-    let Ok(reader) = input.open() else { return 0 };
-    let Ok(bytes) = super::read_limited(reader, 65536) else {
+    let Ok(bytes) = cpu_input(b"/sys/devices/system/cpu/present", 65536) else {
         return 0;
     };
     count(&bytes)
@@ -53,8 +51,8 @@ fn count(bytes: &[u8]) -> usize {
     if complete { total } else { 0 }
 }
 
-// Only ENOENT at the initial lookup denotes an absent optional controller
-// or procfs. Once pinned, a failed observation is never "unlimited".
+// Implicit CPU files have no cooperating writer. Check the pin before
+// reopening it. Only the initial lookup may signal absence with ENOENT.
 fn cpu_input(path: &[u8], limit: usize) -> Result<alloc::vec::Vec<u8>, i32> {
     let pin = match super::stream::pin_file(path) {
         Ok(pin) => pin,
