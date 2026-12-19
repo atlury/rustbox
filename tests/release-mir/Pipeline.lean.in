@@ -1,0 +1,36 @@
+import Std
+namespace Checked
+
+inductive Action where
+  | stage | fail | retry | waitLock
+  deriving DecidableEq
+
+def mode (sort : Bool) : Nat := if sort then @sort@ else @uniq@
+def attempt (acquired interrupted : Bool) : Action := @attempt@
+def directory (failed : Bool) : Action := @directory@
+def publication (failed : Bool) : Action := @publication@
+
+-- Linux LOCK_EX = 2, LOCK_NB = 4. The downstream reader owns the lock
+-- until the upstream command exits and closes the last pipe writer.
+def contended (sort : Bool) : Action :=
+  if mode sort == 6 then
+    directory (attempt false false == .fail) |> fun r => publication (r == .fail)
+  else .waitLock
+
+theorem flags : ∀ sort, mode sort = 2 + 4 := by decide
+theorem lock : ∀ acquired interrupted, attempt acquired interrupted =
+    if acquired then .stage else if interrupted then .retry else .fail := by decide
+theorem beforeStage : ∀ failed, directory failed = (if failed then .fail else .stage) ∧
+    publication failed = (if failed then .fail else .stage) := by decide
+theorem noWait : ∀ sort, contended sort = .fail := by decide
+
+-- With finitely many interruptions, the next uncontested syscall result
+-- or contention is reached after at most one further flock call.
+def calls : Nat → Nat
+  | 0 => 1
+  | n+1 => if attempt false true == .retry then 1 + calls n else 1
+
+theorem progress (interrupts : Nat) : calls interrupts = interrupts + 1 := by
+  induction interrupts with
+  | zero => rfl
+  | succ n ih => simp [calls, lock, ih, Nat.add_comm]

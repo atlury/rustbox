@@ -537,6 +537,11 @@ for name,group in sorted(rows.items()):
         regular.append('terminal EOF ends the current record reader, including a final fragment')
         race += ' + terminal input queued after EOF remains available for its next reader'
         progress += ' + no refill after EOF on the same record reader'
+    if name in ('sort','uniq','rustbox-text','rustbox-primitives'):
+        regular.append('named output retry after the downstream reader exits')
+        race += ' + exclusive output directory lock under contention'
+        fault += ' + unchanged destination and no staging file on a busy directory'
+        progress += ' + upstream writer returns while the reader holds the directory lock'
     if name in ('comm','rustbox-text','rustbox-primitives'):
         regular.append('comm checks duplicate counts, visible columns, totals and input order')
         race += ' + comm compares the pinned second file while a peer reads its replacement'

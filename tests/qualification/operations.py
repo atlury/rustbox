@@ -19,7 +19,7 @@ import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import uuid_gen, uuid_path
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import ordertools, topology, cell_path, rev_path, column_path, paste_path, comm_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
+import ordertools, topology, cell_path, rev_path, column_path, paste_path, comm_path, stream_lock, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, getconf_path, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -42,7 +42,7 @@ def implementation(arch,messages):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     ordertools.slots(arch,files,work)
-    for reader in (init_usage,ordertools,topology,cell_path,rev_path,column_path,paste_path,comm_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,uuid_gen,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,ordertools,topology,cell_path,rev_path,column_path,paste_path,comm_path,stream_lock,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,uuid_gen,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -800,6 +800,17 @@ def contracts(name,covered):
         yield from column_layout(name)
         yield from paste_records(name)
         yield from compare_records(name)
+        for tool in ('uniq','sort'):
+            for prefix in ('','rustbox-text ','rustbox-primitives ','rustbox-primitives rustbox-text '):
+                entry,*args = (prefix+tool).split()
+                if name!=entry:
+                    continue
+                lock = 'pipeline.flags pipeline.lock pipeline.beforeStage'
+                status = 'diagnosticstatus.runSort' if tool=='sort' else 'output.errorResult'
+                yield ' '.join((*args,'busy output directory')),'Output directory contention',(
+                    ('pass',lock+' '+status),('pass',lock+' pipeline.noWait'),
+                    ('pass',lock+' '+status+' file-results.write_all_sys_failure'),
+                    ('pass','pipeline.noWait pipeline.progress output.servicedWrite file-results.write_all_sys_bound'))
         yield from uuid_parsing(name)
         yield from uuid_generation(name)
         yield from configuration(name)
@@ -1298,7 +1309,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostname','getconfpath','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath','whorow',
-                     'initusage','ordertools','slotindex','topology','cellpath','revpath','columnpath','pastepath','commpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','uuidgen','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
+                     'initusage','ordertools','slotindex','topology','cellpath','revpath','columnpath','pastepath','commpath','pipeline','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','uuidgen','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

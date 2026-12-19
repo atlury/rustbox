@@ -1859,7 +1859,7 @@ _146 = &mut _144; _145 = <core::slice::Iter<'_, ((u64, u64), usize)> as Iterator
 _147 = discriminant(_145); switchInt(move _147) -> [0: bb112, 1: bb111, otherwise: bb3];
 _406 = no_retag copy ((_145 as Some).0: &((u64, u64), usize)); _148 = copy ((*_406).1: usize); _152 = &(_13.0: alloc::vec::Vec<Fd>); _151 = <alloc::vec::Vec<Fd> as Index<usize>>::index(move _152, move _148) -> [return: bb113, unwind unreachable];
 switchInt(copy _2) -> [0: bb119, otherwise: bb178];
-_150 = lock_directory(move _151) -> [return: bb114, unwind unreachable];
+_150 = lock_directory(move _151, const 2_i32) -> [return: bb114, unwind unreachable];
 _149 = <Result<(), alloc::string::String> as Try>::branch(move _150) -> [return: bb115, unwind unreachable];
 _153 = discriminant(_149); switchInt(move _153) -> [0: bb116, 1: bb117, otherwise: bb3];
 goto -> bb109;
@@ -2199,7 +2199,7 @@ drop(_1) -> [return: bb44, unwind unreachable];
 return;
 
 rustbox_sys editSave fn editor::<impl at crates/rustbox-sys/src/rewrite/editor.rs:12:1: 12:12>::save(_1: &mut Editor, _2: &[u8]) -> Result<(), alloc::string::String> {
-_6 = copy (((*_1).0: Fd).0: i32); _5 = rewrite::locked_dir(move _6, const Slice { alloc_id: alloc149, meta: 2 }: &CStr) -> [return: bb1, unwind unreachable];
+_6 = copy (((*_1).0: Fd).0: i32); _5 = rewrite::locked_dir(move _6, const Slice { alloc_id: alloc149, meta: 2 }: &CStr, const 2_i32) -> [return: bb1, unwind unreachable];
 _4 = <Result<Fd, alloc::string::String> as Try>::branch(move _5) -> [return: bb2, unwind unreachable];
 _7 = discriminant(_4); switchInt(move _7) -> [0: bb4, 1: bb5, otherwise: bb3];
 unreachable;
@@ -2588,7 +2588,7 @@ _38 = copy (_39.0: u64); switchInt(copy _36) -> [0: bb39, otherwise: bb38];
 _41 = <&str as Into<alloc::string::String>>::into(const "expected efivarfs or private in-memory fixture") -> [return: bb41, unwind unreachable];
 switchInt(copy _38) -> [16914836: bb40, 2240043254: bb40, otherwise: bb37];
 switchInt(copy _38) -> [3730735588: bb40, otherwise: bb37];
-_44 = &_19; _43 = lock_directory(move _44) -> [return: bb42, unwind unreachable];
+_44 = &_19; _43 = lock_directory(move _44, const 2_i32) -> [return: bb42, unwind unreachable];
 _0 = Result::<Fd, alloc::string::String>::Err(move _41); goto -> bb47;
 _42 = <Result<(), alloc::string::String> as Try>::branch(move _43) -> [return: bb43, unwind unreachable];
 _45 = discriminant(_42); switchInt(move _45) -> [0: bb44, 1: bb45, otherwise: bb5];
@@ -2915,19 +2915,19 @@ goto -> bb26;
 goto -> bb27;
 return;
 
-rustbox_sys lockDir fn rewrite::locked_dir(_1: i32, _2: &CStr) -> Result<Fd, alloc::string::String> {
-_4 = CStr::as_ptr(move _2) -> [return: bb1, unwind unreachable];
-_3 = openat(move _1, move _4, const 540672_i32) -> [return: bb2, unwind unreachable];
-_5 = Lt(copy _3, const 0_i32); switchInt(move _5) -> [0: bb5, otherwise: bb3];
-_6 = failure(const "pin output directory") -> [return: bb4, unwind unreachable];
-_0 = Result::<Fd, alloc::string::String>::Err(move _6); goto -> bb13;
-_7 = Fd(copy _3); _10 = &_7; _9 = lock_directory(move _10) -> [return: bb6, unwind unreachable];
-_8 = <Result<(), alloc::string::String> as Try>::branch(move _9) -> [return: bb7, unwind unreachable];
-_11 = discriminant(_8); switchInt(move _11) -> [0: bb9, 1: bb10, otherwise: bb8];
+rustbox_sys lockDir fn rewrite::locked_dir(_1: i32, _2: &CStr, _3: i32) -> Result<Fd, alloc::string::String> {
+_5 = CStr::as_ptr(move _2) -> [return: bb1, unwind unreachable];
+_4 = openat(move _1, move _5, const 540672_i32) -> [return: bb2, unwind unreachable];
+_6 = Lt(copy _4, const 0_i32); switchInt(move _6) -> [0: bb5, otherwise: bb3];
+_7 = failure(const "pin output directory") -> [return: bb4, unwind unreachable];
+_0 = Result::<Fd, alloc::string::String>::Err(move _7); goto -> bb13;
+_8 = Fd(copy _4); _11 = &_8; _10 = lock_directory(move _11, move _3) -> [return: bb6, unwind unreachable];
+_9 = <Result<(), alloc::string::String> as Try>::branch(move _10) -> [return: bb7, unwind unreachable];
+_12 = discriminant(_9); switchInt(move _12) -> [0: bb9, 1: bb10, otherwise: bb8];
 unreachable;
-_13 = move _7; _0 = Result::<Fd, alloc::string::String>::Ok(move _13); goto -> bb14;
-_12 = move ((_8 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<Fd, alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _12) -> [return: bb11, unwind unreachable];
-drop(_7) -> [return: bb12, unwind unreachable];
+_14 = move _8; _0 = Result::<Fd, alloc::string::String>::Ok(move _14); goto -> bb14;
+_13 = move ((_9 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<Fd, alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _13) -> [return: bb11, unwind unreachable];
+drop(_8) -> [return: bb12, unwind unreachable];
 goto -> bb13;
 goto -> bb14;
 return;
@@ -3062,59 +3062,59 @@ return;
 drop(((_7 as Some).0: Fd)) -> [return: bb53, unwind unreachable];
 _52 = discriminant(_7); switchInt(move _52) -> [1: bb55, 0: bb53, otherwise: bb14];
 
-rustbox_sys sorted fn sorted(_1: &[u8], _2: impl FnOnce(&Fd, i32) -> Result<(), String>) -> Result<(), alloc::string::String> {
-_5 = rewrite::output_name(move _1) -> [return: bb1, unwind unreachable];
-_4 = <Result<(&[u8], alloc::ffi::CString), alloc::string::String> as Try>::branch(move _5) -> [return: bb2, unwind unreachable];
-_6 = discriminant(_4); switchInt(move _6) -> [0: bb4, 1: bb5, otherwise: bb3];
+rustbox_sys sorted fn sorted(_1: &[u8], _2: i32, _3: impl FnOnce(&Fd, i32) -> Result<(), String>) -> Result<(), alloc::string::String> {
+_6 = rewrite::output_name(move _1) -> [return: bb1, unwind unreachable];
+_5 = <Result<(&[u8], alloc::ffi::CString), alloc::string::String> as Try>::branch(move _6) -> [return: bb2, unwind unreachable];
+_7 = discriminant(_5); switchInt(move _7) -> [0: bb4, 1: bb5, otherwise: bb3];
 unreachable;
-_51 = move (((_4 as Continue).0: (&[u8], alloc::ffi::CString)).0: &[u8]); _52 = move (((_4 as Continue).0: (&[u8], alloc::ffi::CString)).1: alloc::ffi::CString); _3 = copy _52; _15 = path(move _51) -> [return: bb7, unwind unreachable];
-_7 = move ((_4 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _7) -> [return: bb6, unwind unreachable];
+_52 = move (((_5 as Continue).0: (&[u8], alloc::ffi::CString)).0: &[u8]); _53 = move (((_5 as Continue).0: (&[u8], alloc::ffi::CString)).1: alloc::ffi::CString); _4 = copy _53; _16 = path(move _52) -> [return: bb7, unwind unreachable];
+_8 = move ((_5 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _8) -> [return: bb6, unwind unreachable];
 goto -> bb46;
-_14 = <Result<alloc::ffi::CString, alloc::string::String> as Try>::branch(move _15) -> [return: bb8, unwind unreachable];
-_16 = discriminant(_14); switchInt(move _16) -> [0: bb9, 1: bb10, otherwise: bb3];
-_18 = move ((_14 as Continue).0: alloc::ffi::CString); _13 = move _18; _12 = &_13; _11 = <alloc::ffi::CString as Deref>::deref(move _12) -> [return: bb12, unwind unreachable];
-_17 = move ((_14 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _17) -> [return: bb11, unwind unreachable];
+_15 = <Result<alloc::ffi::CString, alloc::string::String> as Try>::branch(move _16) -> [return: bb8, unwind unreachable];
+_17 = discriminant(_15); switchInt(move _17) -> [0: bb9, 1: bb10, otherwise: bb3];
+_19 = move ((_15 as Continue).0: alloc::ffi::CString); _14 = move _19; _13 = &_14; _12 = <alloc::ffi::CString as Deref>::deref(move _13) -> [return: bb12, unwind unreachable];
+_18 = move ((_15 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _18) -> [return: bb11, unwind unreachable];
 goto -> bb44;
-_10 = rewrite::locked_dir(const -100_i32, move _11) -> [return: bb13, unwind unreachable];
-_9 = <Result<Fd, alloc::string::String> as Try>::branch(move _10) -> [return: bb14, unwind unreachable];
-_19 = discriminant(_9); switchInt(move _19) -> [0: bb15, 1: bb16, otherwise: bb3];
-_21 = move ((_9 as Continue).0: Fd); _8 = move _21; drop(_13) -> [return: bb18, unwind unreachable];
-_20 = move ((_9 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _20) -> [return: bb17, unwind unreachable];
-drop(_13) -> [return: bb44, unwind unreachable];
-_26 = &_8; _27 = &_3; _25 = rewrite::prepare_output(move _26, move _27) -> [return: bb19, unwind unreachable];
-_24 = <Result<(Fd, Temporary<'_>, Option<u32>, u32), alloc::string::String> as Try>::branch(move _25) -> [return: bb20, unwind unreachable];
-_28 = discriminant(_24); switchInt(move _28) -> [0: bb21, 1: bb22, otherwise: bb3];
-_53 = move (((_24 as Continue).0: (Fd, rewrite::Temporary<'_>, core::option::Option<u32>, u32)).0: Fd); _54 = move (((_24 as Continue).0: (Fd, rewrite::Temporary<'_>, core::option::Option<u32>, u32)).1: rewrite::Temporary<'_>); _55 = move (((_24 as Continue).0: (Fd, rewrite::Temporary<'_>, core::option::Option<u32>, u32)).2: core::option::Option<u32>); _56 = move (((_24 as Continue).0: (Fd, rewrite::Temporary<'_>, core::option::Option<u32>, u32)).3: u32); _22 = copy _53; _23 = copy _54; _32 = move _2; _34 = &_8; _35 = copy (_22.0: i32); _33 = (copy _34, move _35); _31 = <impl FnOnce(&Fd, i32) -> Result<(), String> as FnOnce<(&Fd, i32)>>::call_once(move _32, move _33) -> [return: bb24, unwind unreachable];
-_29 = move ((_24 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _29) -> [return: bb23, unwind unreachable];
-drop(_8) -> [return: bb47, unwind unreachable];
-_30 = <Result<(), alloc::string::String> as Try>::branch(move _31) -> [return: bb25, unwind unreachable];
-_36 = discriminant(_30); switchInt(move _36) -> [0: bb26, 1: bb27, otherwise: bb3];
-_39 = copy (_22.0: i32); _42 = Not(copy _56); _41 = BitAnd(const 438_u32, move _42); _40 = Option::<u32>::unwrap_or(move _55, move _41) -> [return: bb29, unwind unreachable];
-_37 = move ((_30 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _37) -> [return: bb28, unwind unreachable];
+_11 = rewrite::locked_dir(const -100_i32, move _12, move _2) -> [return: bb13, unwind unreachable];
+_10 = <Result<Fd, alloc::string::String> as Try>::branch(move _11) -> [return: bb14, unwind unreachable];
+_20 = discriminant(_10); switchInt(move _20) -> [0: bb15, 1: bb16, otherwise: bb3];
+_22 = move ((_10 as Continue).0: Fd); _9 = move _22; drop(_14) -> [return: bb18, unwind unreachable];
+_21 = move ((_10 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _21) -> [return: bb17, unwind unreachable];
+drop(_14) -> [return: bb44, unwind unreachable];
+_27 = &_9; _28 = &_4; _26 = rewrite::prepare_output(move _27, move _28) -> [return: bb19, unwind unreachable];
+_25 = <Result<(Fd, Temporary<'_>, Option<u32>, u32), alloc::string::String> as Try>::branch(move _26) -> [return: bb20, unwind unreachable];
+_29 = discriminant(_25); switchInt(move _29) -> [0: bb21, 1: bb22, otherwise: bb3];
+_54 = move (((_25 as Continue).0: (Fd, rewrite::Temporary<'_>, core::option::Option<u32>, u32)).0: Fd); _55 = move (((_25 as Continue).0: (Fd, rewrite::Temporary<'_>, core::option::Option<u32>, u32)).1: rewrite::Temporary<'_>); _56 = move (((_25 as Continue).0: (Fd, rewrite::Temporary<'_>, core::option::Option<u32>, u32)).2: core::option::Option<u32>); _57 = move (((_25 as Continue).0: (Fd, rewrite::Temporary<'_>, core::option::Option<u32>, u32)).3: u32); _23 = copy _54; _24 = copy _55; _33 = move _3; _35 = &_9; _36 = copy (_23.0: i32); _34 = (copy _35, move _36); _32 = <impl FnOnce(&Fd, i32) -> Result<(), String> as FnOnce<(&Fd, i32)>>::call_once(move _33, move _34) -> [return: bb24, unwind unreachable];
+_30 = move ((_25 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _30) -> [return: bb23, unwind unreachable];
+drop(_9) -> [return: bb47, unwind unreachable];
+_31 = <Result<(), alloc::string::String> as Try>::branch(move _32) -> [return: bb25, unwind unreachable];
+_37 = discriminant(_31); switchInt(move _37) -> [0: bb26, 1: bb27, otherwise: bb3];
+_40 = copy (_23.0: i32); _43 = Not(copy _57); _42 = BitAnd(const 438_u32, move _43); _41 = Option::<u32>::unwrap_or(move _56, move _42) -> [return: bb29, unwind unreachable];
+_38 = move ((_31 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _38) -> [return: bb28, unwind unreachable];
 goto -> bb49;
-_38 = fchmod(move _39, move _40) -> [return: bb30, unwind unreachable];
-switchInt(copy _38) -> [0: bb33, otherwise: bb31];
-_43 = failure(const "set sort output mode") -> [return: bb32, unwind unreachable];
-_0 = Result::<(), alloc::string::String>::Err(move _43); goto -> bb49;
-_46 = move _22; _45 = rewrite::close_output(move _46) -> [return: bb34, unwind unreachable];
-_44 = <Result<(), alloc::string::String> as Try>::branch(move _45) -> [return: bb35, unwind unreachable];
-_47 = discriminant(_44); switchInt(move _47) -> [0: bb36, 1: bb37, otherwise: bb3];
-_49 = &mut _23; _50 = &_3; _0 = Temporary::<'_>::publish(move _49, move _50) -> [return: bb39, unwind unreachable];
-_48 = move ((_44 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _48) -> [return: bb38, unwind unreachable];
-drop(_23) -> [return: bb53, unwind unreachable];
-drop(_23) -> [return: bb40, unwind unreachable];
-drop(_8) -> [return: bb41, unwind unreachable];
-drop(_3) -> [return: bb42, unwind unreachable];
+_39 = fchmod(move _40, move _41) -> [return: bb30, unwind unreachable];
+switchInt(copy _39) -> [0: bb33, otherwise: bb31];
+_44 = failure(const "set sort output mode") -> [return: bb32, unwind unreachable];
+_0 = Result::<(), alloc::string::String>::Err(move _44); goto -> bb49;
+_47 = move _23; _46 = rewrite::close_output(move _47) -> [return: bb34, unwind unreachable];
+_45 = <Result<(), alloc::string::String> as Try>::branch(move _46) -> [return: bb35, unwind unreachable];
+_48 = discriminant(_45); switchInt(move _48) -> [0: bb36, 1: bb37, otherwise: bb3];
+_50 = &mut _24; _51 = &_4; _0 = Temporary::<'_>::publish(move _50, move _51) -> [return: bb39, unwind unreachable];
+_49 = move ((_45 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _49) -> [return: bb38, unwind unreachable];
+drop(_24) -> [return: bb53, unwind unreachable];
+drop(_24) -> [return: bb40, unwind unreachable];
+drop(_9) -> [return: bb41, unwind unreachable];
+drop(_4) -> [return: bb42, unwind unreachable];
 goto -> bb45;
-drop(_8) -> [return: bb51, unwind unreachable];
+drop(_9) -> [return: bb51, unwind unreachable];
 goto -> bb47;
 return;
-drop(_2) -> [return: bb45, unwind unreachable];
-drop(_3) -> [return: bb48, unwind unreachable];
+drop(_3) -> [return: bb45, unwind unreachable];
+drop(_4) -> [return: bb48, unwind unreachable];
 goto -> bb46;
-drop(_23) -> [return: bb50, unwind unreachable];
-drop(_22) -> [return: bb43, unwind unreachable];
-drop(_3) -> [return: bb52, unwind unreachable];
+drop(_24) -> [return: bb50, unwind unreachable];
+drop(_23) -> [return: bb43, unwind unreachable];
+drop(_4) -> [return: bb52, unwind unreachable];
 goto -> bb45;
 goto -> bb43;
 
@@ -3242,7 +3242,7 @@ _18 = discriminant(_16); switchInt(move _18) -> [0: bb9, 1: bb10, otherwise: bb3
 _20 = move ((_16 as Continue).0: alloc::ffi::CString); _15 = move _20; _14 = &_15; _13 = <alloc::ffi::CString as Deref>::deref(move _14) -> [return: bb12, unwind unreachable];
 _19 = move ((_16 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _19) -> [return: bb11, unwind unreachable];
 goto -> bb76;
-_12 = rewrite::locked_dir(const -100_i32, move _13) -> [return: bb13, unwind unreachable];
+_12 = rewrite::locked_dir(const -100_i32, move _13, const 2_i32) -> [return: bb13, unwind unreachable];
 _11 = <Result<Fd, alloc::string::String> as Try>::branch(move _12) -> [return: bb14, unwind unreachable];
 _21 = discriminant(_11); switchInt(move _21) -> [0: bb15, 1: bb16, otherwise: bb3];
 _23 = move ((_11 as Continue).0: Fd); _10 = move _23; drop(_15) -> [return: bb18, unwind unreachable];
@@ -3622,7 +3622,7 @@ _16 = discriminant(_4); switchInt(move _16) -> [0: bb12, 1: bb13, otherwise: bb5
 _18 = copy ((_4 as Continue).0: &(usize, alloc::ffi::CString)); // DBG: _2 = &((*_18).0: usize); _3 = &((*_18).1: alloc::ffi::CString); _53 = no_retag copy ((*_1).0: &rewrite::EditTargets); _24 = &((*_53).0: alloc::vec::Vec<Fd>); _25 = copy ((*_18).0: usize); _23 = <alloc::vec::Vec<Fd> as Index<usize>>::index(move _24, move _25) -> [return: bb15, unwind unreachable];
 _17 = move ((_4 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(Fd, &alloc::ffi::CString, stream::Reader), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _17) -> [return: bb14, unwind unreachable];
 goto -> bb44;
-_22 = copy ((*_23).0: i32); _21 = rewrite::locked_dir(move _22, const Slice { alloc_id: alloc149, meta: 2 }: &CStr) -> [return: bb16, unwind unreachable];
+_22 = copy ((*_23).0: i32); _21 = rewrite::locked_dir(move _22, const Slice { alloc_id: alloc149, meta: 2 }: &CStr, const 2_i32) -> [return: bb16, unwind unreachable];
 _20 = <Result<Fd, alloc::string::String> as Try>::branch(move _21) -> [return: bb17, unwind unreachable];
 _26 = discriminant(_20); switchInt(move _26) -> [0: bb18, 1: bb19, otherwise: bb5];
 _28 = move ((_20 as Continue).0: Fd); _19 = move _28; _30 = copy (_19.0: i32); _32 = <alloc::ffi::CString as Deref>::deref(copy _3) -> [return: bb21, unwind unreachable];
@@ -3750,7 +3750,7 @@ _17 = discriminant(_15); switchInt(move _17) -> [0: bb9, 1: bb10, otherwise: bb3
 _19 = move ((_15 as Continue).0: alloc::ffi::CString); _14 = move _19; _13 = &_14; _12 = <alloc::ffi::CString as Deref>::deref(move _13) -> [return: bb12, unwind unreachable];
 _18 = move ((_15 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _18) -> [return: bb11, unwind unreachable];
 goto -> bb86;
-_11 = rewrite::locked_dir(const -100_i32, move _12) -> [return: bb13, unwind unreachable];
+_11 = rewrite::locked_dir(const -100_i32, move _12, const 2_i32) -> [return: bb13, unwind unreachable];
 _10 = <Result<Fd, alloc::string::String> as Try>::branch(move _11) -> [return: bb14, unwind unreachable];
 _20 = discriminant(_10); switchInt(move _20) -> [0: bb15, 1: bb16, otherwise: bb3];
 _22 = move ((_10 as Continue).0: Fd); _9 = move _22; drop(_14) -> [return: bb18, unwind unreachable];
@@ -3911,7 +3911,7 @@ _17 = discriminant(_15); switchInt(move _17) -> [0: bb9, 1: bb10, otherwise: bb3
 _19 = move ((_15 as Continue).0: alloc::ffi::CString); _14 = move _19; _13 = &_14; _12 = <alloc::ffi::CString as Deref>::deref(move _13) -> [return: bb12, unwind unreachable];
 _18 = move ((_15 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _18) -> [return: bb11, unwind unreachable];
 goto -> bb117;
-_11 = rewrite::locked_dir(const -100_i32, move _12) -> [return: bb13, unwind unreachable];
+_11 = rewrite::locked_dir(const -100_i32, move _12, const 2_i32) -> [return: bb13, unwind unreachable];
 _10 = <Result<Fd, alloc::string::String> as Try>::branch(move _11) -> [return: bb14, unwind unreachable];
 _20 = discriminant(_10); switchInt(move _20) -> [0: bb15, 1: bb16, otherwise: bb3];
 _22 = move ((_10 as Continue).0: Fd); _9 = move _22; drop(_14) -> [return: bb18, unwind unreachable];
@@ -5455,11 +5455,11 @@ return;
 
 rustbox_sys filterOutput fn filter_output(_1: &[u8], _2: &[u8], _3: impl FnOnce(Reader, i32) -> Result<(), String>) -> Result<(), alloc::string::String> {
 _5 = pin_input(move _1) -> [return: bb1, unwind unreachable];
-_4 = Operand(move _5); _7 = &_4; _6 = {closure@crates/rustbox-sys/src/stream.rs:152:36: 152:45} { operand: copy _7, run: move _3 }; _0 = sorted::<{closure@crates/rustbox-sys/src/stream.rs:152:36: 152:45}>(move _2, move _6) -> [return: bb2, unwind unreachable];
+_4 = Operand(move _5); _7 = &_4; _6 = {closure@crates/rustbox-sys/src/stream.rs:152:67: 152:76} { operand: copy _7, run: move _3 }; _0 = sorted::<{closure@crates/rustbox-sys/src/stream.rs:152:67: 152:76}>(move _2, const 6_i32, move _6) -> [return: bb2, unwind unreachable];
 drop(_4) -> [return: bb3, unwind unreachable];
 return;
 
-rustbox_sys filterOutputArg fn filter_output::{closure#0}(_1: {closure@crates/rustbox-sys/src/stream.rs:152:36: 152:45}, _2: &Fd, _3: i32) -> Result<(), alloc::string::String> {
+rustbox_sys filterOutputArg fn filter_output::{closure#0}(_1: {closure@crates/rustbox-sys/src/stream.rs:152:67: 152:76}, _2: &Fd, _3: i32) -> Result<(), alloc::string::String> {
 _20 = no_retag copy (_1.0: &stream::Operand); _8 = Operand::pin(move _20) -> [return: bb1, unwind unreachable];
 _7 = &_8; _6 = Option::<&Fd>::as_slice(move _7) -> [return: bb2, unwind unreachable];
 _9 = Option::<&Fd>::Some(copy _2); _10 = Option::<i32>::Some(copy _3); _5 = for_sort(move _6, const Option::<&[Fd; 2]>::None, move _9, move _10) -> [return: bb3, unwind unreachable];
@@ -5480,7 +5480,7 @@ return;
 
 rustbox_sys sortOutput fn sort_output(_1: &[&[u8]], _2: &[u8], _3: Option<&[u8]>, _4: impl FnOnce(SortInputs, i32) -> Result<(), String>) -> Result<(), alloc::string::String> {
 _5 = discriminant(_3); switchInt(move _5) -> [1: bb1, 0: bb3, otherwise: bb6];
-_6 = copy ((_3 as Some).0: &[u8]); _7 = {closure@crates/rustbox-sys/src/stream.rs:163:38: 163:47} { run: move _4, names: copy _1, directory: copy _2 }; _0 = sorted::<{closure@crates/rustbox-sys/src/stream.rs:163:38: 163:47}>(move _6, move _7) -> [return: bb2, unwind unreachable];
+_6 = copy ((_3 as Some).0: &[u8]); _7 = {closure@crates/rustbox-sys/src/stream.rs:163:69: 163:78} { run: move _4, names: copy _1, directory: copy _2 }; _0 = sorted::<{closure@crates/rustbox-sys/src/stream.rs:163:69: 163:78}>(move _6, const 6_i32, move _7) -> [return: bb2, unwind unreachable];
 goto -> bb12;
 _8 = move _4; _11 = sort_inputs(move _1, move _2) -> [return: bb4, unwind unreachable];
 _10 = <Result<(alloc::vec::Vec<Operand>, Result<SortScratch, alloc::string::String>), alloc::string::String> as Try>::branch(move _11) -> [return: bb5, unwind unreachable];
@@ -5493,7 +5493,7 @@ goto -> bb12;
 goto -> bb12;
 return;
 
-rustbox_sys sortOutputArg fn sort_output::{closure#0}(_1: {closure@crates/rustbox-sys/src/stream.rs:163:38: 163:47}, _2: &Fd, _3: i32) -> Result<(), alloc::string::String> {
+rustbox_sys sortOutputArg fn sort_output::{closure#0}(_1: {closure@crates/rustbox-sys/src/stream.rs:163:69: 163:78}, _2: &Fd, _3: i32) -> Result<(), alloc::string::String> {
 _4 = move (_1.0: impl FnOnce(SortInputs, i32) -> Result<(), String>); _13 = no_retag copy (_1.1: &[&[u8]]); _14 = no_retag copy (_1.2: &[u8]); _8 = Option::<&Fd>::Some(copy _2); _9 = Option::<i32>::Some(copy _3); _7 = prepare_sort(move _13, move _14, move _8, move _9) -> [return: bb1, unwind unreachable];
 _6 = <Result<(alloc::vec::Vec<Operand>, Result<SortScratch, alloc::string::String>), alloc::string::String> as Try>::branch(move _7) -> [return: bb2, unwind unreachable];
 _10 = discriminant(_6); switchInt(move _10) -> [0: bb4, 1: bb5, otherwise: bb3];
@@ -6807,7 +6807,7 @@ _13 = discriminant(_10); switchInt(move _13) -> [0: bb12, 1: bb13, otherwise: bb
 _15 = copy ((_10 as Continue).0: libc::stat); _9 = copy _15; _17 = move _3; _16 = core::mem::drop::<Fd>(move _17) -> [return: bb15, unwind unreachable];
 _14 = move ((_10 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<(), alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _14) -> [return: bb14, unwind unreachable];
 goto -> bb18;
-_18 = Option::<stream::Disk>::None; _20 = &(_9.0: u64); _21 = &(_9.1: u64); _22 = &mut _18; _19 = {closure@crates/rustbox-sys/src/stream/storage.rs:343:34: 343:44} { name: copy _1, before: copy _20, lease: copy _21, changes: copy _22 }; _0 = sorted::<{closure@crates/rustbox-sys/src/stream/storage.rs:343:34: 343:44}>(move _1, move _19) -> [return: bb16, unwind unreachable];
+_18 = Option::<stream::Disk>::None; _20 = &(_9.0: u64); _21 = &(_9.1: u64); _22 = &mut _18; _19 = {closure@crates/rustbox-sys/src/stream/storage.rs:343:49: 343:59} { name: copy _1, before: copy _20, lease: copy _21, changes: copy _22 }; _0 = sorted::<{closure@crates/rustbox-sys/src/stream/storage.rs:343:49: 343:59}>(move _1, const 2_i32, move _19) -> [return: bb16, unwind unreachable];
 drop(_18) -> [return: bb17, unwind unreachable];
 goto -> bb21;
 drop(_3) -> [return: bb19, unwind unreachable];
@@ -6815,7 +6815,7 @@ goto -> bb20;
 drop(_2) -> [return: bb21, unwind unreachable];
 return;
 
-rustbox_sys relabelArg fn relabel_image::{closure#0}(_1: {closure@crates/rustbox-sys/src/stream/storage.rs:343:34: 343:44}, _2: &Fd, _3: i32) -> Result<(), alloc::string::String> {
+rustbox_sys relabelArg fn relabel_image::{closure#0}(_1: {closure@crates/rustbox-sys/src/stream/storage.rs:343:49: 343:59}, _2: &Fd, _3: i32) -> Result<(), alloc::string::String> {
 _6 = copy ((*_2).0: i32); _5 = stat(move _6) -> [return: bb1, unwind unreachable];
 _4 = <Result<libc::stat, alloc::string::String> as Try>::branch(move _5) -> [return: bb2, unwind unreachable];
 _7 = discriminant(_4); switchInt(move _7) -> [0: bb4, 1: bb5, otherwise: bb3];
@@ -7627,7 +7627,7 @@ drop(_27) -> [return: bb32, unwind unreachable];
 _33 = Lt(copy _23, const 0_i32); switchInt(move _33) -> [0: bb35, otherwise: bb33];
 _34 = failure(const "pin archive directory") -> [return: bb34, unwind unreachable];
 _0 = Result::<ArchiveSession, alloc::string::String>::Err(move _34); goto -> bb140;
-_35 = Fd(copy _23); _38 = &_35; _37 = lock_directory(move _38) -> [return: bb36, unwind unreachable];
+_35 = Fd(copy _23); _38 = &_35; _37 = lock_directory(move _38, const 2_i32) -> [return: bb36, unwind unreachable];
 _36 = <Result<(), alloc::string::String> as Try>::branch(move _37) -> [return: bb37, unwind unreachable];
 _39 = discriminant(_36); switchInt(move _39) -> [0: bb38, 1: bb39, otherwise: bb3];
 _43 = path(copy _3) -> [return: bb41, unwind unreachable];
@@ -8053,15 +8053,15 @@ return;
 drop(_8) -> [return: bb87, unwind unreachable];
 switchInt(copy _99) -> [0: bb87, otherwise: bb90];
 
-rustbox_sys lockDirectory fn lock_directory(_1: &Fd) -> Result<(), alloc::string::String> {
+rustbox_sys lockDirectory fn lock_directory(_1: &Fd, _2: i32) -> Result<(), alloc::string::String> {
 goto -> bb1;
-_3 = copy ((*_1).0: i32); _2 = flock(move _3, const 2_i32) -> [return: bb2, unwind unreachable];
-switchInt(copy _2) -> [0: bb3, otherwise: bb4];
+_4 = copy ((*_1).0: i32); _3 = flock(move _4, copy _2) -> [return: bb2, unwind unreachable];
+switchInt(copy _3) -> [0: bb3, otherwise: bb4];
 _0 = Result::<(), alloc::string::String>::Ok(const ()); goto -> bb9;
-_4 = errno() -> [return: bb5, unwind unreachable];
-switchInt(copy _4) -> [4: bb8, otherwise: bb6];
-_5 = failure(const "lock output directory") -> [return: bb7, unwind unreachable];
-_0 = Result::<(), alloc::string::String>::Err(move _5); goto -> bb9;
+_5 = errno() -> [return: bb5, unwind unreachable];
+switchInt(copy _5) -> [4: bb8, otherwise: bb6];
+_6 = failure(const "lock output directory") -> [return: bb7, unwind unreachable];
+_0 = Result::<(), alloc::string::String>::Err(move _6); goto -> bb9;
 goto -> bb1;
 return;
 

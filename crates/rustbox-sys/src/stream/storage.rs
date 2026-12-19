@@ -340,7 +340,7 @@ pub fn relabel_image(
     let before = stat(pin.0)?;
     drop(pin);
     let mut lease = None;
-    crate::rewrite::sorted(name, |dir, out| {
+    crate::rewrite::sorted(name, libc::LOCK_EX, |dir, out| {
         let parent = stat(dir.0)?;
         if parent.st_uid != unsafe { libc::geteuid() } || parent.st_mode & 0o022 != 0 {
             return Err("expected a private image directory".into());

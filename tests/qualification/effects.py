@@ -87,6 +87,12 @@ if sys.argv[2:]==['--record-eof']:
     print('RECORD_EOF',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--stream-locks']:
+    import pipeline
+    pipeline.check(stage,workspace,snapshot,record,env)
+    print('STREAM_LOCKS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--comm-operations']:
     import comm_cli
     comm_cli.check(stage,workspace,snapshot,record,env)

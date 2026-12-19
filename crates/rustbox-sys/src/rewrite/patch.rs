@@ -142,7 +142,7 @@ pub fn patch_files(
     }
     sandbox::edit_tree(&dirs.fds, |i| !dry && create_under.binary_search(&i).is_ok())?;
     for &(_, i) in &order {
-        lock_directory(&dirs.fds[i])?;
+        lock_directory(&dirs.fds[i], libc::LOCK_EX)?;
     }
     // Lexical order puts each missing parent before its children.
     if !dry {

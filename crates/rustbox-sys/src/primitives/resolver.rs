@@ -201,7 +201,7 @@ impl WebStream {
         finish: impl FnOnce(i32) -> Result<(), String>,
     ) -> Result<(), String> {
         if let Some(name) = output {
-            crate::rewrite::sorted(name, |dir, fd| {
+            crate::rewrite::sorted(name, libc::LOCK_EX, |dir, fd| {
                 finish(fd)?;
                 sandbox::for_rewrite(dir, None, fd)
             })

@@ -3168,7 +3168,7 @@ return;
 
 rustbox_sys publish fn resolver::<impl at crates/rustbox-sys/src/primitives/resolver.rs:148:1: 148:15>::publish(_1: Option<&[u8]>, _2: impl FnOnce(i32) -> Result<(), String>) -> Result<(), alloc::string::String> {
 _3 = discriminant(_1); switchInt(move _3) -> [1: bb1, 0: bb3, otherwise: bb5];
-_4 = copy ((_1 as Some).0: &[u8]); _5 = {closure@crates/rustbox-sys/src/primitives/resolver.rs:204:42: 204:51} { finish: copy _2 }; _0 = sorted::<{closure@crates/rustbox-sys/src/primitives/resolver.rs:204:42: 204:51}>(move _4, move _5) -> [return: bb2, unwind unreachable];
+_4 = copy ((_1 as Some).0: &[u8]); _5 = {closure@crates/rustbox-sys/src/primitives/resolver.rs:204:57: 204:66} { finish: copy _2 }; _0 = sorted::<{closure@crates/rustbox-sys/src/primitives/resolver.rs:204:57: 204:66}>(move _4, const 2_i32, move _5) -> [return: bb2, unwind unreachable];
 goto -> bb4;
 _0 = <impl FnOnce(i32) -> Result<(), String> as FnOnce<(i32,)>>::call_once(move _2, const (1_i32,)) -> [return: bb4, unwind unreachable];
 return;

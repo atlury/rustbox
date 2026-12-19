@@ -62,7 +62,7 @@ fn output_name(output: &[u8]) -> Result<(&[u8], CString), String> {
     Ok((parent, path(base)?))
 }
 
-fn locked_dir(at: i32, name: &core::ffi::CStr) -> Result<Fd, String> {
+fn locked_dir(at: i32, name: &core::ffi::CStr, lock: i32) -> Result<Fd, String> {
     let dir_fd = unsafe {
         libc::openat(
             at,
@@ -74,7 +74,7 @@ fn locked_dir(at: i32, name: &core::ffi::CStr) -> Result<Fd, String> {
         return Err(failure("pin output directory"));
     }
     let dir = Fd(dir_fd);
-    lock_directory(&dir)?;
+    lock_directory(&dir, lock)?;
     Ok(dir)
 }
 
@@ -168,9 +168,9 @@ fn prepare_output<'a>(dir: &'a Fd, base: &CString) -> Result<(Fd, Temporary<'a>,
     Ok((tmp, temporary, existing_mode, mask))
 }
 
-pub(super) fn sorted(output: &[u8], write: impl FnOnce(&Fd, i32) -> Result<(), String>) -> Result<(), String> {
+pub(super) fn sorted(output: &[u8], lock: i32, write: impl FnOnce(&Fd, i32) -> Result<(), String>) -> Result<(), String> {
     let (parent, base) = output_name(output)?;
-    let dir = locked_dir(libc::AT_FDCWD, &path(parent)?)?;
+    let dir = locked_dir(libc::AT_FDCWD, &path(parent)?, lock)?;
     let (tmp, mut temporary, existing, mask) = prepare_output(&dir, &base)?;
     write(&dir, tmp.0)?;
     if unsafe { libc::fchmod(tmp.0, existing.unwrap_or(0o666 & !mask)) } != 0 {
@@ -218,7 +218,7 @@ fn transform_file(
     transform: impl FnOnce(&[u8], &MemberReader<'_>) -> Result<(Vec<u8>, bool), String>,
 ) -> Result<(), String> {
     let (parent, base) = output_name(output)?;
-    let dir = locked_dir(libc::AT_FDCWD, &path(parent)?)?;
+    let dir = locked_dir(libc::AT_FDCWD, &path(parent)?, libc::LOCK_EX)?;
     let source = open_source()?;
     let (tmp, mut temporary, existing_mode, mask) = prepare_output(&dir, &base)?;
     sandbox::for_rewrite(&dir, thin_members.then_some(&dir), tmp.0)?;
@@ -366,7 +366,7 @@ impl EditTargets {
                 .ok_or("missing edit operand")?
                 .as_ref()
                 .map_err(Clone::clone)?;
-            let dir = locked_dir(self.dirs[*i].0, c".")?;
+            let dir = locked_dir(self.dirs[*i].0, c".", libc::LOCK_EX)?;
             let pin = unsafe {
                 libc::openat(
                     dir.0,
@@ -511,7 +511,7 @@ pub(crate) fn pipe() -> Result<(Fd,Fd),i32> {
 /// A failed update must leave any previous database usable.
 pub fn private_index(output:&[u8],magic:&[u8],bytes:&[u8])->Result<(),String>{
     let (parent,base)=output_name(output)?;
-    let dir=locked_dir(libc::AT_FDCWD,&path(parent)?)?;
+    let dir=locked_dir(libc::AT_FDCWD,&path(parent)?,libc::LOCK_EX)?;
     match crate::paths::Paths(()).pin(output,false){
         Ok(old)=>{
             let st=replaceable_raw_index(&old)?;
@@ -573,7 +573,7 @@ pub fn key_pair(
     generate: impl FnOnce() -> Result<(Vec<u8>, Vec<u8>), String>,
 ) -> Result<(), String> {
     let (parent, base) = output_name(output)?;
-    let dir = locked_dir(libc::AT_FDCWD, &path(parent)?)?;
+    let dir = locked_dir(libc::AT_FDCWD, &path(parent)?, libc::LOCK_EX)?;
     let public = path(&[base.as_bytes(), b".pub"].concat())?;
     for name in [&base, &public] {
         let fd = unsafe {

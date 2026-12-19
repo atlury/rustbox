@@ -36,7 +36,7 @@ fn directory(fixture: Option<&[u8]>) -> Result<Fd, String> {
         (true, 0x01021994 | 0x858458f6) | (false, 0xde5e81e4) => {}
         _ => return Err("expected efivarfs or private in-memory fixture".into()),
     }
-    lock_directory(&dir)?;
+    lock_directory(&dir, libc::LOCK_EX)?;
     Ok(dir)
 }
 

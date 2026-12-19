@@ -149,7 +149,7 @@ pub fn filter_output(
     input: &[u8], output: &[u8], run: impl FnOnce(Reader, i32) -> Result<(), String>,
 ) -> Result<(), String> {
     let operand = Operand(pin_input(input));
-    super::rewrite::sorted(output, |dir, fd| {
+    super::rewrite::sorted(output, libc::LOCK_EX | libc::LOCK_NB, |dir, fd| {
         sandbox::for_sort(operand.pin().as_slice(), None, Some(dir), Some(fd))?;
         run(operand.open()?, fd)
     })
@@ -160,7 +160,7 @@ pub fn sort_output(
     run: impl FnOnce(SortInputs, i32) -> Result<(), String>
 ) -> Result<(), String> {
     if let Some(name) = output {
-        super::rewrite::sorted(name, |dir, fd| {
+        super::rewrite::sorted(name, libc::LOCK_EX | libc::LOCK_NB, |dir, fd| {
             run(prepare_sort(names, directory, Some(dir), Some(fd))?, fd)
         })
     } else {

@@ -50,7 +50,7 @@ impl Editor {
         ))
     }
     pub fn save(&mut self, data: &[u8]) -> Result<(), String> {
-        let dir = locked_dir(self.dir.0, c".")?;
+        let dir = locked_dir(self.dir.0, c".", libc::LOCK_EX)?;
         let check = || -> Result<(), String> {
             if patch::identity(&dir, &self.name)?.map(stamp) != self.stamp {
                 return Err("file changed since opening".into());

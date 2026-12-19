@@ -391,7 +391,7 @@ pub fn archive_session(output: &[u8], build_root: Option<&[u8]>) -> Result<Archi
         return Err(failure("pin archive directory"));
     }
     let dir = Fd(fd);
-    lock_directory(&dir)?;
+    lock_directory(&dir, libc::LOCK_EX)?;
     let name = path(base)?;
     let proc_fd = unsafe {
         open(
@@ -787,9 +787,9 @@ pub fn outputs(src: Source, files: &[&[u8]]) -> Result<(), String> {
     Ok(())
 }
 
-fn lock_directory(dir: &Fd) -> Result<(), String> {
+fn lock_directory(dir: &Fd, operation: i32) -> Result<(), String> {
     loop {
-        if unsafe { libc::flock(dir.0, libc::LOCK_EX) } == 0 {
+        if unsafe { libc::flock(dir.0, operation) } == 0 {
             return Ok(());
         }
         if errno() != libc::EINTR {

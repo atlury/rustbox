@@ -102,7 +102,25 @@ def record_eof(sweep,binaries):
             sys.exit('incomplete recordeof evidence '+arch)
 
 
+def pipelines(sweep,binaries):
+    for arch in ('aarch64','x86_64'):
+        expected = []
+        for mode in ('full','compact'):
+            expected.append('BEGIN '+mode)
+            for i,wrapper in enumerate((None,'rustbox-text','rustbox-primitives','rustbox-primitives')):
+                for name in ('uniq','sort'):
+                    digest = binaries[arch,mode,'rustbox-primitives']
+                    expected.append(f'STREAM {arch} {mode} {i} {name} {wrapper or name} {digest}')
+                    expected.extend(f'EFFECT {name} {i}-{down}{suffix} pass'
+                                    for down in ('uniq','sort') for suffix in ('','-retry'))
+            expected.extend(('STREAM_LOCKS 32 0','END '+mode))
+        lines = (sweep/f'{arch}-pipeline.log').read_text().splitlines()
+        if [line.rstrip() for line in lines if line.strip()]!=expected+['WAVE_PASS']:
+            sys.exit('incomplete pipeline evidence '+arch)
+
+
 def check(sweep,binaries):
+    pipelines(sweep,binaries)
     record_eof(sweep,binaries)
     for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels),
                               ('column',96,column_labels),('paste',232,paste_labels),('comm',336,comm_labels),('uuidparse',76,uuidparse_labels),('uuidgen',152,uuidgen_labels),('hostid',256,hostid_labels)]:

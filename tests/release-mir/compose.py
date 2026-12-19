@@ -224,14 +224,14 @@ def startup(code, profile):
 
 def publication(arch, code, failures):
     # First seven outcomes through the caller, eighth through publish.
-    ops = ["rewrite::output_name(move _1)", "path(move _51)",
-           "rewrite::locked_dir(const -100_i32, move _11)",
-           "rewrite::prepare_output(move _26, move _27)",
-           "<impl FnOnce(&Fd, i32) -> Result<(), String> as FnOnce<(&Fd, i32)>>::call_once(move _32, move _33)",
-           "fchmod(move _39, move _40)", "rewrite::close_output(move _46)",
-           "Temporary::<'_>::publish(move _49, move _50)"]
+    ops = ["rewrite::output_name(move _1)", "path(move _52)",
+           "rewrite::locked_dir(const -100_i32, move _12, move _2)",
+           "rewrite::prepare_output(move _27, move _28)",
+           "<impl FnOnce(&Fd, i32) -> Result<(), String> as FnOnce<(&Fd, i32)>>::call_once(move _33, move _34)",
+           "fchmod(move _40, move _41)", "rewrite::close_output(move _47)",
+           "Temporary::<'_>::publish(move _50, move _51)"]
     facts = dict(zip(ops, failures))
-    env, path = walk(code["sorted"], {**facts, "_1": "output", "_2": "writer"})
+    env, path = walk(code["sorted"], {**facts, "_1": "output", "_2": "lock", "_3": "writer"})
     effects = [op.split(" = ", 1)[1] for op in path if " = " in op and op.split(" = ", 1)[1] in facts]
     require(effects, ops[:next((i+1 for i,v in enumerate(failures) if v), 8)])
     if len(effects) < 8:
@@ -239,7 +239,7 @@ def publication(arch, code, failures):
         published = ok = False
     else:
         # Track the two directory FDs, input and output pointers through renameat.
-        require([s for s in path if s.startswith(("_49 =", "_50 ="))], ["_49 = &mut _23;", "_50 = &_3;"])
+        require([s for s in path if s.startswith(("_50 =", "_51 ="))], ["_50 = &mut _24;", "_51 = &_4;"])
         number = {"aarch64":38, "x86_64":264}[arch]
         call = f"syscall(const {number}_i64, move _4, move _5, move _8, move _9)"
         pub, steps = walk(code["publish"], {call: failures[-1],
@@ -254,7 +254,7 @@ def publication(arch, code, failures):
         published = pub["((*_1).2: bool)"]
         ok = "_0 = Result::<(), alloc::string::String>::Ok(const ());" in steps
         require(env["_0"], not ok)
-    drops = path.count("drop(_23)")
+    drops = path.count("drop(_24)")
     require(drops, int(len(effects) >= 5))
     cleanup = False
     if drops:
