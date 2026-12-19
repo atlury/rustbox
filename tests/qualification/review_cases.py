@@ -184,6 +184,7 @@ with TemporaryDirectory() as tmp:
                          'chroot 2-group pass','chacl 0-group pass','dir 1-passwd pass','chown 3-group pass'),
             'zones': ('ZONES '+arch+' compact date 2 rustbox-env ', 'uptime 0-localtime pass',
                       'CLOCK '+arch+' compact ','uptime 1-first pass','who 2-footer pass','pinky 0-no-footer pass',
+                      'uptime 1-year pass','date 2-early-0 pass','date 3-late--1 pass','date 0-finish-0 pass',
                       'date 1-before pass','date 2-at pass','date 3-after pass','cal 0-first pass','ncal 1-footer pass',
                       'find 3-localtime pass','stat 1-localtime pass','date 2-locale pass',
                       'date 0-minute pass','date 1-rules pass','date 2-start pass','date 3-end pass',

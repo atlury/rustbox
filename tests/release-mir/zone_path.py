@@ -42,6 +42,28 @@ def tzif(c):
                        {12:'none',18:'some '+first,19:'some (index (pos - previous))'}))
 
 
+def seasonal(c):
+    rule,season = c['priorDay'],c['season']
+    def number(pattern,line):
+        value, = re.findall(pattern,line)
+        return value
+    require(rule[7][:2],['_6 = Sub(move _7, move _8);','_10 = Sub(copy _1, copy _6);'])
+    require('civil_from_days(copy _9)' in rule[8][-1] and 'rule_day(copy _11, copy _3)' in rule[9][-1],True)
+    require('rule_day(move _15, move _3)' in rule[12][-1] and '_0 = Add(move _16, copy _6);' in rule[14],True)
+    require('last_transition(copy _8, move _10, move _11)' in season[4][-1],True)
+    require('last_transition(move _8, move _13, move _14)' in season[5][-1],True)
+    threshold = number(r'_14 = (Le|Lt)\(copy _13, copy _9\);',rule[10][0])
+    order = number(r'_15 = (Ge|Gt)\(copy _9, copy _12\);',season[6][0])
+    return dict(period=number(r'rem_euclid\(move _2, const (\d+)_i64',season[3][-1]),
+        divisor=number(r'div_euclid\(move _10, const (\d+)_i64',rule[7][-1]),
+        scale=number(r'Mul\(move _13, const (\d+)_i64',rule[14][0]),
+        backYears=number(r'Sub\(copy _11, const (\d+)_i64',rule[12][0]),
+        ruleChoice=project(rule,{10:'day year '+('≤' if threshold=='Le' else '<')+' today'},
+                           {},10,{11:'day year',12:'day (year - yearsBack)'}),
+        summer=project(season,{6:'start '+('≥' if order=='Ge' else '>')+' finish'}, {},6,
+                       {8:'true',10:'false'}))
+
+
 def extract(c):
     def mode(name):
         call = c[name][0][-1]
@@ -96,7 +118,7 @@ def extract(c):
     def constant(pc,i):
         n, = re.findall(r'const (\d+)_i32',hms[pc][i])
         return n
-    return dict(**tzif(c),stdLimit=limit('posix',9),dstLimit=limit('posix',26),ruleLimit=limit('slash',4),
+    return dict(**tzif(c),**seasonal(c),stdLimit=limit('posix',9),dstLimit=limit('posix',26),ruleLimit=limit('slash',4),
         local=project(clock,{},{0:'zone',1:'resolve',3:'add'}),
         rooted=project(root,{2:'failed',4:'present',10:'badStat',11:('regular',32768,0)},
                        {0:'pin',5:'error',8:'stat',12:'error',15:'error',16:'openFile'}),
@@ -126,12 +148,12 @@ account_sites = (('pinky',35),('pinky',115),('who',120),('who',126),
 def validate(arch,files,out):
     files = [p for p in files if p.name.startswith(('rustbox_sys-','rustbox_primitive_core-')) or
              p.name.startswith('rustbox_primitives-') and 'fn load_current_tz(' in p.read_text()]
-    code,hits = group(files,None,'ZonePath',11,__name__)
-    hits = {k:v for k,v in hits.items() if v[1] not in ('footerTest','pastTest','zoneType')}
+    code,hits = group(files,None,'ZonePath',12,__name__)
+    hits = {k:v for k,v in hits.items() if v[1] not in ('footerTest','pastTest','zoneType','season')}
     rooted,links = group(files,arch,'Platform',1,__name__,{'rootedReader'}.__contains__)
     code.update(rooted)
     hits.update(links)
-    clock,_ = group(files,None,'TimeTools',5,__name__,{'hms','posix','slash','resolve','tzifBlock'}.__contains__)
+    clock,_ = group(files,None,'TimeTools',6,__name__,{'priorDay','hms','posix','slash','resolve','tzifBlock'}.__contains__)
     code.update(clock)
     for title,name in [('FileBindings','timezone'),('TextStreams','tz'),('Volumes','zone'),('TimeTools','localeLoad')]:
         bodies,_ = group(files,None,title,1,__name__,{name}.__contains__)
@@ -142,6 +164,14 @@ def validate(arch,files,out):
         callers,_ = group(files,group_arch,title,len(names),__name__,names.__contains__)
         code.update(callers)
     verify(arch,out,'ZonePath',code,hits,extract,'localClock',(
+        ('season',3,'12622780800_i64','12622780799_i64','reduce (-1) = 12622780799'),
+        ('season',(6,0),'Ge(','Gt(','summer 0 0 = true'),
+        ('season',6,'0: bb9','0: bb7','summer 0 1 = false'),
+        ('priorDay',7,'86400_i64','86401_i64','latest 86400 0 1 id = 86400'),
+        ('priorDay',(10,0),'Le(','Lt(','latest 86400 0 1 id = 86400'),
+        ('priorDay',10,'0: bb12','0: bb11','latest (-1) 0 0 id = -86400'),
+        ('priorDay',(12,0),'1_i64','2_i64','latest (-1) 0 0 id = -86400'),
+        ('priorDay',(14,0),'86400_i64','86401_i64','latest 86400 0 1 id = 86400'),
         ('tzifBlock',63,'0: bb65','0: bb64','step false true false = [.indices]'),
         ('tzifBlock',64,'bb66','bb73','step true true false = [.wide,.push,.next]'),
         ('tzifBlock',69,'1: bb71','1: bb70','step true true true = [.wide,.error]'),

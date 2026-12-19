@@ -22,9 +22,12 @@ def tzif_cases():
     yield 'first',first_dst(),3
     yield 'footer',block*2+b'\nTST6\n',6
     yield 'no-footer',block*2+b'\n\n',-2
+    # January 1 at -04:00 standard time is December 31 at 21:00 UTC.
+    block = b'TZif3'+zone(-3600)[5:]
+    yield 'year',block*2+b'\nTST1TDT-1,J1/-4,J160\n',-1
 
 
-def check_zone(name,cmd,local,fixture,hours):
+def check_zone(name,cmd,local,fixture,hours,controlled):
     def run(args,env,**kw):
         p = subprocess.run(args,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=5,**kw)
         return p.returncode,p.stdout,p.stderr
@@ -37,6 +40,9 @@ def check_zone(name,cmd,local,fixture,hours):
             return ok,(got,path.stat().st_mtime_ns if path.exists() else None)
         finally:
             path.unlink(missing_ok=True)
+    if name=='uptime' and controlled:
+        got = run(cmd,dict(local,TEST_CLOCK='0'),executable=fixture)
+        return got[0]==0 and got[1].startswith(b' 00:59:59  up ') and not got[2],got
     if name in ('cal','ncal'):
         # The test clock is one second before January 2000 UTC.
         want = run([*cmd[:-2],str(12 if hours>0 else 1),str(1999 if hours>0 else 2000)],dict(local,TZ='UTC0'))
@@ -116,7 +122,7 @@ def check(stage,workspace,files,snapshot,record,env):
                         report(label,ok and db.stat().st_ino==user and db.read_bytes()==session(),result)
                     for label,data,hours in tzif_cases():
                         with boundary.input_fixture(tz,data) as current:
-                            ok,detail = check_zone(name,cmd,local,fixture,hours)
+                            ok,detail = check_zone(name,cmd,local,fixture,hours,label=='year')
                             ok &= tz.stat().st_ino==current and tz.read_bytes()==data
                         report(label,ok and tz.is_fifo() and tz.stat().st_ino==inode and
                                db.stat().st_ino==user and db.read_bytes()==session(),detail)
@@ -133,6 +139,19 @@ def check(stage,workspace,files,snapshot,record,env):
                         result = subprocess.run([*cmd[:-1],'+%Y-%m-%d_%H:%M:%S'],env=dict(env,TZ=spec),
                                                 stdin=subprocess.DEVNULL,capture_output=True,timeout=5)
                         report(label,(result.returncode,result.stdout,result.stderr)==(0,want+b'\n',b''),result)
+                    # Express each change relative to January 1, 2000 UTC.
+                    for label,spec,hour,enter in [
+                            ('early','STD0DST,J1/-2,J160',-2,True),
+                            ('late','STD0DST,J365/26,J160',2,True),
+                            ('finish','STD0DST,J160,J1/0',-1,False)]:
+                        for delta in (-1,0,1):
+                            t = 946684800+hour*3600+delta
+                            offset = 3600 if (delta>=0)==enter else 0
+                            want = time.strftime('%Y-%m-%d_%H:%M:%S\n',time.gmtime(t+offset)).encode()
+                            result = subprocess.run([*cmd[:-2],f'@{t}','+%Y-%m-%d_%H:%M:%S'],
+                                         env=dict(env,TZ=spec),capture_output=True,timeout=5)
+                            ok = (result.returncode,result.stdout,result.stderr)==(0,want,b'')
+                            report(f'{label}-{delta}',ok,(result,want))
                     named = Path('/usr/share/zoneinfo/Review')
                     named.parent.mkdir(parents=True,exist_ok=True)
                     with boundary.input_fixture(named,first_dst()) as key:

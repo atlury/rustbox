@@ -693,7 +693,8 @@ def contracts(name,covered):
         zone = 'zonepath.timezone zonepath.configBytes zonepath.regularInput zonepath.dateZone '
         offsets = ('zonepath.hourLimits zonepath.offsetFields zonepath.offsetBound '
                    'zonepath.transitionRead zonepath.indexRead zonepath.matchingLengths '
-                   'zonepath.noTransitions zonepath.zoneSelection zonepath.transitionPoint zonepath.tableBound')
+                   'zonepath.noTransitions zonepath.zoneSelection zonepath.transitionPoint zonepath.tableBound '
+                   'zonepath.cycle zonepath.latestRule zonepath.season')
         zone_pins = (zone+'hostid.pin zonepath.localClock zonepath.zoneFile zonepath.rootedReader '
                      'userspath.reopen userspath.replacement userspath.uptimeOrder userspath.uptimePins ')
         for group,commands in zone_cases.groups.items():

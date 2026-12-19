@@ -726,13 +726,15 @@ theorem listenerWait (since now delay : Nat) (h : since ≤ now)
   dsimp only
   omega
 
--- Given UTC transition instants, the complement of a year-spanning
--- DST season is the ordinary half-open interval from end to start.
-theorem season (t start stop : Int) :
-    (if start < stop then t ≥ start ∧ t < stop else t ≥ start ∨ t < stop) ↔
-    (start < stop ∧ start ≤ t ∧ t < stop) ∨
-    (stop ≤ start ∧ ¬ (stop ≤ t ∧ t < start)) := by
-  split <;> omega
+-- Where consecutive annual pairs have the same order, selecting the
+-- most recent event agrees with the usual two seasonal intervals.
+theorem season (t start stop prevStart prevStop : Int)
+    (older : prevStart < stop ∧ prevStop < start)
+    (order : prevStart < prevStop ↔ start < stop) :
+    (if start ≤ t then start else prevStart) ≥ (if stop ≤ t then stop else prevStop) ↔
+    (if start < stop then start ≤ t ∧ t < stop else start ≤ t ∨ t < stop) := by
+  by_cases a : start ≤ t <;> by_cases b : stop ≤ t <;> by_cases c : start < stop <;>
+    simp [a,b,c] at order ⊢ <;> omega
 
 theorem windowLog (x : Nat) :
     let n := min (max x 10) 27

@@ -40,6 +40,11 @@ theorem transition (first week days : Nat)
   dsimp
   split <;> omega
 
+-- A zero-based day 365 can reach January 1 of the next year.
+theorem priorDay (base day yearStart today : Int)
+    (span : base + 365 ≤ yearStart) (current : yearStart ≤ today)
+    (index : day ≤ 365) : base + day ≤ today := by omega
+
 theorem tzifBlock (start i count : Nat) (wide : Bool) (h : i < count) :
     let stride := if wide then 8 else 4
     start + i*stride + stride ≤ start + count*(if wide then 8 else 4) := by

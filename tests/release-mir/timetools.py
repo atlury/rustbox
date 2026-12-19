@@ -28,9 +28,9 @@ def validate(arch, files, out):
              "pad_num parse_datetime parse_dst_rule parse_epoch_seconds parse_frac_ns parse_hms_offset "
              "parse_i64_digits parse_posix_abbr parse_posix_tz parse_posixtime parse_signed_zone_offset "
              "parse_tzif_block parse_tzif_bytes push_final_debug push_invalid_datetime_debug push_rel_debug "
-             "push_time_and_trailing_zone res_width resolve_year rule_local_transition_sec skip_tzif_v1_block "
+             "push_time_and_trailing_zone res_width resolve_year rule_day last_transition skip_tzif_v1_block "
              "split_tokens strip_paren_comments take_digits tz_datetime zone_from_word").split()
-    names = ("civilClock pairs pivot abbreviation digits hms rule slash posix transition tzifBlock v1Skip "
+    names = ("civilClock pairs pivot abbreviation digits hms rule slash posix transition priorDay tzifBlock v1Skip "
              "tzif ruleSelect resolve localUtc load military zone prefixZone comments decimal fraction epoch "
              "offset zoneTag tokens trailing debugRel debugBad debugFinal dateTime datePredicate relative "
              "localeName localeLoad localeIndex localeData localeText localeTable localeField flush push "

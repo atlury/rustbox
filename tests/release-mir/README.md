@@ -2646,8 +2646,18 @@ timeline if the transition table is empty. These proofs assume successful
 allocation, Rust iterator and slice semantics, and correctly decoded
 timestamps and footer rules.
 
-Both architectures check [22 theorems](ZonePath.lean.in) and reject
-61 mutations. These include admitting a FIFO, accepting failed metadata,
+For recurring rules, express the query relative to each transition's
+clock and the offset in effect before it. This puts the change at midnight
+on its rule day. The day can reach January 1 of the next year, so either
+the current or previous rule year supplies the latest change. The
+[projection](zone_path.py) checks the divisors, day comparison, fallback
+year, reconstruction and choice between the latest start and end.
+Lean proves maximality assuming ordered rule days and the calendar bounds
+on adjacent years. It checks the 400-year remainder assuming Gregorian
+periodicity. Equal instants select daylight time.
+
+Both architectures check [25 theorems](ZonePath.lean.in) and reject
+69 mutations. These include admitting a FIFO, accepting failed metadata,
 switching the two modes, losing either buffer release, bypassing
 individual field checks and substituting the offset bound at a transition.
 The check assumes
@@ -3717,7 +3727,7 @@ Lean rejected 50 altered claims.
 
 ## Civil time and date formatting
 
-The [reader](timetools.py) checks [53 graphs](TimeTools.mir.in),
+The [reader](timetools.py) checks [54 graphs](TimeTools.mir.in),
 [the x86_64 date entry](TimeTools.x86_64.mir.in) and
 [74 promoted constants](TimeConstants.in). The [Lean claims](TimeTools.lean.in)
 include the two-digit year window, leap-second bounds, last-weekday
@@ -3732,6 +3742,14 @@ with a reverse linear search immediately before, at and after each transition
 and at both signed 64-bit limits. Two more checks use a seasonal footer
 without transitions. Each `524124fa` library chose standard time before
 the first transition. All four `dd156b32` libraries passed 2,270 checks each.
+
+An independent walk from January 1600 to January 2000 checks the second
+before, at and after five annual changes. It covers signed transition
+hours, the first Sunday, day 365 in common years and a change specified
+in daylight time. Three probes per year check permanent daylight time.
+Two more use the signed 64-bit endpoints. Each of the four `dd156b32`
+libraries failed the first early start. The new libraries passed all
+7,202 additional comparisons each.
 
 All four Linux installations initially disagreed with GNU date 9.12 on
 16 of 154 cases. Rustbox allowed offsets past one day. The corrected

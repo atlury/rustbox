@@ -204,4 +204,38 @@ fn zones() {
     let rule = TzRule::from_env_or_zoneinfo(b"Test", Some(&data));
     assert_eq!(rule.resolve_utc(946684800), (-18000, false, b"EST".to_vec()));
     assert_eq!(rule.resolve_utc(962409600), (-14400, true, b"EDT".to_vec()));
+
+    // Walk a full Gregorian cycle from Saturday, 1600-01-01. The oracle
+    // advances by calendar years without converting UTC to local years.
+    let zone = |spec: &[u8]| TzRule::from_env_or_zoneinfo(spec, None);
+    let early = zone(b"STD0DST,J1/-2,J160");
+    let late = zone(b"STD0DST,J365/26,J160");
+    let end = zone(b"STD0DST,J160,J1/0");
+    let sunday = zone(b"STD0DST,M1.1.0/-167,J160");
+    let numbered = zone(b"STD0DST,365/2,J160");
+    let permanent = zone(b"STD0DST1,J1/0,J365/23");
+    let mut jan = -11_676_096_000i64;
+    let mut weekday = 6;
+    for year in 1600..2000 {
+        let days = if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 366 } else { 365 };
+        let first_sunday = jan + (7-weekday)%7 * 86400;
+        for (rule, change, entering) in [
+            (&early, jan-7200, true), (&late, jan+7200, true), (&end, jan-3600, false),
+            (&sunday, first_sunday-167*3600, true), (&numbered, jan+365*86400+7200, true),
+        ] {
+            for t in [change-1, change, change+1] {
+                let dst = (t >= change) == entering;
+                assert_eq!(rule.resolve_utc_offset(t), if dst { 3600 } else { 0 }, "{year} {t}");
+            }
+        }
+        for t in [jan-1, jan, jan+1] {
+            assert_eq!(permanent.resolve_utc_offset(t), -3600);
+        }
+        jan += days * 86400;
+        weekday = (weekday + days) % 7;
+    }
+    assert_eq!(jan, 946684800);
+    // These instants recur on January 27 and December 4 respectively.
+    assert_eq!(early.resolve_utc_offset(i64::MIN), 3600);
+    assert_eq!(early.resolve_utc_offset(i64::MAX), 0);
 }

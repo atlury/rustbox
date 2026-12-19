@@ -23,10 +23,12 @@ def check(sweep,binaries):
                         entries.extend(['rustbox-'+group,'rustbox-primitives'])
                     for i,entry in enumerate(entries):
                         expected.append(f'ZONES {arch} {mode} {name} {i} {entry} {digest}')
-                        expected.extend(f'EFFECT {name} {i}-{key} pass' for key in ('localtime','hour','minute','second','first','footer','no-footer'))
+                        expected.extend(f'EFFECT {name} {i}-{key} pass' for key in ('localtime','hour','minute','second','first','footer','no-footer','year'))
                         if name=='date':
-                            expected.extend(f'EFFECT date {i}-{key} pass' for key in ('east','west','rules','dst','start','end','seconds','before','at','after','locale','batch','replace'))
-            expected.extend(['ZONES_OPERATIONS 416 0','END '+mode])
+                            expected.extend(f'EFFECT date {i}-{key} pass' for key in ('east','west','rules','dst','start','end','seconds'))
+                            expected.extend(f'EFFECT date {i}-{key}-{delta} pass' for key in ('early','late','finish') for delta in (-1,0,1))
+                            expected.extend(f'EFFECT date {i}-{key} pass' for key in ('before','at','after','locale','batch','replace'))
+            expected.extend(['ZONES_OPERATIONS 504 0','END '+mode])
         lines = (sweep/f'{arch}-zones.log').read_text().splitlines()
         if [s.rstrip() for s in lines if s.strip()]!=expected+['WAVE_PASS']:
             sys.exit(f'incomplete zones evidence {arch}')

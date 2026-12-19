@@ -122,12 +122,28 @@ drop(_8) -> [return: bb28, unwind unreachable];
 goto -> bb29;
 return;
 
-rustbox_primitive_core footerTest fn tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:463:1: 463:12>::resolve_ref::{closure#0}(_1: {closure@engines/primitive-core/src/tz_datetime.rs:529:54: 529:61}, _2: &i64) -> bool {
+rustbox_primitive_core footerTest fn tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:477:1: 477:12>::resolve_ref::{closure#0}(_1: {closure@engines/primitive-core/src/tz_datetime.rs:543:54: 543:61}, _2: &i64) -> bool {
 _3 = copy (*_2); _5 = no_retag copy (_1.0: &i64); _4 = copy (*_5); _0 = Ge(move _4, copy _3); return;
 
-rustbox_primitive_core pastTest fn tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:463:1: 463:12>::resolve_ref::{closure#1}(_1: &mut {closure@engines/primitive-core/src/tz_datetime.rs:534:55: 534:59}, _2: &i64) -> bool {
+rustbox_primitive_core pastTest fn tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:477:1: 477:12>::resolve_ref::{closure#1}(_1: &mut {closure@engines/primitive-core/src/tz_datetime.rs:548:55: 548:59}, _2: &i64) -> bool {
 _3 = copy (*_2); _5 = no_retag copy ((*_1).0: &i64); _4 = copy (*_5); _0 = Le(copy _3, move _4); return;
 
-rustbox_primitive_core zoneType fn tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:463:1: 463:12>::resolve_ref::{closure#2}(_1: {closure@engines/primitive-core/src/tz_datetime.rs:538:60: 538:64}, _2: &TzType) -> (i32, bool, &[u8]) {
+rustbox_primitive_core zoneType fn tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:477:1: 477:12>::resolve_ref::{closure#2}(_1: {closure@engines/primitive-core/src/tz_datetime.rs:552:60: 552:64}, _2: &TzType) -> (i32, bool, &[u8]) {
 _3 = copy ((*_2).0: i32); _4 = copy ((*_2).1: bool); _6 = &((*_2).2: alloc::vec::Vec<u8>); _5 = Vec::<u8>::as_slice(move _6) -> [return: bb1, unwind unreachable];
 _0 = (move _3, move _4, copy _5); return;
+
+rustbox_primitive_core season fn tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:287:1: 287:13>::resolve_ref(_1: &PosixTz, _2: i64) -> (i32, bool, &[u8]) {
+_7 = discriminant(((*_1).2: core::option::Option<tz_datetime::PosixDst>)); switchInt(move _7) -> [1: bb3, 0: bb1, otherwise: bb13];
+_3 = copy ((*_1).1: i32); _5 = &((*_1).0: alloc::vec::Vec<u8>); _4 = <Vec<u8> as Deref>::deref(move _5) -> [return: bb2, unwind unreachable];
+_0 = (move _3, const false, copy _4); goto -> bb12;
+// DBG: _6 = &((((*_1).2: core::option::Option<tz_datetime::PosixDst>) as Some).0: tz_datetime::PosixDst); _8 = core::num::<impl i64>::rem_euclid(move _2, const 12622780800_i64) -> [return: bb4, unwind unreachable];
+_10 = copy ((*_1).1: i32); _11 = &(((((*_1).2: core::option::Option<tz_datetime::PosixDst>) as Some).0: tz_datetime::PosixDst).2: tz_datetime::PosixRule); _9 = last_transition(copy _8, move _10, move _11) -> [return: bb5, unwind unreachable];
+_13 = copy (((((*_1).2: core::option::Option<tz_datetime::PosixDst>) as Some).0: tz_datetime::PosixDst).1: i32); _14 = &(((((*_1).2: core::option::Option<tz_datetime::PosixDst>) as Some).0: tz_datetime::PosixDst).3: tz_datetime::PosixRule); _12 = last_transition(move _8, move _13, move _14) -> [return: bb6, unwind unreachable];
+_15 = Ge(copy _9, copy _12); switchInt(move _15) -> [0: bb9, otherwise: bb7];
+_16 = copy (((((*_1).2: core::option::Option<tz_datetime::PosixDst>) as Some).0: tz_datetime::PosixDst).1: i32); _18 = &(((((*_1).2: core::option::Option<tz_datetime::PosixDst>) as Some).0: tz_datetime::PosixDst).0: alloc::vec::Vec<u8>); _17 = <Vec<u8> as Deref>::deref(move _18) -> [return: bb8, unwind unreachable];
+_0 = (move _16, const true, copy _17); goto -> bb11;
+_19 = copy ((*_1).1: i32); _21 = &((*_1).0: alloc::vec::Vec<u8>); _20 = <Vec<u8> as Deref>::deref(move _21) -> [return: bb10, unwind unreachable];
+_0 = (move _19, const false, copy _20); goto -> bb11;
+goto -> bb12;
+return;
+unreachable;

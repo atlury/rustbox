@@ -238,9 +238,9 @@ fn parse_posix_tz(spec: &[u8]) -> Option<PosixTz> {
     })
 }
 
-fn rule_local_transition_sec(year: i64, rule: &PosixRule) -> i64 {
+fn rule_day(year: i64, rule: &PosixRule) -> i64 {
     match *rule {
-        PosixRule::MonthWeekDay { m, w, d, time_sec } => {
+        PosixRule::MonthWeekDay { m, w, d, .. } => {
             let mi = i64::from(m);
             let dim = days_in_month(year, mi);
             let first_days = days_from_civil(year, mi, 1);
@@ -250,21 +250,38 @@ fn rule_local_transition_sec(year: i64, rule: &PosixRule) -> i64 {
             if day > dim {
                 day -= 7;
             }
-            days_from_civil(year, mi, day) * 86_400 + i64::from(time_sec)
+            days_from_civil(year, mi, day)
         }
-        PosixRule::JulianOneBased { j, time_sec } => {
+        PosixRule::JulianOneBased { j, .. } => {
             let base = days_from_civil(year, 1, 1);
             let mut doy0 = i64::from(j) - 1;
             if is_leap_year(year) && doy0 >= 59 {
                 doy0 += 1;
             }
-            (base + doy0) * 86_400 + i64::from(time_sec)
+            base + doy0
         }
-        PosixRule::JulianZeroBased { n, time_sec } => {
+        PosixRule::JulianZeroBased { n, .. } => {
             let base = days_from_civil(year, 1, 1);
-            (base + i64::from(n)) * 86_400 + i64::from(time_sec)
+            base + i64::from(n)
         }
     }
+}
+
+// Shift the query so this rule always fires at midnight, even when its
+// clock is negative or carries into January. Day 365 in a common year
+// is January 1 of the next year, so one preceding year always suffices.
+fn last_transition(now: i64, offset: i32, rule: &PosixRule) -> i64 {
+    let time = match *rule {
+        PosixRule::MonthWeekDay { time_sec, .. }
+        | PosixRule::JulianOneBased { time_sec, .. }
+        | PosixRule::JulianZeroBased { time_sec, .. } => time_sec,
+    };
+    let shift = i64::from(time) - i64::from(offset);
+    let today = (now - shift).div_euclid(86_400);
+    let year = civil_from_days(today).0;
+    let day = rule_day(year, rule);
+    let last = if day <= today { day } else { rule_day(year - 1, rule) };
+    last * 86_400 + shift
 }
 
 impl PosixTz {
@@ -272,15 +289,12 @@ impl PosixTz {
         let Some(ref dst) = self.dst else {
             return (self.std_offset, false, &self.std_abbr);
         };
-        let approx_year = civil_from_days((utc_sec + i64::from(self.std_offset)).div_euclid(86_400)).0;
-        let start_utc = rule_local_transition_sec(approx_year, &dst.start) - i64::from(self.std_offset);
-        let end_utc = rule_local_transition_sec(approx_year, &dst.end) - i64::from(dst.dst_offset);
-        let in_dst = if start_utc < end_utc {
-            utc_sec >= start_utc && utc_sec < end_utc
-        } else {
-            utc_sec >= start_utc || utc_sec < end_utc
-        };
-        if in_dst {
+        // Gregorian dates and weekdays repeat every 400 years. Reduce
+        // before shifting so even the two i64 endpoints are representable.
+        let now = utc_sec.rem_euclid(146_097 * 86_400);
+        let start = last_transition(now, self.std_offset, &dst.start);
+        let end = last_transition(now, dst.dst_offset, &dst.end);
+        if start >= end {
             (dst.dst_offset, true, &dst.dst_abbr)
         } else {
             (self.std_offset, false, &self.std_abbr)

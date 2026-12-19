@@ -40,7 +40,50 @@ def previous : Nat := @back@
 def choice (footer : Bool) (now : Int) (last : Option Int) (pos : Nat)
     (index : Nat → Nat) : Option Nat := @select@
 
+def reduce (utc : Int) := utc % @period@
+def yearsBack : Int := @backYears@
+def latest (now shift year : Int) (day : Int → Int) :=
+  let today := (now - shift) / @divisor@
+  let chosen := @ruleChoice@
+  chosen * @scale@ + shift
+def summer (start finish : Int) : Bool := @summer@
+
 theorem localClock : localTime = [.zone,.resolve,.add] := by decide
+theorem cycle (utc : Int) :
+    0 ≤ reduce utc ∧ reduce utc < 146097 * 86400 ∧
+    utc = utc / 12622780800 * 12622780800 + reduce utc := by
+  unfold reduce
+  omega
+
+-- The calendar supplies ordered annual rule days, possibly Jan 1 of the
+-- following year. Every earlier occurrence is bounded by the selected one.
+theorem latestRule (now shift year : Int) (day : Int → Int)
+    (ordered : ∀ i j, i ≤ j → day i ≤ day j)
+    (prior : day (year - 1) ≤ (now - shift) / 86400)
+    (next : (now - shift) / 86400 < day (year + 1)) :
+    latest now shift year day ≤ now ∧
+    ∀ i, day i * 86400 + shift ≤ now → day i * 86400 + shift ≤ latest now shift year day := by
+  unfold latest yearsBack
+  dsimp
+  split
+  · refine ⟨by omega, ?_⟩
+    intro i h
+    by_cases hi : i ≤ year
+    · have := ordered i year hi
+      omega
+    · have := ordered (year+1) i (by omega)
+      omega
+  · refine ⟨by omega, ?_⟩
+    intro i h
+    by_cases hi : i ≤ year - 1
+    · have := ordered i (year-1) hi
+      omega
+    · have := ordered year i (by omega)
+      omega
+
+theorem season (start finish : Int) :
+    summer start finish = true ↔ finish ≤ start := by simp [summer]
+
 theorem transitionRead : ∀ more wide failed, step more wide failed =
     if more then [if wide then .wide else .narrow] ++
       (if failed then [.error] else [.push,.next]) else [.indices] := by decide

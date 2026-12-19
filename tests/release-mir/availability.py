@@ -206,7 +206,7 @@ def validate(arch,files,out):
                 guarded += n
                 elided += z
     require((next(table,None),next(flow,None),covered==groups),(None,None,True))
-    require((count,len(groups),len(init),len(tries),mutations,bare,elided),(14342,3339,325,1820,1775,4,118))
+    require((count,len(groups),len(init),len(tries),mutations,bare,elided),(14343,3340,325,1820,1776,4,118))
     for src,mode,total in [(data,"pass",count),(bad,"reject",mutations)]:
         result = subprocess.run(["lean","--run",str(here/"Availability.lean"),str(src),mode],
                                 text=True,capture_output=True,timeout=180)

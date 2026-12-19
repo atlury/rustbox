@@ -1009,7 +1009,7 @@ All four decisions remain open for `cksum` and the SHA-2 names.
 ### Implicit time inputs
 
 Run [the timezone suite](zone_cli.py) with `--zone-inputs` in the
-disposable guest. The [reader](zone_cases.py) requires 416 results per
+disposable guest. The [reader](zone_cases.py) requires 504 results per
 installation, including each direct and dispatch route. Without `TZ`,
 a FIFO at `/etc/localtime` must have no reader. A nonblocking writer
 detects and releases an incorrect reader. Check UTC fallback against
@@ -1036,6 +1036,19 @@ named-zone calls before the transition. The 1,232 controls passed.
 The `dd156b32` builds passed all 1,664 cases including 48 controlled calendar
 calls. The reader rejected 1,890 individual log omissions and the
 previous executable hashes.
+
+**Changes across New Year.** The [TZif v3 extension](https://www.rfc-editor.org/rfc/rfc9636.html#section-3.3.2)
+permits a transition clock outside its calendar day. On all 52 routes,
+use a footer whose January 1 start occurs at 21:00 UTC on December 31.
+Use the controlled clock for `uptime`, `cal` and `ncal`. In addition, check
+each `date` route one second before, at and after two starts and an end.
+The expected times use fixed UTC instants and the offset before the change.
+
+At `dd156b32` each installation failed all 52 footer probes and 20 direct
+rule probes. All 2,016 cases passed after the fix, including 80 controlled
+calls. The reader rejected 2,242 single omissions and the old hashes.
+The [compiled checks](../release-mir/README.md#civil-time-and-date-formatting)
+leave general zone decoding open.
 
 At `32d951c4`, 208 probes connected through `who`, `uptime`, `pinky`,
 `find -daystart`, `date`, `stat`, `ls`, `dir`, `vdir`, `du`, `touch`,
