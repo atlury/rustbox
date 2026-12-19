@@ -27,6 +27,8 @@ At `d6f32df8`, 32 live `uptime` checks failed across the four installations. At 
 
 At `32d951c4`, 224 [implicit time input checks](tests/qualification/README.md#implicit-time-inputs) connected to a FIFO with no expected writer. At `3ca50500`, all 256 checks passed on the four installations, including file replacement and explicit batch input. The [compiled checks](tests/release-mir/README.md#implicit-time-inputs) require the type check on the descriptor used for opening.
 
+At `524124fa`, 432 [TZif checks](tests/qualification/README.md#implicit-time-inputs) failed across 14 callers. At `dd156b32`, all 1,664 passed. The resolver now uses type zero before the first transition and applies a valid footer even with no transitions. The four release libraries also matched a linear lookup across both timestamp widths. General timezone interpretation remains open.
+
 At `21ff8548`, 528 [timezone checks](tests/qualification/README.md#implicit-time-inputs) failed across 11 commands. At `47981a5e`, all 992 checks passed in the four installations. The [compiled checks](tests/release-mir/README.md#implicit-time-inputs) distinguish offsets from transition times and require field validation before arithmetic. All 52 local time input reviews remain open.
 
 At `53790b4b`, 448 [implicit account and boot lookups](tests/qualification/README.md#implicit-account-inputs) connected to FIFOs across 13 installed names and four routes. At `21ff8548`, all 1,776 account and session checks passed, including a controlled password file replacement. All 704 uptime and 256 time input checks also passed. Each architecture rejected 26 changed decisions, including a stream read at each of 13 compiled call sites. The 52 new account lookup rows remain open pending full operation evidence.

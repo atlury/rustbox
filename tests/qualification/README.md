@@ -1033,7 +1033,7 @@ zone and session bytes and identities after the calls.
 The `524124fa` binaries failed 432 cases across all 14 callers. Each
 installation failed 52 daylight-first cases, 52 footer cases and four
 named-zone calls before the transition. The 1,232 controls passed.
-The fixed builds passed all 1,664 cases including 48 controlled calendar
+The `dd156b32` builds passed all 1,664 cases including 48 controlled calendar
 calls. The reader rejected 1,890 individual log omissions and the
 previous executable hashes.
 

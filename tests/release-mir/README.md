@@ -3719,11 +3719,19 @@ Lean rejected 50 altered claims.
 
 The [reader](timetools.py) checks [53 graphs](TimeTools.mir.in),
 [the x86_64 date entry](TimeTools.x86_64.mir.in) and
-[75 promoted constants](TimeConstants.in). The [Lean claims](TimeTools.lean.in)
+[74 promoted constants](TimeConstants.in). The [Lean claims](TimeTools.lean.in)
 include the two-digit year window, leap-second bounds, last-weekday
 selection, TZif record widths, negative epoch rounding, signed zone limits
 and formatter progress. The graph correspondence is manual. These are
 local properties, leaving general date grammar and time zone behavior open.
+
+The [release library test](core_tools.rs) checks both TZif timestamp widths.
+For each width, assign three possible types to each of four transitions
+in all 81 combinations. Compare the offset, daylight flag and abbreviation
+with a reverse linear search immediately before, at and after each transition
+and at both signed 64-bit limits. Two more checks use a seasonal footer
+without transitions. Each `524124fa` library chose standard time before
+the first transition. All four `dd156b32` libraries passed 2,270 checks each.
 
 All four Linux installations initially disagreed with GNU date 9.12 on
 16 of 154 cases. Rustbox allowed offsets past one day. The corrected

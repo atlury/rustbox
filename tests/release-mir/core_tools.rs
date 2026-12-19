@@ -109,6 +109,7 @@ fn main() {
     text();
     globs();
     options();
+    zones();
     println!("CORE_TOOLS_OK");
 }
 
@@ -155,4 +156,52 @@ fn options() {
         assert_eq!(got.len(),(8192/n).max(1)*n);
         assert!(got.chunks(n).all(|c| c.last()==Some(&b'\n') && c[..n-1]==row));
     }
+}
+
+fn zones() {
+    use rustbox_primitive_core::tz_datetime::TzRule;
+    let types = [(3600i32, true, b"DST"), (0, false, b"STD"), (-18000, false, b"ALT")];
+    let block = |times: &[i64], indices: &[u8], wide: bool| {
+        let mut bytes = b"TZif".to_vec();
+        bytes.resize(32, 0);
+        for count in [times.len() as u32, 3, 12] {
+            bytes.extend(count.to_be_bytes());
+        }
+        for t in times {
+            bytes.extend_from_slice(&t.to_be_bytes()[if wide { 0 } else { 4 }..]);
+        }
+        bytes.extend(indices);
+        for (i, (offset, dst, _)) in types.iter().enumerate() {
+            bytes.extend(offset.to_be_bytes());
+            bytes.extend([*dst as u8, (4*i) as u8]);
+        }
+        bytes.extend(b"DST\0STD\0ALT\0");
+        bytes
+    };
+    let mut header = block(&[], &[], false);
+    header[4] = b'2';
+    let v2 = |mut data: Vec<u8>, footer: &[u8]| {
+        data[4] = b'2';
+        [header.as_slice(), &data, b"\n", footer, b"\n"].concat()
+    };
+    // Compare the binary search with a linear scan for every index assignment.
+    for wide in [false, true] {
+        let edge = if wide { 1i64 << 33 } else { 1i64 << 30 };
+        let times = [-edge, -1, 1, edge];
+        for pattern in 0..81 {
+            let indices = [1, 3, 9, 27].map(|d| (pattern / d % 3) as u8);
+            let data = block(&times, &indices, wide);
+            let data = if wide { v2(data, b"") } else { data };
+            let rule = TzRule::from_env_or_zoneinfo(b"Test", Some(&data));
+            for t in times.into_iter().flat_map(|x| [x-1, x, x+1]).chain([i64::MIN, i64::MAX]) {
+                let index = times.iter().zip(indices).rev().find(|(x,_)| **x <= t).map_or(0, |(_,i)| i);
+                let (off, dst, name) = types[usize::from(index)];
+                assert_eq!(rule.resolve_utc(t), (off, dst, name.to_vec()));
+            }
+        }
+    }
+    let data = v2(block(&[], &[], true), b"EST5EDT,M3.2.0,M11.1.0");
+    let rule = TzRule::from_env_or_zoneinfo(b"Test", Some(&data));
+    assert_eq!(rule.resolve_utc(946684800), (-18000, false, b"EST".to_vec()));
+    assert_eq!(rule.resolve_utc(962409600), (-14400, true, b"EDT".to_vec()));
 }
