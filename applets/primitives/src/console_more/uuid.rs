@@ -217,6 +217,12 @@ pub(super) fn parse(args: &[&[u8]]) -> Result {
         line.push(10);
         write_fd(1, &line)
     };
+    stream::confine(&[])?;
+    let read_stdin = p.operands.is_empty();
+    let input = stream::Reader::stdin();
+    if read_stdin && input.same_regular_stdout()? {
+        return Err("input file is output file".into());
+    }
     if !p.flags.contains(&b'n') {
         row(names)?
     }
@@ -246,9 +252,8 @@ pub(super) fn parse(args: &[&[u8]]) -> Result {
         };
         row([input, variant, kind, &stamp(id)])
     };
-    stream::confine(&[])?;
-    if p.operands.is_empty() {
-        let mut records = Records::new(stream::Reader::stdin());
+    if read_stdin {
+        let mut records = Records::new(input);
         let mut line = Vec::new();
         while records.next(10, &mut line)? {
             for word in line

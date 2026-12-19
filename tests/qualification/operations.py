@@ -16,6 +16,7 @@ import lexical, standard_cli
 here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
+import uuid_path
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
 import ordertools, topology, cell_path, rev_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
@@ -41,7 +42,7 @@ def implementation(arch,messages):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     ordertools.slots(arch,files,work)
-    for reader in (init_usage,ordertools,topology,cell_path,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,ordertools,topology,cell_path,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -626,6 +627,18 @@ def contracts(name,covered):
         yield from checksums(name)
         yield from graph_ordering(name)
         yield from reversal(name)
+        if name in ('uuidparse','rustbox-primitives'):
+            prefix = '' if name=='uuidparse' else 'uuidparse '
+            guard = ('uuidpath.sourceOrder uuidpath.refusal dumppath.identity '
+                     'dumppath.regularMode dumppath.sameFile')
+            yield prefix+'standard input aliases regular output','UUID parsing',(
+                ('pass','uuidpath.options uuidpath.columns optionsteps.options '+guard),
+                ('pass',guard+' output.scheduledReplies'),
+                ('pass',guard+' output.portDiagnostic file-results.write_all_sys_failure'),
+                ('pass','optionsteps.remaining uuidpath.refusal output.servicedWrite'))
+            yield prefix+'columns, type and UTC time','UUID parsing',(
+                ('open','uuidpath.options uuidpath.columns'),('open',''),
+                ('open','uuidpath.sourceOrder'),('open','revpath.refill revpath.record'))
         yield from configuration(name)
         yield from host_name(name)
         yield from host_identifier(name)
@@ -1120,7 +1133,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostname','getconfpath','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath','whorow',
-                     'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
+                     'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

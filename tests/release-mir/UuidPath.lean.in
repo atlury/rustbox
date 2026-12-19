@@ -1,0 +1,27 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | parse | info | columns | confine | identity | heading | read | args | done | error
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def entry (bad failed printed : Bool) : Trace := @entry@
+def prepare (invalid denied : Bool) : Trace := @prepare@
+def source (stdin failed same quiet broken : Bool) : Trace := @source@
+
+theorem options : ∀ bad failed printed, entry bad failed printed =
+    if bad then [.parse,.error] else [.parse,.info,
+      if failed then .error else if printed then .done else .columns] := by decide
+
+theorem columns : ∀ invalid denied, prepare invalid denied =
+    if invalid then [.columns,.error] else [.columns,.confine,if denied then .error else .done] := by decide
+
+theorem sourceOrder : ∀ stdin failed same quiet broken,
+    source stdin failed same quiet broken =
+    (if stdin then [.identity] else []) ++
+    (if stdin && (failed || same) then [.error] else
+      (if quiet then [] else [.heading]) ++
+      [if !quiet && broken then .error else if stdin then .read else .args]) := by decide
+
+theorem refusal : ∀ quiet broken, source true false true quiet broken = [.identity,.error] := by decide
