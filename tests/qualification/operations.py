@@ -753,22 +753,27 @@ def contracts(name,covered):
                             ('open',stamp+path),('open',zone+pinned),
                             ('open',zone+database+path),('open',zone+database+progress))
                     if applet=='who':
+                        entry_checks = 'userspath.whoOptions userspath.whoOperands'+parse
                         if label=='live sessions':
+                            prefix = ' '.join(rest)+' ' if rest else ''
+                            yield from standard_options(prefix,'Session listings',entry_checks,wait)
                             boot = stamp+scan+'userspath.who userspath.whoBoot userspath.whoFallback userspath.whoIdle'
                             for source in ('-b live boot','-b named boot'):
                                 yield ' '.join((*rest,source)),'Session listings',(
                                     ('open',boot),('open',metadata+pinned),
                                     ('open',metadata+database+boot),('open',metadata+database+advance))
                         if label in ('-q live sessions','-mq live count'):
-                            quick = 'userspath.whoOperands userspath.whoTerminal userspath.whoQuick userspath.whoCount '
+                            quick = 'userspath.whoTerminal userspath.whoQuick userspath.whoCount '
+                            fields = 'userspath.countLayout userspath.countSelection userspath.countOrder '
                             counts = [label] if label.startswith('-m') else [label,'--count named sessions','-qaH live count']
                             for operation in counts:
-                                probe = '' if operation.startswith('--count') else live
+                                probe = '' if operation.startswith('--count') else live+'userspath.countProbe '
+                                status = 'open' if operation.startswith('-m') else 'pass'
                                 yield ' '.join((*rest,operation)),'Session listings',(
-                                    ('open',quick+scan+probe+'lognamepath.session'),
-                                    ('open',confined+pinned+'output.scheduledReplies'),
-                                    ('open',confined+quick+scan+probe+'file-results.write_all_sys_failure'),
-                                    ('open',confined+quick+progress))
+                                    (status,entry_checks+' '+quick+fields+scan+probe+'lognamepath.session output.returnedWrite'),
+                                    (status,confined+pinned+fields+'output.scheduledReplies'),
+                                    (status,confined+quick+scan+probe+'file-results.reader_read file-results.write_all_sys_failure output.errorResult'),
+                                    (status,confined+quick+'userspath.countBound optionsteps.remaining '+progress))
                             continue
                         path += ' userspath.whoOperands userspath.whoTerminal userspath.whoArg userspath.whoIdle'
                         if label=='live sessions':
@@ -778,8 +783,8 @@ def contracts(name,covered):
                                     ('open',metadata+database+path),('open',metadata+database+progress))
                         if label=='am i':
                             yield ' '.join((*rest,'invalid operand pair')),'Session listings',(
-                                ('open','userspath.whoOperands'+parse),('open',''),
-                                ('open','userspath.whoOperands output.errorResult'),('open',wait))
+                                ('pass',entry_checks+' output.errorResult'),('pass','output.scheduledReplies'),
+                                ('pass',entry_checks+' output.errorResult file-results.write_all_sys_failure'),('pass',wait))
                     yield ' '.join((*rest,label)),'Session listings',(
                         ('open',stamp+'lognamepath.session '+path),('open',metadata+pinned),
                         ('open',metadata+database+path),('open',metadata+database+advance))

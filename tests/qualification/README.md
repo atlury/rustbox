@@ -508,7 +508,8 @@ The reviewer now tracks 52 additional [local time inputs](#implicit-time-inputs)
 across 14 commands and their dispatchers. They remain open on all four
 dimensions. The [session listing review](#session-listings) also tracks
 20 additional routes for named counts, combined count and display flags,
-idle and short formats, and `pinky -fq`. These also remain open.
+idle and short formats, and `pinky -fq`. The count contracts below exclude
+terminal filtering. The idle and short formats remain open.
 Historical fixture results remain separate.
 
 ### Terminal commands
@@ -1164,12 +1165,11 @@ The [users checks](users_cli.py) run in the disposable guest with an
 unused `/var/run/utmp`. Invoke `--users-operations` for each installation.
 Exercise `users` directly, through `rustbox-env`, through
 `rustbox-primitives` and through both. The [reader](users_cases.py)
-requires 112 results per route plus four for each of the two routes to
+requires 141 results per route plus four for each of the two routes to
 `utmpdump`. Check the installed and test executable digests separately.
-Of 456 checks per installation, 408 exercise installed commands and
+Of 572 checks per installation, 524 exercise installed commands and
 48 use the [clock fixture](#uptime). A literal dash selects a file
-named `-`. An empty tail after
-`--` selects live input. A write lease stops a named reader after
+named `-`. An empty tail after `--` selects live input. A write lease stops a named reader after
 pinning. A second reader must return the replacement contents before
 the original is released.
 
@@ -1239,6 +1239,26 @@ then complete it or close the writer. Interrupt output inside the names,
 at the start of the total and before the last newline. Compare the exact
 prefix. Block a peer writer while another fails on a full device, a
 closed pipe or a full nonblocking pipe. Exercise both release orders.
+
+On the `524124fa` executables the expanded session suite passed 2,288
+checks. The reader rejected the earlier scope and all 2,322 individual
+log omissions. Exercise `who` on the same four routes as `users`.
+Require `--count` to preserve input order and duplicates, remove trailing
+ASCII whitespace and keep non-UTF-8 bytes. Separate names with one space,
+then write LF, `# users=`, the decimal count and LF. Empty live input
+produces a blank line and zero. A missing named file fails before output.
+Count mode takes precedence over `--all`, `--heading` and host lookup.
+Test repeated flags, options after operands, literal dash, a full-width
+name, ten users and the three-byte help prefix. The single-letter
+`--h` is ambiguous with `--heading`.
+
+The count contracts assume finite input, stable pinned contents, valid
+distinct input and output streams, available memory, a record count
+below 2⁶⁴ and the PID probe result at each observation. Concurrent
+replacement can change what a later invocation sees. Progress requires
+fair scheduling, returning kernel calls and service or failure of
+explicit pipes. The terminal-filtered cases use a stable pseudoterminal.
+Keep those operations open for changes in terminal association.
 
 **Options shared with logname.** On each route test the first information
 flag after operands and before an invalid option, the shortest long

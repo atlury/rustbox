@@ -26,6 +26,12 @@ def request (n left right a m i : Nat) : Trace := @request@
 def tty (pair flag : Bool) : Trace := @terminal@
 def whoLine (mine different : Bool) : Trace := @listing@
 def render (mine same active first : Bool) : Trace := @count@
+def whoEntry (bad failed printed : Bool) : Trace := @whoOptions@
+def quickVisit (live mine same active nonpositive existsNow failed first : Bool) : Trace := @quickVisit@
+def countStart : Nat := @countStart@
+def countStep : Nat := @countStep@
+def countSpace : UInt8 := @countSpace@
+def quickText (n : Nat) : String := @quickText@
 def quickPath (quick denied present failed broken : Bool) : Trace := @quick@
 def whoClock (idle short all users failed : Bool) : Trace := @whoClock@
 def pinkyClock (quick failed : Bool) : Trace := @pinkyClock@
@@ -227,6 +233,16 @@ theorem whoTerminal : ∀ pair flag, tty pair flag =
 theorem whoArg : ∀ mine different,
     whoLine mine different = if mine && different then [] else [.next] := by decide
 
+theorem whoOptions : ∀ bad failed printed,
+    whoEntry bad failed printed = entry bad failed printed := by decide
+
+theorem countLayout (n : Nat) : countStart = 0 ∧ countStep = 1 ∧ countSpace = 32 ∧
+    quickText n = "\n# users=" ++ toString n ++ "\n" := by
+  simp [quickText,countStart,countStep,countSpace,String.append_assoc]
+
+theorem countProbe : ∀ mine same first,
+    quickVisit true mine same true false true true first = [.probe,.error] := by decide
+
 theorem whoCount : ∀ mine same active first,
     render mine same active first =
     if (!mine || same) && active then (if first then [] else [.space]) ++ [.trim,.name,.save]
@@ -331,6 +347,50 @@ def selected (live : Bool) (r : Session) :=
   (choose r.active live r.nonpositive r.existsNow).contains .save
 def eligible (live : Bool) (r : Session) :=
   r.active && (!live || r.nonpositive || r.existsNow)
+
+-- A successful count visit receives a record and its terminal comparison.
+def countEvents (live mine : Bool) (r : Session × Bool) (first : Bool) :=
+  quickVisit live mine r.2 r.1.active r.1.nonpositive r.1.existsNow false first
+
+def counted (live mine : Bool) (r : Session × Bool) :=
+  eligible live r.1 && (!mine || r.2)
+
+theorem countSelection (live mine : Bool) (r : Session × Bool) (first : Bool) :
+    let events := countEvents live mine r first
+    (events.contains .save, events.contains .name, events.contains .space) =
+    (counted live mine r, counted live mine r, counted live mine r && !first) := by
+  obtain ⟨⟨a,n,e,_⟩,same⟩ := r
+  cases live <;> cases mine <;> cases a <;> cases n <;> cases e <;> cases same <;> cases first <;> rfl
+
+def countRows (live mine : Bool) (n : Nat) : List (Session × Bool) → List UInt8 × Nat
+  | [] => ([], n)
+  | r :: rs =>
+    let events := countEvents live mine r (n == 0)
+    let tail := countRows live mine (if events.contains .save then n + countStep else n) rs
+    ((if events.contains .space then [countSpace] else []) ++
+      (if events.contains .name then r.1.trimmed else []) ++ tail.1, tail.2)
+
+def joined (n : Nat) : List (Session × Bool) → List UInt8
+  | [] => []
+  | r :: rs => (if n == 0 then [] else [32]) ++ r.1.trimmed ++ joined (n+1) rs
+
+theorem countOrder (live mine : Bool) (rows : List (Session × Bool)) (n : Nat) :
+    let keep := rows.filter (counted live mine)
+    countRows live mine n rows = (joined n keep, n + keep.length) := by
+  induction rows generalizing n with
+  | nil => simp [countRows,joined]
+  | cons r rs ih =>
+    have h := countSelection live mine r (n == 0)
+    simp only [Prod.mk.injEq] at h
+    simp only [countRows,h.1,h.2.1,h.2.2,ih]
+    cases selected : counted live mine r <;> cases first : n == 0 <;>
+      simp [selected,first,joined,countStep,countSpace] <;> omega
+
+theorem countBound (live mine : Bool) (rows : List (Session × Bool)) (n : Nat)
+    (fits : n + rows.length < 2^64) : (countRows live mine n rows).2 < 2^64 := by
+  rw [countOrder]
+  exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (List.length_filter_le _ _) n) fits
+
 def collected (live : Bool) (rows : List Session) :=
   (rows.filter (selected live)).map Session.trimmed
 

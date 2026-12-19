@@ -273,13 +273,14 @@ def session_command(cmd,env,report,usage,full):
     return test
 
 
-def session_options(cmd,env,test,report,usage,full):
-    """Check the empty option table and standard information flags."""
+def session_options(cmd,env,test,report,usage,full,*,help_prefix='h'):
+    """Check invalid options and the first information flag on session commands."""
     test('short-option',None,error=b'unknown short option\n',args=['-?'])
     test('long-option',None,error=b'unknown long option\n',args=['--bogus','--help'])
     test('attached',None,error=b'unexpected option argument\n',args=['--help=x'])
     for flag,out in [('help',usage),('version',b'Rustbox 0.1.0\n')]:
-        test(flag,None,out,args=['x','y','--'+flag[0],'-x'])
+        prefix = help_prefix if flag=='help' else 'v'
+        test(flag,None,out,args=['x','y','--'+prefix,'-x'])
         test(flag+'-sink',None,error=b'write: Linux errno 28\n',args=['--'+flag],stdout=full)
     for order,n in zip(schedules(True),(28,32,32,11),strict=True):
         ok,bad = paired(cmd+['--version'],b'',env,1,True,order)

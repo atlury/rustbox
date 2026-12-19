@@ -140,6 +140,15 @@ def check(stage,workspace,files,snapshot,record,env):
                 report(request.replace(' ','-')+'-fifo',ok and got==expected,got)
 
             who = invoke('who')
+            def who_test(label,*args,**opts):
+                test('who-'+label,*args,command=who,**opts)
+            def who_report(label,ok,detail):
+                report('who-'+label,ok,detail)
+            boundary.session_options(who,env,who_test,who_report,
+                b'who [OPTION]... [FILE | am i]\nDisplay login and system records.\n',full,help_prefix='hel')
+            who_test('ambiguous',None,args=['--h'],error=b'ambiguous long option\n')
+            who_test('attached-count',None,args=['--count=1'],error=b'unexpected option argument\n')
+            who_test('extra',b'x',args=['-q','am','i','file'],error=b'who: extra operand\n')
             for label,args in (('two-files',['archive','-old']),('bad-am',['am','guest']),('bad-i',['other','i'])):
                 test(label,b'x',args=['--',*args],error=b'who: extra operand\n',command=who)
             rows = row(b'wrong',line=b'other/'+terminal)+row(b'amy',line=terminal)
@@ -222,6 +231,18 @@ def check(stage,workspace,files,snapshot,record,env):
             archive = b'zed amy amy gone live era\n# users=6\n'
             test('count-live',sessions,live,command=quick)
             test('count-named',sessions,archive,command=quick,args=['--','-old'],preexec_fn=probe)
+            who_test('count-empty',None,b'\n# users=0\n',args=['--count'])
+            who_test('count-missing',None,args=['-q',db],error=b'pin login database: Linux errno 2\n')
+            who_test('count-all',sessions,live,args=['-qaH'])
+            who_test('count-aliases',sessions,live,args=['--heading','--all','--co','-qq','--lookup'])
+            who_test('count-interspersed',None,b'next\n# users=1\n',args=['archive','--count'])
+            who_test('count-dash',None,b'literal\n# users=1\n',args=['-q','-'])
+            who_test('count-bytes',row(b'\xff')+row(b'a\0tail')+row(b'b'*32),
+                     b'\xff a '+b'b'*32+b'\n# users=3\n',args=['--count'])
+            who_test('count-ten',row(b'u')*10,b'u '*9+b'u\n# users=10\n',args=['-q'])
+            who_test('count-am-i',rows,names,args=['--count','am','i'],stdin=slave)
+            who_test('count-no-tty',rows,b'\n# users=0\n',args=['-qm'])
+            who_test('count-mine-named',rows,names,args=['-mq',db],stdin=slave)
             def limited(label,length,data,expected,**opts):
                 def limit():
                     signal.signal(signal.SIGXFSZ,signal.SIG_IGN)

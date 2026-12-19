@@ -2759,12 +2759,23 @@ check clock failure before further processing. They leave the general
 option parser, time zone conversion and device metadata outside this
 claim.
 
-The [62 theorems](UsersPath.lean.in) include preservation of duplicate
+For counts the reader composes the compiled PID filter with the count
+callback. It recovers the initial count, increment, separator and
+decimal format from MIR. Induction over a finite sequence of successful
+visits proves that names occur in input order, with exactly one space
+between them and the total increased by the length of the selected
+subsequence. The bound assumes the initial count plus the number of
+records fits in 64 bits. The byte model takes the result of
+`trim_ascii_end` and the terminal comparison as inputs. A failed PID
+probe bypasses the callback. The output contract assumes Rust's decimal
+display for `usize`.
+
+The [68 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 158 individual changes, including swapped
+the loop. Each target rejects 165 individual changes, including swapped
 fields, incorrect divisors, wrong padding, missing line feeds, wrong clock IDs, reading a timestamp after failure, accepting another
 operand pair, ignoring the terminal when counting, bypassing the
 live type check, continuing after confinement fails, accepting

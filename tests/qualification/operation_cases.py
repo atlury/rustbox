@@ -80,10 +80,10 @@ for fmt in 'base32 base32hex base64 base64url base16 base2lsbf base2msbf z85 bas
             for op in ('encode','decode'):
                 partial.add((entry,' '.join((*rest,fmt,op))))
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
-    for op in ('who live sessions','who -q live sessions','who -m live sessions','who am i',
-               'who --count named sessions','who -qaH live count','who -u idle time','who -su short listing',
+    for op in ('who live sessions','who -m live sessions','who am i',
+               'who -u idle time','who -su short listing',
                'pinky -fq short listing',
-               'who -mq live count','who invalid operand pair','who -b live boot','who -b named boot','uptime live session count',
+               'who -mq live count','who -b live boot','who -b named boot','uptime live session count',
                'uptime named session file','pinky short listing'):
         partial.add(tuple((prefix+op).split(' ',1)))
     name,*args = (prefix+'sleep').split()
@@ -163,10 +163,11 @@ for prefix in ('','rustbox-hash ','rustbox-primitives ','rustbox-primitives rust
     for size in (224,256,384,512):
         partial.add(tuple((prefix+f'sha{size}sum SHA-2 length').split(' ',1)))
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
-    for applet in ('hostid','users','logname','uptime'):
+    for applet in ('hostid','users','logname','uptime','who'):
         for op in ('--help','--version','extra operand','invalid option'):
             passed.add(tuple((prefix+applet+' '+op).split(' ',1)))
     for op in ('hostid identifier file','logname audit UID lookup','logname terminal login fallback',
+               'who -q live sessions','who --count named sessions','who -qaH live count','who invalid operand pair',
                'users live sessions','users named session file'):
         passed.add(tuple((prefix+op).split(' ',1)))
     for op in ('hostid address fallback','who --lookup','pinky --lookup','dig default resolver',
@@ -194,8 +195,8 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1684 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=866 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1698 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=896 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -248,7 +249,7 @@ with TemporaryDirectory() as tmp:
         'scan decimalPoint progress outputBound wholeDigit scaleDigit firstTwo truncate').split())
     controls.extend(('userspath',claim) for claim in (
         'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '
-        'whoQuick whoCount whoIdle pinkyIdle '
+        'whoOptions whoQuick whoCount whoIdle pinkyIdle countLayout countSelection countProbe countOrder countBound '
         'uptimeOptions uptimeWall wallTime clock cvResult boottime uptimeSource bootSeconds showElapsed badElapsed uptimeDuration '
         'uptimeAverage uptimeFinish delimiterBound hms elapsedFields loadFields reportFields reportLayout '
         'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())

@@ -8,14 +8,17 @@ options = ('short-option long-option attached help help-sink version version-sin
            'nonblock diagnostic-nonblock').split()
 labels = options + ('marker literal missing named-missing extra directory empty inactive live explicit dash bytes '
           'passwd-short passwd-long passwd-replace tty-group count-group count-stat boot-stat boot-regular explicit-group '
-          'users-fifo who-fifo who--q-fifo who--m-fifo who-am-i-fifo uptime-fifo pinky-fifo '
-          'two-files bad-am bad-i mine am-i mine-count mine-no-tty mine-read '
+          'users-fifo who-fifo who--q-fifo who--m-fifo who-am-i-fifo uptime-fifo pinky-fifo').split()
+labels += ['who-'+key for key in options]
+labels += ('who-ambiguous who-attached-count who-extra two-files bad-am bad-i mine am-i mine-count mine-no-tty mine-read '
           'clock-quick clock-named clock-all clock-mine clock-late clock-sink '
           'clock-plain clock-short clock-boot clock-idle clock-pinky clock-pinky-idle '
           'metadata padding named-padding padding-probe who-padding count-padding pinky-padding who-time who-boot who-minimum pinky-time uptime-padding '
           'users-probe who-probe uptime-probe count-probe denied archive-probe partial '
           'late users-read who-read uptime-read pinky-read count-read '
-          'count-live count-named count-names count-total count-end count-pair count-close-first '
+          'count-live count-named who-count-empty who-count-missing who-count-all who-count-aliases '
+          'who-count-interspersed who-count-dash who-count-bytes who-count-ten who-count-am-i '
+          'who-count-no-tty who-count-mine-named count-names count-total count-end count-pair count-close-first '
           'count-drain-first count-nonblock count-live-replace count-named-replace').split()
 output = 'sink space middle newline named-replace live-replace named-fifo resume disconnect split truncate count-split count-truncate'.split()
 dump = 'dump dump-short dump-read dump-write'.split()

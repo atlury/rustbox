@@ -49,9 +49,17 @@ def who_paths(code,row,count,pinky):
     require('const (98_u8,)' in code[153][-1] and 'discriminant(_113)' in code[157][0],True)
     require('const (113_u8,)' in code[68][-1] and 'login_records(move _23, copy _193)' in code[71][-1],True)
     require('(_2.5: &[u8])' in count[1][1] and 'as PartialEq>::eq(move _14, move _5)' in count[1][-1],True)
-    require('::user_session(' in count[4][-1] and 'const 32_u8' in count[7][-1],True)
+    require('::user_session(' in count[4][-1] and '(_2.6: &[u8])' in count[9][1],True)
     require('::trim_ascii_end(' in count[9][-1] and '::extend::' in count[10][-1],True)
-    require('Add(copy (*_21), const 1_usize)' in count[11][-2],True)
+    start, = re.findall(r'_61 = const (\d+)_usize;',code[70][0])
+    separator, = re.findall(r'::push\(move _17, const (\d+)_u8\)',count[7][-1])
+    step, = re.findall(r'Add\(copy \(\*_21\), const (\d+)_usize\)',count[11][-2])
+    require(code[78][2:6],['_74 = &_51;','_75 = &_56;','_76 = &mut _61;','_77 = &mut _62;'])
+    require('mine: copy _74, line: copy _75, count: copy _76, names: copy _77' in code[78][-2],True)
+    require(code[85][0],'_83 = &_62;')
+    require(code[89][0],'_91 = &_61;')
+    require('new_display::<usize>(move _91)' in code[89][-1],True)
+    require('_0 = rustbox_sys::write_fd(const 1_i32, move _86)' in code[96][-1],True)
     require(all('::from_residual(' in code[i][-1] for i in (75,82,90,115)),True)
     require(all('write_fd(const 1_i32,' in code[i][-1] for i in (86,96)),True)
     require('::confine(' in code[98][-1],True)
@@ -62,6 +70,7 @@ def who_paths(code,row,count,pinky):
     for body,pc in ((code,110),(pinky,51)):
         require([i for i,b in enumerate(body) if '::wall_time(' in b[-1]],[pc])
     return dict(
+                whoOptions=options(code),countStart=start,countStep=step,countSpace=separator,
                 saveBoot=project(row,{10:('boot',2,0)},{},10,{16:'some stamp',140:'none'}),
                 infer=project(code,{151:'absent',152:'all',154:'requested',156:'mine',157:'available'},
                               {163:'save'},150,{168:'[]'}),
@@ -106,16 +115,16 @@ def clocks(c):
         readBoot=project(boot,{5:'bootFailed negative'},{2:'clock',7:'initialized',8:'error',10:'done'}))
 
 
-def report_text(up):
+def report_text(up,who):
     # Only the three integer/string display modes in this release are
     # admitted. Literal runs have a length byte, arguments consume one slot.
-    def fmt(pc,first,*names):
+    def fmt(pc,first,*names,code=up):
         # Display temporaries are built consecutively. Recover the order
         # in which Arguments::new actually receives them.
-        order = [int(n)-first for n in re.findall(r'move _(\d+)',up[pc][0])]
+        order = [int(n)-first for n in re.findall(r'move _(\d+)',code[pc][0])]
         require(sorted(order),list(range(len(names))))
         args = [names[i] for i in order]
-        value, = re.findall(r'const (b".*?"),',up[pc][-1])
+        value, = re.findall(r'const (b".*?"),',code[pc][-1])
         raw = ast.literal_eval(value)
         fields = []
         while raw != b'\0':
@@ -143,7 +152,8 @@ def report_text(up):
                        {i:literal(i) for i in (pc+1,pc+2)})
     threshold, = re.findall(r'Gt\(copy _94, const (\d+)_i64\)',up[73][2])
     newline, = re.findall(r"const ('.*?')",up[107][-1])
-    return dict(lineEnd=json.dumps(ast.literal_eval(newline)),stampText=fmt(68,86,'h','m','s'),dayText=fmt(79,104,'d','unit'),
+    return dict(quickText=fmt(92,93,'n',code=who),
+                lineEnd=json.dumps(ast.literal_eval(newline)),stampText=fmt(68,86,'h','m','s'),dayText=fmt(79,104,'d','unit'),
                 dayNoun=noun(74,'d'),dayThreshold=threshold,hoursText=fmt(85,118,'h','m'),
                 unknownText=literal(89),countText=fmt(96,132,'n','unit'),userNoun=noun(91,'n'),
                 loadIntro=literal(99),loadComma=literal(108),loadText=fmt(114,160,'whole','frac'))
@@ -244,6 +254,9 @@ def extract(c):
     require('::session_exists(move _7)' in gate[5][-1],True)
     require('::call_mut(' in gate[13][-1],True)
     collect = project(take,{1:'active'},{3:'trim',7:'save'})
+    def visitor(callback):
+        return project(gate,{0:'live',2:'active',3:'nonpositive',7:'failed',9:'existsNow'},
+                       {5:'probe',10:'error'},0,{13:callback})
     probe = c['session']
     require('kill(move _1, const 0_i32)' in probe[2][-1],True)
     require(re.findall(r'(\d+): bb',probe[6][-1]),['3','1'])
@@ -303,7 +316,7 @@ def extract(c):
     require(p[57][-1],'goto -> bb41;')
     return dict(pad=pad,step=step,**framing(c['records'],callback),
         **who_paths(c['who'],c['whoArg'],c['whoCount'],c['pinky']),
-        **clocks(c),**time_fields(c),**report_text(c['uptime']),**uptime_paths(c),
+        **clocks(c),**time_fields(c),**report_text(c['uptime'],c['who']),**uptime_paths(c),
         pinflags=pinflags,flags=flags,mask=mask,kind=kind,
         metadata=project(stat,{11:'failed'},{9:'stat',13:'error',16:'next'},9),
         connect=project(reopen,{3:'failed'},{0:'descriptor',5:'error',6:'next'}),
@@ -318,8 +331,7 @@ def extract(c):
         dump=project(c['dump'],{28:'failed'},{29:'visit',30:'error'},28),
         dumpFd=fd,
         probe=project(probe,{0:0,3:('success',0,1)},{4:'found'},0,{6:reply}),
-        choose=project(gate,{0:'live',2:'active',3:'nonpositive',7:'failed',9:'existsNow'},
-                       {5:'probe',10:'error'},0,{13:collect}),
+        choose=visitor(collect),quickVisit=visitor('render mine same active first'),
         source=project(p,{14:('zero',0,1),16:('one',1,2)},{17:'file',18:'live'},14,
                        {15:'[.error]',20:'[.openDb]'}),
         scan=project(p,{22:('opened',0,1),26:'present',29:('complete',0,1)},
@@ -412,6 +424,13 @@ changes = (
     ('whoCount',2,'bb13','bb3','render true false true true = []'),
     ('whoCount',5,'bb12','bb6','render false true false true = []'),
     ('whoCount',6,'bb7','bb8','render false true true false = [.space,.trim,.name,.save]'),
+    ('who',2,'bb5','bb4','whoEntry true false false = [.parse,.error]'),
+    ('who',8,'bb10','bb9','whoEntry false true true = [.parse,.info,.error]'),
+    ('who',9,'bb12','bb13','whoEntry false false true = [.parse,.info,.done]'),
+    ('who',(70,0),'0_usize','1_usize','countStart = 0'),
+    ('whoCount',(11,-2),'1_usize','2_usize','countStep = 1'),
+    ('whoCount',7,'32_u8','9_u8','countSpace = 32'),
+    ('who',92,'# users=','# users ',r'quickText 12 = "\n# users=12\n"'),
     ('who',69,'bb70','bb98','quickPath true true false false false = [.openDb,.error]'),
     ('who',74,'bb78','bb77','quickPath true false true true false = [.openDb,.visit,.error]'),
     ('who',80,'bb82','bb81','quickPath true false true true false = [.openDb,.visit,.error]'),
