@@ -39,6 +39,8 @@ At `85a9252b`, all 3,776 `nproc` and 848 `getconf` cases passed twice across all
 
 At `85a9252b`, [nproc](tests/qualification/README.md#processor-counts) opened a FIFO in place of the installed CPU list in 80 cases, including help and version requests. At `7b140ddd` all 96 connection and replacement checks passed twice in isolation and in the complete processor suite. Both runs of the 3,872 `nproc` and 848 `getconf` cases produced identical logs on the four installations.
 
+At `7b140ddd`, [uuidparse](tests/qualification/README.md#uuid-parsing) read its own output in 24 cases. At `82546768` all 304 checks passed twice across the four installations. The [compiled checks](tests/release-mir/README.md#uuid-parsing) rejected the original heading and no-heading paths on both targets. The full candidate review remains open.
+
 At `b596d1f0`, [hostname](tests/qualification/README.md#hostname) dropped the permission needed to set a name followed by `--` in 48 cases. At `2d8387f9`, all 752 installed cases passed twice. The startup check rejected the old decision on both architectures. The full candidate review remains open.
 
 At `eddbc4c5`, [empty-input `xargs`](tests/qualification/README.md#xargs-empty-input) admitted an oversized command in 64 cases. At `b596d1f0` all 96 size cases and 520 launch and capture cases passed twice across the four installations. The [compiled checks](tests/release-mir/README.md#xargs-dispatch-and-child-outcomes) reject both old oversized submissions and keep exact fits. The four routes remain open.

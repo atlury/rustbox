@@ -112,7 +112,7 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             partial.add((entry,' '.join((*args,'decimal fields'))))
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
-complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf'}
+complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf','uuidparse'}
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
     partial.add(tuple((prefix+'xargs empty input byte limit').split(' ',1)))
     commands = ['watch','flock','xargs','find']
@@ -213,8 +213,11 @@ for prefix in ('','rustbox-primitives '):
                'LF records','-0','--zero','repeated and abbreviated flags','byte locale','UTF-8 records','malformed UTF-8'):
         passed.add(tuple((prefix+'rev '+op).split(' ',1)))
 for prefix in ('','rustbox-primitives '):
-    passed.add(tuple((prefix+'uuidparse standard input aliases regular output').split(' ',1)))
-    partial.add(tuple((prefix+'uuidparse columns, type and UTC time').split(' ',1)))
+    for op in ('--help','--version','invalid option','invalid columns','standard input aliases regular output',
+               'standard input','operands and --','invalid UUID','-n and --noheadings','-r and --raw',
+               '-o and --output','repeated and abbreviated flags','variant and type','version 1 time',
+               'version 6 time','version 7 time'):
+        passed.add(tuple((prefix+'uuidparse '+op).split(' ',1)))
 partial.add(('sed','undefined branch before input'))
 partial.update((name,'preserve symlink ownership and times') for name in ('cp','mv'))
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
@@ -225,8 +228,8 @@ if len(race_only)!=16 or not race_only<=partial:
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1961 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=1034 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1986 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=1062 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:

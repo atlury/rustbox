@@ -846,6 +846,57 @@ ten bytes of `__ksymtab_`. Both bounds keep indices below the reserved
 32-bit value. These arguments do not bound generated `jq` objects or
 the number of parser states in `bison`.
 
+### UUID parsing
+
+Review `uuidparse` and `rustbox-primitives uuidparse` separately. Each
+route has 16 contracts. Direct help and version use the shared replay.
+The [guest](uuidparse_cli.py) and [reader](primitive_cases.py) require
+38 cases per route on each of the four installations.
+
+* **Correctness.** The last `-o` or `--output` selects a nonempty
+  comma-separated list of UUID, VARIANT, TYPE and TIME. Ignore ASCII
+  case in column names. Keep order, duplicates and input spelling.
+  Pad nonfinal columns to at least 36, 9, 10 and 32 bytes respectively
+  before the separating space. With `-r` or `--raw` omit padding.
+  With `-n` or `--noheadings` omit the heading. Check repeated and
+  abbreviated flags, invalid options, invalid columns and `--`.
+  Operands are whole fields. Without operands, split LF records on
+  space, tab, CR and form feed. Skip empty words and accept a final
+  unterminated record. Vertical tab stays in the word.
+* Accept exactly 32 hexadecimal digits in groups of 8, 4, 4, 4 and 12
+  separated by hyphens. For malformed input use `invalid` in each
+  derived column. Only DCE identifiers have a type. Only DCE versions
+  1, 6 and 7 have a UTC time. Check every variant byte and version,
+  every single-position corruption and both length errors. Encode 24
+  known instants from the Gregorian epochs, including the maximum
+  timestamp of each layout and ticks just before Unix time zero.
+  Round down to microseconds and allow years longer than four digits.
+* **Races.** Compare device and inode of the open descriptors before
+  any heading or read. Require stable descriptor bindings, regular file
+  identities, separate diagnostics and exclusive output. Refuse aliases
+  even through hard links. A supplied operand or information request
+  leaves stdin unused. Check those controls with aliased descriptors.
+* **Faults.** Fail on a metadata error before delivery. On overlap
+  require status 1, the input/output diagnostic, zero input offset and
+  unchanged files. Check read failure, failed headings, operand and
+  information writes, disconnection, full and nonblocking sinks, and
+  the exact accepted prefix after a one-byte write.
+* **Deadlocks.** Refuse regular file feedback even with no headings.
+  A finite serviced input may pause after a complete line. Require a
+  reply before EOF. Exercise independent readers in both drain and
+  disconnect orders. Assume returning system calls, enough space in
+  memory for the options, longest record and expanded row, and peers
+  that eventually service or disconnect blocked streams. Exclude
+  externally arranged pipe cycles. Each refill or chunk advances the
+  [record reader](#record-reversal). Nonempty words consume input.
+  Each iterator visits finitely many operands, bytes and columns.
+
+At `7b140ddd`, 24 appends grew a 37-byte input to the 4 KiB test limit.
+The reader advanced past the original end in every failure. All 16
+controls passed. At `82546768` the [compiled checks](../release-mir/README.md#uuid-parsing)
+reject the old paths with and without headings. The expanded 304 cases
+passed twice with identical logs and matching executable hashes.
+
 ### Random identifiers
 
 The [guest checks](effects.py) run `--mcookie-operations` on each

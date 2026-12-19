@@ -726,20 +726,21 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,454 ARM64 and 7,452 x86_64
+[The error reader](residual.py) checks all 7,455 ARM64 and 7,453 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,350 and 5,349 cases respectively. The remaining successful
+Continue in 5,351 and 5,350 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,821 bodies on each target there are 7,440
-conversions on ARM64 and 7,438 on x86_64. Of these, 200 use constant Err
-and 599 use None on each target. At `85a9252b` the shared affinity
+constant Err or None. In 1,821 bodies on each target there are 7,441
+conversions on ARM64 and 7,439 on x86_64. Of these, 200 use constant Err
+and 599 use None on each target. The `uuidparse` descriptor check
+propagates one additional error payload per target. At `85a9252b` the shared affinity
 counter added one payload transfer on each target. The explicit bounds in
 `parse_hms_offset` removed two None conversions. The separate
 `who` count branch added one error payload transfer.
@@ -2890,6 +2891,33 @@ separately. The [installed checks](../qualification/README.md#session-listings)
 cover concrete sorting, split reads, blocked output and visible prefixes.
 The model starts from the rows each reader saw and makes no claim of
 an atomic filesystem snapshot.
+
+### UUID parsing
+
+The [reader](uuid_path.py) checks the [release graphs](Volumes.mir.in)
+and [column and UTC helpers](UuidPath.mir.in). The
+[21 theorems](UuidPath.lean.in) and 41 altered decisions on each target
+cover both [installed routes](../qualification/README.md#uuid-parsing).
+
+Check argument exits, column validation and confinement before source
+selection. Only stdin uses the [descriptor comparison](#native-session-dump).
+An identity error or overlap stops before output. The heading precedes
+the first record or operand. Follow read, word, operand and column steps
+through every loop exit. The row returns the result of writing to fd 1.
+A failed read or row cannot resume the loop. Use the shared record
+reader and write progress assumptions.
+
+The separator schedule consumes 36 bytes for 16 pairs, including the
+four hyphens. The [digit check](digits.py) supplies the two nibbles.
+Check recombination, variant thresholds, the 16 version labels, empty
+fields on reserved variants and column padding. Translate the unsigned
+shifts and masks from the timestamp body. Prove equality with independent
+bit slices and concatenation for every 64-bit prefix. Bound the signed
+epoch correction and millisecond conversion. Euclidean division gives
+a nonnegative fractional part before 1970. Check the UTC day and clock
+decomposition against the bounds of the [civil date conversion](#civil-time-and-date-formatting).
+As elsewhere, assume the standard slice, iterator and formatting contracts.
+The installed checks compare the complete rendered bytes.
 
 ### Native session dump
 

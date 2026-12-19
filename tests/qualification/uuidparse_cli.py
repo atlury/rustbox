@@ -104,6 +104,18 @@ def check(stage,workspace,snapshot,record,env):
             test('header-full',err=b'write: Linux errno 28\n',stdout=full)
             test('read',['-n'],sample,err=b'read: Linux errno 5\n',
                  preexec_fn=lambda: standard_cli.fail_call(63 if arch=='aarch64' else 0,read_size=65536))
+            test('reserved',['-rnoVARIANT,TYPE,TIME'],b' '.join(ids),
+                 b'NCS  \n'*128+b'DCE random \n'*64+b'Microsoft  \n'*32+b'other  \n'*32)
+            test('padding',['--output','time,Type,VARIANT,uuid',sample,b'bad'],
+                 out=b'TIME'.ljust(33)+b'TYPE'.ljust(11)+b'VARIANT'.ljust(10)+b'UUID\n'+
+                 b' '*33+b'random'.ljust(11)+b'DCE'.ljust(10)+sample+b'\n'+
+                 b'invalid'.ljust(33)+b'invalid'.ljust(11)+b'invalid'.ljust(10)+b'bad\n')
+            test('whitespace',['-noUUID'],b'\n \t a\x0cb\rc\x0bd\xff \n\nend',b'a\nb\nc\x0bd\xff\nend\n')
+            test('operand-order',[sample,'-rnoTYPE','-','--','-n'],data=b'ignored',
+                 out=b'random\ninvalid\ninvalid\n')
+            for name in ('help','version'):
+                test(name+'-sink',['--'+name],stdout=full,err=b'write: Linux errno 28\n')
+            test('operand-sink',['-n',sample,'bad'],stdout=full,err=b'write: Linux errno 28\n')
             run = cmd+['-noTYPE']
             result('stream',*radix_cli.exchange(run,sample+b'\n',b'random\n',env))
             for order,n in zip(boundary.schedules(True),(28,32,32,11),strict=True):

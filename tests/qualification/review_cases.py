@@ -268,6 +268,8 @@ with TemporaryDirectory() as tmp:
             'uuidparse': ('UUIDPARSE '+arch+' compact 1 rustbox-primitives ','uuidparse 0-alias-heading pass',
                           'uuidparse 1-alias-raw pass','uuidparse 0-alias-type pass','uuidparse 1-alias-operand pass',
                           'uuidparse 1-stat pass','uuidparse 0-times pass','uuidparse 1-variants pass','uuidparse 0-read pass',
+                          'uuidparse 1-reserved pass','uuidparse 0-padding pass','uuidparse 1-operand-order pass',
+                          'uuidparse 0-whitespace pass','uuidparse 0-version-sink pass','uuidparse 1-operand-sink pass',
                           'uuidparse 1-stream pass','uuidparse 1-prefix pass','uuidparse 0-nonblock pass'),
             'rev': ('REV '+arch+' compact 1 rustbox-primitives ','rev 0-files pass','rev 0-scalars pass','rev 0-split2 pass',
                     'rev 1-zero-utf8 pass','rev 1-later pass','rev 1-prefix pass','rev 0-resume pass',

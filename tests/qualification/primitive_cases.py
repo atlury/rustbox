@@ -38,7 +38,8 @@ rev_labels = ('empty files help help-sink version version-sink invalid unknown a
 
 uuidparse_labels = ('alias-heading alias-raw alias-type alias-operand alias-version '
                     'empty aligned raw repeat end split times types variants invalid help version '
-                    'column missing flag short long stat header-full read stream pair close-first '
+                    'column missing flag short long stat header-full read reserved padding whitespace operand-order '
+                    'help-sink version-sink operand-sink stream pair close-first '
                     'drain-first nonblock prefix').split()
 
 hostid_labels = [f'truncate-{n}' for n in range(4)]
@@ -50,7 +51,7 @@ hostid_labels.append('prefix')
 
 def check(sweep,binaries):
     for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels),
-                              ('uuidparse',62,uuidparse_labels),('hostid',256,hostid_labels)]:
+                              ('uuidparse',76,uuidparse_labels),('hostid',256,hostid_labels)]:
         wrapper = {'sum':'rustbox-hash','hostid':'rustbox-env'}.get(name,'rustbox-text')
         routes = (name,'rustbox-primitives') if name in ('rev','uuidparse') else (name,wrapper,'rustbox-primitives','rustbox-primitives')
         for arch in ('aarch64','x86_64'):

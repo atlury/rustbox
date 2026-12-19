@@ -334,6 +334,42 @@ def resolver_inputs(name):
                     ('open',files+' '+errors+child+(' flockpath.reserveReply flockpath.launchError' if child else '')),('open','hostid.resolverFiles'+child))
 
 
+def uuid_parsing(name):
+    if name not in ('uuidparse','rustbox-primitives'):
+        return
+    prefix = '' if name=='uuidparse' else 'uuidparse '
+    scope = 'UUID parsing'
+    parse = ('uuidpath.options uuidpath.columns optionsteps.options optionsteps.info optionsteps.priority '
+             'optionsteps.shortOption optionsteps.longOption')
+    wait = 'optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
+    for op in ('invalid option','invalid columns','--help','--version'):
+        if not prefix and op.startswith('--'):
+            continue
+        reply = 'output.returnedWrite' if op.startswith('--') else 'output.errorResult'
+        yield prefix+op,scope,(
+            ('pass',parse+' '+reply),('pass',reply+' output.scheduledReplies'),
+            ('pass',parse+' '+reply+' file-results.write_all_sys_failure'),('pass',wait))
+    guard = ('uuidpath.sourceOrder uuidpath.refusal dumppath.identity '
+             'dumppath.regularMode dumppath.sameFile')
+    yield prefix+'standard input aliases regular output',scope,(
+        ('pass',parse+' '+guard),('pass',guard+' output.scheduledReplies'),
+        ('pass',guard+' output.portDiagnostic file-results.write_all_sys_failure'),
+        ('pass',wait+' uuidpath.refusal'))
+    read = 'revpath.refill revpath.record revpath.boundary uuidpath.lines uuidpath.tokens uuidpath.operands'
+    row = ('uuidpath.positions uuidpath.digits uuidpath.selection uuidpath.variants uuidpath.types '
+           'uuidpath.layout uuidpath.widths uuidpath.padding')
+    clock = 'uuidpath.versions uuidpath.fields uuidpath.bounds uuidpath.epoch uuidpath.splitTime uuidpath.utc'
+    for op in ('standard input','operands and --','invalid UUID','-n and --noheadings','-r and --raw',
+               '-o and --output','repeated and abbreviated flags','variant and type','version 1 time',
+               'version 6 time','version 7 time'):
+        yield prefix+op,scope,(
+            ('pass',' '.join((parse,guard,read,row,clock,'output.returnedWrite'))),
+            ('pass',guard+' output.scheduledReplies output.booleanIsolation'),
+            ('pass',' '.join((parse,guard,read,row,clock,'file-results.reader_read',
+                              'file-results.write_all_sys_failure output.portDiagnostic'))),
+            ('pass',wait+' '+read+' revpath.received revpath.consumed uuidpath.positions uuidpath.layout'))
+
+
 def reversal(name):
     if name not in ('rev','rustbox-primitives'):
         return
@@ -627,18 +663,7 @@ def contracts(name,covered):
         yield from checksums(name)
         yield from graph_ordering(name)
         yield from reversal(name)
-        if name in ('uuidparse','rustbox-primitives'):
-            prefix = '' if name=='uuidparse' else 'uuidparse '
-            guard = ('uuidpath.sourceOrder uuidpath.refusal dumppath.identity '
-                     'dumppath.regularMode dumppath.sameFile')
-            yield prefix+'standard input aliases regular output','UUID parsing',(
-                ('pass','uuidpath.options uuidpath.columns optionsteps.options '+guard),
-                ('pass',guard+' output.scheduledReplies'),
-                ('pass',guard+' output.portDiagnostic file-results.write_all_sys_failure'),
-                ('pass','optionsteps.remaining uuidpath.refusal output.servicedWrite'))
-            yield prefix+'columns, type and UTC time','UUID parsing',(
-                ('open','uuidpath.options uuidpath.columns'),('open',''),
-                ('open','uuidpath.sourceOrder'),('open','revpath.refill revpath.record'))
+        yield from uuid_parsing(name)
         yield from configuration(name)
         yield from host_name(name)
         yield from host_identifier(name)
@@ -1072,7 +1097,7 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        if name not in ('cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf'):
+        if name not in ('cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf','uuidparse'):
             yield 'inventory open','Per-applet review',(('open',''),)*4
 
 

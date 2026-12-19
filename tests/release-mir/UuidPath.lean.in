@@ -3,12 +3,41 @@ namespace Checked
 
 inductive Op where
   | parse | info | columns | confine | identity | heading | read | args | done | error
+  | split | print | word | field | pad | space | next | lf | send | one | six | seven | utc
+  | first | second | store | invalid | blank | stamp
   deriving DecidableEq
 abbrev Trace := List Op
 
 def entry (bad failed printed : Bool) : Trace := @entry@
 def prepare (invalid denied : Bool) : Trace := @prepare@
 def source (stdin failed same quiet broken : Bool) : Trace := @source@
+
+def record (failed more : Bool) : Trace := @record@
+def token (more failed : Bool) : Trace := @token@
+def operand (more failed : Bool) : Trace := @operand@
+def column (more followed raw : Bool) : Trace := @column@
+def clock (version : Fin 16) : Trace := (@clock@ : List Trace)[version.val]!
+abbrev Word := BitVec 64
+def v1 (hi : Word) : Word := @v1@
+def v6 (hi : Word) : Word := @v6@
+def v7 (hi : Word) : Word := @v7@
+def ticks (n : Int) := (n - @epoch@) / @scale@
+def millis (n : Int) := n * @millis@
+def parts (us : Int) := (us / @seconds@, us % @fraction@)
+
+def variant (b : Nat) : String := @variant@
+def kind (v : Fin 16) : String := [@kinds@][v.val]!
+def decode (valid reserved : Bool) : Trace := @decode@
+def dash (i : Fin 16) : Bool := [@dash@][i.val]!
+def hyphen (ok : Bool) : Bool := @hyphen@
+def pair (high low : Bool) : Trace := @pair@
+def joinDigits (a b : Fin 16) := (a.val <<< @shift@) ||| b.val
+def width (i : Fin 4) : Nat := [@widths@][i.val]!
+
+def dayNumber (t : Int) := t / @day@
+def hms (t : Int) :=
+  let n := t % @period@
+  (n / @hour@, n % @rest@ / @minute@, n % @second@)
 
 theorem options : ∀ bad failed printed, entry bad failed printed =
     if bad then [.parse,.error] else [.parse,.info,
@@ -25,3 +54,111 @@ theorem sourceOrder : ∀ stdin failed same quiet broken,
       [if !quiet && broken then .error else if stdin then .read else .args]) := by decide
 
 theorem refusal : ∀ quiet broken, source true false true quiet broken = [.identity,.error] := by decide
+
+theorem lines : ∀ failed more, record failed more =
+    [.read, if failed then .error else if more then .split else .args] := by decide
+
+theorem tokens : ∀ more failed, token more failed =
+    if more then [.print,if failed then .error else .word] else [.read] := by decide
+
+theorem operands : ∀ more failed, operand more failed =
+    if more then [.print,if failed then .error else .args] else [.done] := by decide
+
+theorem layout : ∀ more followed raw, column more followed raw =
+    if more then [.field] ++ (if followed then (if raw then [] else [.pad]) ++ [.space] else []) ++ [.next]
+    else [.lf,.send] := by decide
+
+theorem versions : ∀ v : Fin 16, clock v =
+    match v.val with
+    | 1 => [.one,.utc]
+    | 6 => [.six,.utc]
+    | 7 => [.seven,.utc]
+    | _ => [] := by decide
+
+theorem fields (x : Word) :
+    v1 x = ((x.extractLsb' 0 12 ++ x.extractLsb' 16 16 ++ x.extractLsb' 32 32).zeroExtend 64) ∧
+    v6 x = ((x.extractLsb' 16 48 ++ x.extractLsb' 0 12).zeroExtend 64) ∧
+    v7 x = (x.extractLsb' 16 48).zeroExtend 64 := by
+  have low : ∀ i : Fin 64, (4095#64)[i.val] = decide (i.val < 12) := by decide
+  have mid : ∀ i : Fin 64, (4294901760#64)[i.val] = decide (16 ≤ i.val ∧ i.val < 32) := by decide
+  have out (i : Nat) (hi : 64 ≤ i) : x.getLsbD i = false := BitVec.getLsbD_of_ge x i hi
+  refine ⟨?_,?_,?_⟩ <;> apply BitVec.eq_of_getLsbD_eq <;> intro i hi
+  · simp [v1,hi]
+    rw [BitVec.getLsbD_append,BitVec.getLsbD_append,low ⟨i-48, by omega⟩,mid ⟨i-16,by omega⟩]
+    by_cases a : i < 32
+    · simp (disch := omega) [a] <;> omega
+    rw [out (32+i) (by omega)]
+    by_cases b : i < 48
+    · simp (disch := omega) [a,b,show ¬ i < 16 by omega,show 16 ≤ i-16 by omega,
+        show i-16 < 32 by omega,show i-32 < 16 by omega,show 16+(i-32) = i-16 by omega]
+    simp (disch := omega) [a,b,show ¬ i-32 < 16 by omega,show ¬ i-16 < 32 by omega,
+      Bool.and_comm,show i-32-16 = i-48 by omega]
+  · simp [v6,hi]
+    rw [BitVec.getLsbD_append,low ⟨i,hi⟩]
+    by_cases a : i < 12
+    · simp [a,hi]
+    by_cases b : i - 12 < 48
+    · simp [a,b]
+    simp [a,b,out (16+(i-12)) (by omega)]
+  · by_cases a : i < 48
+    · simp [v7,hi,a]
+    simp [v7,hi,out (16+i) (by omega)]
+
+theorem epoch (t m : Int) (ht : 0 ≤ t ∧ t < 2^60) (hm : 0 ≤ m ∧ m < 2^48) :
+    -(2^63) ≤ t - 122192928000000000 ∧ t - 122192928000000000 < 2^63 ∧
+    ticks t = t / 10 - 12219292800000000 ∧
+    millis m = m * 1000 ∧ 0 ≤ millis m ∧ millis m < 2^63 := by
+  unfold ticks millis
+  omega
+
+theorem splitTime (us : Int) :
+    (parts us).1 * 1000000 + (parts us).2 = us ∧ 0 ≤ (parts us).2 ∧ (parts us).2 < 1000000 := by
+  simp only [parts]
+  omega
+
+theorem variants (b : Nat) : variant b =
+    if b < 128 then "NCS" else if b < 192 then "DCE" else if b < 224 then "Microsoft" else "other" := by
+  unfold variant
+  simp only [decide_eq_true_eq]
+  repeat' first | rfl | omega | split
+
+theorem types : (List.finRange 16).map kind =
+    ["unknown","time-based","DCE","name-based","random","sha1-based","time-v6","time-v7","vendor"] ++
+    List.replicate 7 "unknown" := by decide
+
+theorem selection : ∀ valid reserved, decode valid reserved =
+    if !valid then [.invalid] else if reserved then [.blank] else [.stamp,.print] := by decide
+
+-- Positions include the separator, if one precedes this byte.
+def offset (i : Nat) := 2*i + (if 4 < i then 1 else 0) + (if 6 < i then 1 else 0) +
+    (if 8 < i then 1 else 0) + (if 10 < i then 1 else 0)
+
+theorem positions : offset 0 = 0 ∧ offset 16 = 36 ∧ ∀ i : Fin 16,
+    let pos := offset i + (if dash i then 1 else 0)
+    pos + 1 < 36 ∧ pos + 2 = offset (i.val + 1) := by decide
+
+theorem digits : (∀ ok, hyphen ok = ok) ∧ (∀ high low, pair high low =
+    if high then [.first,.invalid] else if low then [.first,.second,.invalid]
+    else [.first,.second,.store,.next]) ∧
+    ∀ a b : Fin 16, joinDigits a b = a.val * 16 + b.val ∧ joinDigits a b < 256 := by decide
+
+theorem widths : (List.finRange 4).map width = [36,9,10,32] := by decide
+
+theorem padding (n : Nat) (i : Fin 4) :
+    n + 1 + (width i - n) = max n (width i) + 1 := by omega
+
+theorem bounds (x : Word) :
+    (v1 x).toNat < 2^60 ∧ (v6 x).toNat < 2^60 ∧ (v7 x).toNat < 2^48 := by
+  obtain ⟨a,b,c⟩ := fields x
+  rw [a,b,c]
+  simp only [BitVec.zeroExtend,BitVec.toNat_setWidth_of_le (by decide : 60 ≤ 64),
+    BitVec.toNat_setWidth_of_le (by decide : 48 ≤ 64)]
+  exact ⟨BitVec.isLt _,BitVec.isLt _,BitVec.isLt _⟩
+
+theorem utc (t : Int) (lo : -(2^63) ≤ t) (hi : t < 2^63) :
+    let (h,m,s) := hms t;
+    -(10^15) ≤ dayNumber t ∧ dayNumber t ≤ 10^15 ∧
+    0 ≤ h ∧ h < 24 ∧ 0 ≤ m ∧ m < 60 ∧ 0 ≤ s ∧ s < 60 ∧
+    dayNumber t * 86400 + h * 3600 + m * 60 + s = t := by
+  simp only [dayNumber,hms]
+  omega
