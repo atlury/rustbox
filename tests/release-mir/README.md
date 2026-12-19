@@ -675,11 +675,15 @@ fail on a concrete boundary case.
 | Release assert terminators | ARM64 | x86_64 |
 | --- | ---: | ---: |
 | Bounds | 3,832 | 3,825 |
-| Zero divisor | 152 | 152 |
+| Zero divisor | 153 | 153 |
 | Signed overflow | 13 | 13 |
-| Total | 3,997 | 3,990 |
+| Total | 3,998 | 3,991 |
 | Comparison defined in a different block | 401 | 396 |
-| Distinct bodies | 1,069 | 1,068 |
+| Distinct bodies | 1,070 | 1,069 |
+
+At `f72cdecb`, the [getconf page calculation](GetconfPath.lean.in)
+added a zero-divisor check on each target. The query rejects a
+nonpositive page size before dividing the memory size in bytes.
 
 At `32d951c4` the load parser gained one bounds check per architecture
 when validating the delimiter after a number. The [session proof](UsersPath.lean.in)
@@ -722,20 +726,21 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,453 ARM64 and 7,451 x86_64
+[The error reader](residual.py) checks all 7,454 ARM64 and 7,452 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,349 and 5,348 cases respectively. The remaining successful
+Continue in 5,350 and 5,349 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,820 bodies on each target there are 7,439
-conversions on ARM64 and 7,437 on x86_64. Of these, 200 use constant Err
-and 599 use None on each target. The explicit bounds in
+constant Err or None. In 1,821 bodies on each target there are 7,440
+conversions on ARM64 and 7,438 on x86_64. Of these, 200 use constant Err
+and 599 use None on each target. At `85a9252b` the shared affinity
+counter added one payload transfer on each target. The explicit bounds in
 `parse_hms_offset` removed two None conversions. The separate
 `who` count branch added one error payload transfer.
 The `hostid` reader now forwards four
