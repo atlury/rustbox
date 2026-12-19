@@ -804,6 +804,46 @@ cases and passed eight complete-line controls. Both runs at `ed2301d8`
 matched on all 456 cases. This checks one shared input boundary.
 Other operations remain subject to their own reviews.
 
+### Comparing records
+
+Run `--comm-operations` in the [guest](comm_cli.py). The [reader](primitive_cases.py)
+requires 84 cases per route and installation. The 18 contracts apply to
+`comm`, `rustbox-text comm`, `rustbox-primitives comm` and
+`rustbox-primitives rustbox-text comm`. Direct help and version also
+appear in the information checks.
+
+* **Correctness.** Compare sorted records by unsigned byte order. Accept
+  a final fragment. For each distinct key an independent frequency table
+  predicts the common copies first, followed by the excess in one file.
+  Check all eight column masks with LF and NUL input, with and without
+  totals. Only visible preceding columns contribute separators. The
+  default is tab and an empty option value selects NUL. Totals include
+  hidden rows. Check repeated flags, abbreviations and `--`.
+  The last order option wins. Strict mode stops at the first decrease.
+  Default mode checks a refill once an unpaired row has occurred, warns
+  once per side and returns failure after output. Unchecked mode skips
+  diagnostics. Identical descending inputs distinguish default and strict.
+* **Races.** Both named inputs are pinned before the merge. Replace
+  the second file while a lease blocks reopening it. Require the original bytes
+  for that invocation and replacement bytes for a peer. Two `-` operands
+  share one reader. Prime left then right and refill in that order when
+  equal. Two names for the same regular file have independent cursors.
+* **Faults.** Reject conflicting separators before touching either input.
+  Check missing operands, directories, aliases of regular stdout, injected
+  read errors, failed diagnostics, full and nonblocking sinks, disconnects
+  and the exact one-byte prefix on data and total write failures.
+* **Deadlocks.** A nonblocking FIFO writer detects and releases any
+  unexpected reader on invalid arguments. Observe a complete row before
+  EOF and service two concurrent writers in either order. Each merge
+  step consumes one or two buffered records, even when all columns are
+  hidden. The prefix and summary loops each visit at most three counters.
+
+Assume finite inputs with at most `2^64 - 1` records per source, stable
+contents on pinned files, enough memory for the current records, fair
+scheduling and independently serviced reads, writes and FIFO opens.
+The [compiled checks](../release-mir/README.md#comparing-records)
+cover the merge decisions and progress argument.
+
 ### Pasting records
 
 The 16 contracts apply to `paste`, `rustbox-text paste`,

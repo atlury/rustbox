@@ -3776,6 +3776,28 @@ At `1ff601f7` the next call would reenter the refill path in both
 the new branch covers both cases. This preserves the read model's
 assumption that a reader stops at the first EOF.
 
+## Comparing records
+
+The [reader](comm_path.py) projects `comm` from [OrderTools](OrderTools.mir.in)
+and checks [four option closures](CommPath.mir.in). The
+[16 claims](CommPath.lean.in) cover argument precedence, input sharing,
+record and output separators, visibility, column choice, refill, order
+warnings, write failures, totals and final status. Both targets rejected
+42 changed paths each. Projecting the previous build rejected input
+access on conflicting separators with two readable inputs or either
+input failing.
+
+For sorted inputs, a smaller head cannot match the other remaining
+records. Equal heads consume one copy from each side. The run model
+counts the common copies and both remainders. The step theorem decreases
+the sum of remaining records including the buffered heads. With shared
+stdin, assign each successive record to the side requesting it. The
+counter bound uses each side's unpaired count plus the common count
+and its remaining records. Connect those counts to the two reader
+indices, the byte comparison and the emitted slices by inspection.
+See the [installed checks](../qualification/README.md#comparing-records)
+for assumptions and independent output cases.
+
 ## Pasting records
 
 The [reader](paste_path.py) projects the delimiter and merge graphs
