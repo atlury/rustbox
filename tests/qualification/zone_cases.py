@@ -19,10 +19,10 @@ def check(sweep,binaries):
                         entries.extend(['rustbox-'+group,'rustbox-primitives'])
                     for i,entry in enumerate(entries):
                         expected.append(f'ZONES {arch} {mode} {name} {i} {entry} {digest}')
-                        expected.append(f'EFFECT {name} {i}-localtime pass')
+                        expected.extend(f'EFFECT {name} {i}-{key} pass' for key in ('localtime','hour','minute','second'))
                         if name=='date':
-                            expected.extend(f'EFFECT date {i}-{key} pass' for key in ('locale','batch','replace'))
-            expected.extend(['ZONES_OPERATIONS 64 0','END '+mode])
+                            expected.extend(f'EFFECT date {i}-{key} pass' for key in ('east','west','rules','dst','start','end','seconds','locale','batch','replace'))
+            expected.extend(['ZONES_OPERATIONS 248 0','END '+mode])
         lines = (sweep/f'{arch}-zones.log').read_text().splitlines()
         if [s.rstrip() for s in lines if s.strip()]!=expected+['WAVE_PASS']:
             sys.exit(f'incomplete zones evidence {arch}')

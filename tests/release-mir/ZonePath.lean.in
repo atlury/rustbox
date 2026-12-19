@@ -6,6 +6,11 @@ inductive Event where
   | stat | error | check | openFile | zoneRoot | pin | read | env | localFile | decode | utc
   deriving DecidableEq
 
+def stdLimit : Nat := @stdLimit@
+def dstLimit : Nat := @dstLimit@
+def ruleLimit : Nat := @ruleLimit@
+def magnitude (limit h m s : Nat) : Option Nat := @magnitude@
+
 def configMode : Bool := @config@
 def streamMode : Bool := @stream@
 def kind (config : Bool) : List Event := @kind@
@@ -38,3 +43,22 @@ theorem dateZone : ∀ env failed, date env failed = ports env failed ∧
 
 theorem releaseBytes : ∀ env failed, lifetime env failed =
     if env || !failed then [.take,.useBytes,.release] else [] := by decide
+
+theorem hourLimits : stdLimit = 24 ∧ dstLimit = 24 ∧ ruleLimit = 167 := by decide
+
+theorem offsetFields (limit h m s : Nat) :
+    magnitude limit h m s =
+      if h ≤ limit ∧ m < 60 ∧ s < 60 then some (h*3600 + m*60 + s) else none := by
+  by_cases hh : h > limit
+  · simp [magnitude, hh, Nat.not_le.mpr hh]
+  by_cases mm : m > 59
+  · simp [magnitude, hh, mm, show ¬ m < 60 by omega]
+  by_cases ss : s > 59 <;> simp [magnitude, hh, mm, ss, show h ≤ limit by omega,
+    show m < 60 by omega, show s < 60 ↔ ¬ s > 59 by omega]
+
+theorem offsetBound (limit h m s n : Nat) (cap : limit ≤ ruleLimit)
+    (ok : magnitude limit h m s = some n) :
+    h*3600 ≤ 604799 ∧ m*60 ≤ 3540 ∧ n ≤ 604799 ∧ n+3600 < 2147483648 := by
+  rw [offsetFields] at ok
+  unfold ruleLimit at cap
+  split at ok <;> simp at ok <;> omega

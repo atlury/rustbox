@@ -1,4 +1,5 @@
 """Which implicit configuration inputs can reach a readable open?"""
+import re
 from compose import require
 from launch_path import group, project, verify
 
@@ -33,7 +34,21 @@ def extract(c):
     for take,release,owner in ((2,4,'_6'),(9,11,'_17')):
         require(date[take][0].startswith(owner+' = move ') and ' = &'+owner+';' in ' '.join(date[take]),True)
         require(date[release][-1].startswith('drop('+owner+')'),True)
-    return dict(config=mode('configReader'),stream=mode('streamReader'),
+    # The same parser serves standard, daylight and transition times.
+    def limit(key,pc):
+        hours, = re.findall(r'parse_hms_offset\(move _\d+, const (\d+)_u8\)',c[key][pc][-1])
+        return hours
+    hms = c['hms']
+    require('::from(move _2)' in hms[35][-1],True)
+    require(hms[36][0],'_35 = Gt(copy _50, move _36);')
+    require('::None;' in hms[42][0] and '::Some(' in hms[43][-2],True)
+    def constant(pc,i):
+        n, = re.findall(r'const (\d+)_i32',hms[pc][i])
+        return n
+    return dict(stdLimit=limit('posix',9),dstLimit=limit('posix',26),ruleLimit=limit('slash',4),
+        magnitude=project(hms,{36:'h > limit',38:'m > '+constant(38,1),40:'s > '+constant(40,1)},
+                          {},35,{42:'none',43:f'some (h*{constant(43,0)} + m*{constant(43,1)} + s)'}),
+        config=mode('configReader'),stream=mode('streamReader'),
         kind=project(c['inputKind'],{4:'config'},{},4,{5:'[.check]',6:'[.openFile]'}),
         regular=project(r,{1:'failed',3:'regular'},{0:'stat',5:'error',7:'openFile'}),
         configBytes=project(cfg,{3:'failed'},{0:'pin',1:'check',5:'read',6:'error'}),
@@ -53,9 +68,11 @@ account_sites = (('pinky',35),('pinky',112),('who',81),('who',87),
 
 
 def validate(arch,files,out):
-    files = [p for p in files if p.name.startswith('rustbox_sys-') or
+    files = [p for p in files if p.name.startswith(('rustbox_sys-','rustbox_primitive_core-')) or
              p.name.startswith('rustbox_primitives-') and 'fn load_current_tz(' in p.read_text()]
     code,hits = group(files,None,'ZonePath',6,__name__)
+    clock,_ = group(files,None,'TimeTools',3,__name__,{'hms','posix','slash'}.__contains__)
+    code.update(clock)
     for title,name in [('FileBindings','timezone'),('TextStreams','tz'),('Volumes','zone'),('TimeTools','localeLoad')]:
         bodies,_ = group(files,None,title,1,__name__,{name}.__contains__)
         code.update(bodies)
@@ -65,6 +82,16 @@ def validate(arch,files,out):
         callers,_ = group(files,group_arch,title,len(names),__name__,names.__contains__)
         code.update(callers)
     verify(arch,out,'ZonePath',code,hits,extract,'regularInput',(
+        ('posix',9,'24_u8','25_u8','stdLimit = 24'),
+        ('posix',26,'24_u8','25_u8','dstLimit = 24'),
+        ('slash',4,'167_u8','24_u8','ruleLimit = 167'),
+        ('hms',36,'bb37','bb43','magnitude stdLimit 25 0 0 = none'),
+        ('hms',38,'bb39','bb43','magnitude dstLimit 0 2147483647 0 = none'),
+        ('hms',40,'bb41','bb43','magnitude ruleLimit 0 1 2147483647 = none'),
+        ('hms',(38,1),'59_i32','60_i32','magnitude stdLimit 0 60 0 = none'),
+        ('hms',(40,1),'59_i32','60_i32','magnitude stdLimit 0 0 60 = none'),
+        ('hms',(43,0),'3600_i32','360_i32','magnitude ruleLimit 167 59 59 = some 604799'),
+        ('hms',(43,1),'60_i32','6_i32','magnitude stdLimit 24 59 59 = some 89999'),
         ('regularInput',1,'1: bb2','1: bb6','admit true true = [.stat,.error]'),
         ('regularInput',3,'bb4','bb6','admit false false = [.stat,.error]'),
         ('regularInput',3,'bb6','bb4','admit false true = [.stat,.openFile]'),

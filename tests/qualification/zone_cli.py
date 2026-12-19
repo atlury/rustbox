@@ -9,10 +9,22 @@ def zone(offset):
     return b'TZif'+bytes(16)+struct.pack('>6IiBB',0,0,0,0,1,4,offset,0,0)+b'TST\0'
 
 
+def session():
+    arm = os.uname().machine=='aarch64'
+    row = bytearray(400 if arm else 384)
+    row[0] = 7
+    row[8:12] = b'tty9'
+    row[44:47] = b'amy'
+    struct.pack_into('<q' if arm else '<i',row,344 if arm else 340,946684800)
+    return row
+
+
 def check(stage,workspace,files,snapshot,record,env):
     tz = Path('/etc/localtime')
     local = {k:v for k,v in env.items() if k!='TZ'}
-    with workspace(), boundary.input_fixture(tz) as inode:
+    db = Path('/var/run/utmp')
+    db.parent.mkdir(parents=True,exist_ok=True)
+    with workspace(), boundary.input_fixture(tz) as inode, boundary.input_fixture(db,session()) as user:
         files()
         os.utime('src',(946684800,946684800))
         before = snapshot()
@@ -44,8 +56,30 @@ def check(stage,workspace,files,snapshot,record,env):
                         p = subprocess.run(cmd,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=5)
                         valid = (p.returncode,p.stderr)==(0,b'') and got==(0,p.stdout,b'')
                     report('localtime',valid and tz.is_fifo() and tz.stat().st_ino==inode,got)
+                    # Invalid POSIX zone specifications follow the UTC fallback.
+                    for label,spec in [('hour','TST25:01'),('minute','TST0:2147483647'),('second','TST0:00:60')]:
+                        start = int(time.time())
+                        result = subprocess.run(cmd,env=dict(env,TZ=spec),stdin=subprocess.DEVNULL,capture_output=True,timeout=5)
+                        end = int(time.time())
+                        if name=='uptime':
+                            utc = tuple(time.strftime(' %H:%M:%S  up ',time.gmtime(t)).encode() for t in range(start,end+1))
+                            ok = result.returncode==0 and not result.stderr and result.stdout.startswith(utc)
+                        else:
+                            ok = (result.returncode,result.stdout,result.stderr)==(0,p.stdout,b'')
+                        report(label,ok and db.stat().st_ino==user and db.read_bytes()==session(),result)
                     if name!='date':
                         continue
+                    for label,spec,want in [
+                            ('east','TST-24:59:59',b'2000-01-02_00:59:59'),
+                            ('west','TST24:59:59',b'1999-12-30_23:00:01'),
+                            ('rules','TST-1TDT-2,M3.2.0/167:59:59,M11.1.0/-167:59:59',b'2000-01-01_01:00:00'),
+                            ('dst','TST-1TDT25,M3.2.0,M11.1.0',b'2000-01-01_00:00:00'),
+                            ('start','TST-1TDT-2,M3.2.0/168,M11.1.0',b'2000-01-01_00:00:00'),
+                            ('end','TST-1TDT-2,M3.2.0,M11.1.0/-168',b'2000-01-01_00:00:00'),
+                            ('seconds','TST-1:01:2147483647',b'2000-01-01_00:00:00')]:
+                        result = subprocess.run([*cmd[:-1],'+%Y-%m-%d_%H:%M:%S'],env=dict(env,TZ=spec),
+                                                stdin=subprocess.DEVNULL,capture_output=True,timeout=5)
+                        report(label,(result.returncode,result.stdout,result.stderr)==(0,want+b'\n',b''),result)
                     locale = Path('/usr/lib/locale/locale-archive')
                     locale.parent.mkdir(parents=True,exist_ok=True)
                     with boundary.input_fixture(locale) as key:

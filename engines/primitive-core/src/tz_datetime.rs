@@ -95,11 +95,11 @@ fn take_digits(s: &[u8]) -> Option<(i32, usize)> {
     Some((acc, n))
 }
 
-fn parse_hms_offset(s: &[u8], default_sign: i32) -> Option<(i32, usize)> {
+fn parse_hms_offset(s: &[u8], max_hour: u8) -> Option<(i32, usize)> {
     let (sign, mut i) = match s.first() {
         Some(b'-') => (-1, 1),
         Some(b'+') => (1, 1),
-        _ => (default_sign, 0),
+        _ => (1, 0),
     };
     let (hh, n) = take_digits(&s[i..])?;
     i += n;
@@ -114,14 +114,16 @@ fn parse_hms_offset(s: &[u8], default_sign: i32) -> Option<(i32, usize)> {
             i += 1 + n3;
         }
     }
-    let secs = hh.checked_mul(3600)?.checked_add(mm * 60 + ss)?;
-    Some((sign * secs, i))
+    if hh > i32::from(max_hour) || mm > 59 || ss > 59 {
+        return None;
+    }
+    Some((sign * (hh * 3600 + mm * 60 + ss), i))
 }
 
 fn parse_dst_rule(s: &[u8]) -> Option<(PosixRule, usize)> {
     let parse_slash_time = |s: &[u8], mut i: usize| -> Option<(i32, usize)> {
         if s.get(i) == Some(&b'/') {
-            let (t, used) = parse_hms_offset(&s[i + 1..], 1)?;
+            let (t, used) = parse_hms_offset(&s[i + 1..], 167)?;
             i += 1 + used;
             Some((t, i))
         } else {
@@ -168,7 +170,7 @@ fn parse_posix_tz(spec: &[u8]) -> Option<PosixTz> {
         return None;
     }
     let (std_abbr, mut pos) = parse_posix_abbr(spec)?;
-    let (posix_off, off_len) = parse_hms_offset(&spec[pos..], 1)?;
+    let (posix_off, off_len) = parse_hms_offset(&spec[pos..], 24)?;
     pos += off_len;
     let std_offset = -posix_off; // POSIX +4 is -0400 UTC
 
@@ -183,7 +185,7 @@ fn parse_posix_tz(spec: &[u8]) -> Option<PosixTz> {
     let (dst_abbr, dst_abbr_len) = parse_posix_abbr(&spec[pos..])?;
     pos += dst_abbr_len;
     let dst_offset = if pos < spec.len() && spec[pos] != b',' {
-        let (d_posix, d_len) = parse_hms_offset(&spec[pos..], 1)?;
+        let (d_posix, d_len) = parse_hms_offset(&spec[pos..], 24)?;
         pos += d_len;
         -d_posix
     } else {
