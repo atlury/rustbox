@@ -515,6 +515,11 @@ for name,group in sorted(rows.items()):
         race += ' + separate mcookie writers under backpressure'
         fault += ' + mcookie empty and failed kernel replies, full sink and short write'
         progress += ' + mcookie write resumed or disconnected'
+    if name in ('hostname',*env_cases.wrappers):
+        regular.append('hostname reads and changes raw names through 64 bytes')
+        race += ' + peer changed the name during blocked output and a rejected change'
+        fault += ' + confinement, uname, sethostname, length, privilege and output failures'
+        progress += ' + peer completed before blocked delivery resumed or disconnected'
     if name in ('hostid','rustbox-env','rustbox-primitives'):
         regular.append('hostid reads the first four bytes or falls back on a missing or short file')
         regular.append('hostid checks literal and local address precedence, missing tables, retry and TCP fallback')

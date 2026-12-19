@@ -112,7 +112,7 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             partial.add((entry,' '.join((*args,'decimal fields'))))
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
-complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev','logname','users','utmpdump'}
+complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname'}
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
     partial.add(tuple((prefix+'xargs empty input byte limit').split(' ',1)))
     commands = ['watch','flock','xargs','find']
@@ -183,10 +183,10 @@ for prefix in ('','rustbox-hash ','rustbox-primitives ','rustbox-primitives rust
     for size in (224,256,384,512):
         partial.add(tuple((prefix+f'sha{size}sum SHA-2 length').split(' ',1)))
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
-    for applet in ('hostid','users','logname','uptime','who'):
+    for applet in ('hostname','hostid','users','logname','uptime','who'):
         for op in ('--help','--version','extra operand','invalid option'):
             passed.add(tuple((prefix+applet+' '+op).split(' ',1)))
-    for op in ('hostid identifier file','logname audit UID lookup','logname terminal login fallback',
+    for op in ('hostname read name','hostname set name','hostid identifier file','logname audit UID lookup','logname terminal login fallback',
                'who -q live sessions','who --count named sessions','who -qaH live count','who invalid operand pair',
                'users live sessions','users named session file'):
         passed.add(tuple((prefix+op).split(' ',1)))
@@ -217,8 +217,8 @@ if len(race_only)!=16 or not race_only<=partial:
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1827 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=900 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=1848 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=922 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -261,6 +261,7 @@ with TemporaryDirectory() as tmp:
                 ('identity','kernel'),('identity','field'),('accounts','byId'),
                 ('linktrace','link'),('linktrace','unlink'),('removalpath','unlink'),
                 ('removalpath','directoryOnly')]
+    controls.extend(('hostname',claim) for claim in 'hostname markers startup readResult setResult snapshot bounded'.split())
     controls.extend(('processorspath',claim) for claim in (
         'confine lookup installed presentCount nproc sparse independent cpuInput quotaCount hierarchy '
         'positive cpuLimit minimum maximumMode threads rounding ancestors progress bounds cli strict digitStep saturated').split())

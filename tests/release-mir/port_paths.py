@@ -414,8 +414,17 @@ POLICIES = {
 
 
 def option_profiles(m):
+    # Keep empty operands distinct from an empty argument list.
+    for prefix in ((), (b"rustbox-env",), (b"rustbox-primitives",), (b"rustbox-primitives", b"rustbox-env")):
+        cmd = (*prefix, b"hostname")
+        for name in (b"", b"-", b"local", b"\xff", b"--", b"-f", b"--help"):
+            expected = "Hostname" if name == b"-" or not name.startswith(b"-") else "Ordinary"
+            require(m.run("primitives_startup", (*cmd, name)), expected)
+            require(m.run("primitives_startup", (*cmd, name, b"--")), "Hostname" if name == b"--" else expected)
+            require(m.run("primitives_startup", (*cmd, b"--", name)), "Hostname")
+        for args in ((), (b"a", b"b"), (b"a", b"--", b"b")):
+            require(m.run("primitives_startup", cmd + args), "Ordinary")
     samples = {
-        "hostname": ("Hostname", ("-", "local", "-- host"), ("", "-f", "a b")),
         "dmesg": ("KernelLog", ("", "-r"), ("-Flog", "--file=out", "-r -F path")),
         "ip": ("Network", ("addr add", "link set", "route del"), ("", "show", "addr local")),
         "find": ("Execute", (". -exec", "-ok", "-okdir", "-execdir"), ("", "-print", "-execx")),

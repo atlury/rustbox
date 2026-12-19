@@ -78,6 +78,13 @@ with TemporaryDirectory() as tmp:
         for item in root.iterdir():
             item.unlink()
         for suite,markers in (
+            ('hostname',('HOSTNAME '+arch+' full hostname ','HOSTNAME '+arch+' compact rustbox-env ',
+                         'HOSTNAME '+arch+' compact rustbox-primitives ','hostname 0-confine-read pass',
+                         'hostname 1-confine-set pass','hostname 2-uname pass','hostname 3-set pass',
+                         'hostname 0-limit-read pass','hostname 1-long pass','hostname 2-prefix pass',
+                         'hostname 0-trailing pass','hostname 1-dash-end pass','hostname 2-empty-end pass',
+                         'hostname 3-double-end pass','hostname 2-post-extra pass',
+                         'hostname 3-reader-resume pass','hostname 0-denied-close pass')),
             ('timeout',('TIMER '+arch+' full timeout ','TIMER '+arch+' compact rustbox-env ',
                         'TIMER '+arch+' compact rustbox-primitives ','timeout 0-group-grace-drain pass',
                         'timeout 1-foreground-grace-drain pass','timeout 2-group-kill-drain pass',

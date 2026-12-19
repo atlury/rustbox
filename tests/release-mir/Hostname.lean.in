@@ -1,0 +1,49 @@
+import Std
+namespace Checked
+
+inductive Step where
+  | options | info | done | fail | query | change | confine | sample | write | set | forward
+  deriving DecidableEq
+abbrev Trace := List Step
+abbrev Bytes := List UInt8
+
+def leading (two a b : Bool) : Bool := @leading@
+def trailing (two a b : Bool) : Bool := @trailing@
+def profile (one two first last dash option : Bool) : Bool := @profile@
+
+def route (bad failed printed empty one : Bool) : Trace := @route@
+def query (denied failed : Bool) : Trace := @query@
+def change (denied : Bool) : Trace := @change@
+def line (fields : List Bytes) : Bytes := (fields[@field@]?.getD []) ++ [@newline@]
+def fd : Nat := @fd@
+
+theorem hostname : ∀ bad failed printed empty one,
+    route bad failed printed empty one =
+      if bad then [.options,.fail] else [.options,.info,
+        if failed then .fail else if printed then .done else
+        if empty then .query else if one then .change else .fail] := by decide
+
+-- A marker has exactly two bytes, both dashes. A bare dash is an operand.
+theorem markers : ∀ two a b, leading two a b = (two && a && b) ∧
+    trailing two a b = (two && a && b) := by decide
+
+theorem startup : ∀ one two first last dash option,
+    profile one two first last dash option =
+      if one then (dash || !option) else (two && (first || (last && (dash || !option)))) := by decide
+
+theorem readResult : ∀ denied failed, query denied failed =
+    if denied then [.confine,.fail] else if failed then [.confine,.sample,.fail]
+    else [.confine,.sample,.write,.forward] := by decide
+
+theorem setResult : ∀ denied, change denied =
+    if denied then [.confine,.fail] else [.confine,.set,.forward] := by decide
+
+-- The only observation of the namespace precedes the potentially blocking
+-- write. The bytes come from that owned sample, including its full length.
+theorem snapshot (s n r v m : Bytes) (bound : n.length ≤ 64) :
+    fd = 1 ∧ line [s,n,r,v,m] = n ++ [10] ∧ (line [s,n,r,v,m]).length ≤ 65 := by
+  simp [line, fd]
+  omega
+
+theorem bounded : ∀ a b c d e f g,
+    (route a b c d e).length + max (query f g).length (change f).length ≤ 7 := by decide

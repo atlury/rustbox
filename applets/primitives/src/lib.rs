@@ -225,7 +225,7 @@ pub fn fs_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
 
 pub fn env_startup(argv: &[&[u8]]) -> rustbox_sys::Startup {
     match command(argv, b"rustbox-env") {
-        Ok((b"hostname", [name])) if *name == b"-" || !name.starts_with(b"-") => rustbox_sys::Startup::Hostname,
+        Ok((b"hostname", [name] | [name, b"--"])) if *name == b"-" || !name.starts_with(b"-") => rustbox_sys::Startup::Hostname,
         Ok((b"hostname", [b"--", _])) => rustbox_sys::Startup::Hostname,
         Ok((b"kill" | b"pkill", _)) => rustbox_sys::Startup::Signal,
         Ok((b"nft",_)) => rustbox_sys::Startup::Network,

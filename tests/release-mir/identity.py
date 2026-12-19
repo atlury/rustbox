@@ -70,6 +70,7 @@ def validate(arch,files,out):
                 continue
             hits[path.name,raw.count("\n",0,pos)+1,sig] = "identity",claim
     check(not entries and len(hits)==19+2*arm,entries.keys())
+    host_name(arch,out,app)
     host_id(arch,files,out,app,resolver)
     source = re.sub(r"@(\w+)@",lambda m:params.pop(m[1]),(here/"Identity.lean.in").read_text())
     check(not params,params)
@@ -78,6 +79,78 @@ def validate(arch,files,out):
     check_lean(proof,claims)
     print(arch,len(hits),"system name and host identifier contracts")
     return hits
+
+
+def host_name(arch,out,path):
+    from launch_path import group, project, verify
+    code,_ = group([path],None,'ConsoleTools',2,__name__,{'hostname','envStartup'}.__contains__)
+    text = path.read_text()
+    for index,kind in enumerate(('u8','(u8, &[u8])')):
+        check(f'const run_hostname::promoted[{index}]: &[{kind}; 0] = ' in text,'hostname options')
+
+    def extract(c):
+        # Classify both possible positions of -- independently of the name
+        # guard. The two guard copies test the same first argument.
+        startup = c['envStartup']
+        for block in (14,16,17,15,18,19):
+            index = int(block in (14,16,17))
+            check(f'[{index} of 2]' in startup[block][1],block)
+        for pc,count in ((116,2),(117,1)):
+            check(f'[0 of {count}]' in startup[pc][1] and '::eq(' in startup[pc][-1],pc)
+        for pc in (121,127):
+            check('const b"-"' in startup[pc][2] and '::starts_with(' in startup[pc][-1],pc)
+        check(all(startup[i][0]=='_0 = const Hostname;' for i in (115,118)), 'hostname startup')
+        check('::Ordinary;' in startup[2][0],'ordinary startup')
+        p = c['hostname']
+        for pc,fragment in [(0,'options(move _2, move _6, const false, move _7)'),(4,'::info('),
+                            (15,'"hostname: extra operand"'),(17,'::confine(const SetHostname)'),
+                            (18,'::confine(const Uname)'),(21,'::uname(move _26)'),
+                            (32,'::deref(move _39)'),(38,'::set_hostname(move _42, move _50)'),
+                            (41,'_0 = core::result::Result::<(), i32>::map_err')]:
+            check(fragment in p[pc][-1],(pc,fragment))
+        for pc in (5,10,22,28,39):
+            check('_0 = ' in p[pc][-1] and '::from_residual(' in p[pc][-1],pc)
+        check('_20 = PtrMetadata(copy _18);' in p[14] and
+              '_50 = no_retag copy (*_18)[0 of 1];' in p[38], 'hostname operand')
+        check(p[31][0]=='_37 = &mut _21;' and p[32][0]=='_39 = &_21;', 'hostname buffer')
+        check('::Err(move _49)' in p[44][0] and '(move _41,' in p[41][-1], 'hostname result')
+        field, = re.findall(r'_21 = move \(_22\.(\d+):',p[27][2])
+        newline, = re.findall(r'::push\(move _37, const (\d+)_u8\)',p[31][-1])
+        fd, = re.findall(r'_0 = rustbox_sys::write_fd\(const (\d+)_i32, move _38\)',p[33][-1])
+        return dict(field=field,newline=newline,fd=fd,
+            leading=project(startup,{15:('two',2,0),18:('a',45,0),19:('b',45,0)}, {},15,
+                            {115:'true',2:'false'}),
+            trailing=project(startup,{14:('two',2,0),16:('a',45,0),17:('b',45,0)}, {},14,
+                             {116:'true',15:'false'}),
+            profile=project(startup,{12:('one',1,0),13:('two',2,0),14:('last',2,0),16:45,17:45,
+                                     15:('first',2,0),18:45,19:45,119:'dash',122:'option',
+                                     125:'dash',128:'option'}, {},12,{115:'true',118:'true',2:'false'}),
+            route=project(p,{2:'bad',8:'failed',9:'printed',14:('empty',0,1),16:'one'},
+                          {0:'options',4:'info'},0,{5:'[.fail]',10:'[.fail]',12:'[.done]',
+                                                   17:'[.change]',18:'[.query]',44:'[.fail]'}),
+            query=project(p,{20:'denied',26:'failed'},{18:'confine',21:'sample',33:'write forward'},
+                          18,{22:'[.fail]',28:'[.fail]'}),
+            change=project(p,{37:'denied'},{17:'confine',38:'set',41:'forward'},17,{39:'[.fail]'}))
+
+    verify(arch,out,'Hostname',code,{},extract,'hostname',[
+        ('envStartup',14,'bb16','bb15','profile false true false true false false = true'),
+        ('envStartup',15,'bb18','bb2','profile false true true false false true = true'),
+        ('envStartup',17,'45:','46:','trailing true true true = true'),
+        ('envStartup',19,'45:','46:','leading true true true = true'),
+        ('envStartup',119,'bb120','bb121','profile false true false true true true = true'),
+        ('envStartup',122,'bb123','bb124','profile false true false true false true = false'),
+        ('envStartup',128,'bb129','bb130','profile true false false false false true = false'),
+        ('hostname',9,'bb12','bb13','route false false true false true = [.options,.info,.done]'),
+        ('hostname',14,'0: bb18','0: bb16','route false false false true false = [.options,.info,.query]'),
+        ('hostname',16,'bb15','bb17','route false false false false false = [.options,.info,.fail]'),
+        ('hostname',16,'bb17','bb15','route false false false false true = [.options,.info,.change]'),
+        ('hostname',20,'bb22','bb21','query true false = [.confine,.fail]'),
+        ('hostname',26,'bb28','bb27','query false true = [.confine,.sample,.fail]'),
+        ('hostname',(27,2),'_22.1','_22.0','line [[65],[66]] = [66,10]'),
+        ('hostname',31,'10_u8','0_u8','line [[],[]] = [10]'),
+        ('hostname',33,'1_i32','2_i32','fd = 1'),
+        ('hostname',37,'bb39','bb38','change true = [.confine,.fail]'),
+        ('hostname',38,'bb41','bb42','change false = [.confine,.set,.forward]')])
 
 
 def host_id(arch,files,out,path,resolver):

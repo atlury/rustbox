@@ -1,4 +1,4 @@
-"""Require every timeout, flock and captured command route on both Linux profiles."""
+"""Require every hostname, timeout, flock and captured command route on both Linux profiles."""
 import hashlib,sys
 
 wrappers = ('rustbox-env','rustbox-primitives')
@@ -7,7 +7,20 @@ labels = [mode+'-'+case for mode in ('foreground','group')
 labels += ['writer','expiry','session','tty']
 
 
+def hostnames(sweep,binaries):
+    hostname = 'short-option long-option attached help help-sink version version-sink'.split()
+    for order in ('pair','close-first','drain-first','nonblock'):
+        hostname.extend((order,'diagnostic-'+order))
+    hostname += 'extra read end uname set confine-read confine-set long sink prefix read-nonblock'.split()
+    for label in ('empty','dash','literal','bytes','limit'):
+        hostname.extend((label,label+'-read'))
+    hostname += 'trailing dash-end empty-end double-end post-option post-help post-extra'.split()
+    hostname += 'reader-resume reader-close denied-resume denied-close'.split()
+    routes(sweep,binaries,'hostname','HOSTNAME',188,hostname)
+
+
 def check(sweep,binaries):
+    hostnames(sweep,binaries)
     routes(sweep,binaries,'timeout','TIMER',56,labels)
     cases = (
         'nonblock timed shared exclusive device dangling metadata reopen directory regular '

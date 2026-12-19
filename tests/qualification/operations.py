@@ -249,6 +249,28 @@ def standard_options(prefix,scope,parse,wait):
             ('pass',parse+' '+reply+' file-results.write_all_sys_failure'),('pass',wait))
 
 
+def host_name(name):
+    parse = ('hostname.hostname hostname.startup hostname.markers ports.normalExit optionsteps.options optionsteps.info '
+             'optionsteps.shortOption optionsteps.longOption optionsteps.priority')
+    wait = 'hostname.bounded optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
+    for route in ('hostname','rustbox-env hostname','rustbox-primitives hostname','rustbox-primitives rustbox-env hostname'):
+        entry,_,args = route.partition(' ')
+        if entry!=name:
+            continue
+        prefix = args+' ' if args else ''
+        yield from standard_options(prefix,'Hostname',parse,wait)
+        read = 'identity.kernel identity.decoded hostname.readResult hostname.snapshot'
+        change = 'hostname.setResult identity.hostname'
+        yield prefix+'read name','Hostname',(
+            ('pass',parse+' '+read+' output.returnedWrite'),
+            ('pass',read+' output.scheduledReplies output.booleanIsolation'),
+            ('pass',read+' output.returnedWrite output.errorResult file-results.write_all_sys_failure'),
+            ('pass',wait))
+        yield prefix+'set name','Hostname',(
+            ('pass',parse+' '+change),('pass',change+' output.scheduledReplies'),
+            ('pass',change+' output.errorResult file-results.write_all_sys_failure'),('pass',wait))
+
+
 def host_identifier(name):
     parse = ('hostid.options optionsteps.options optionsteps.priority optionsteps.info '
              'optionsteps.shortOption optionsteps.longOption')
@@ -576,6 +598,7 @@ def contracts(name,covered):
         yield from checksums(name)
         yield from graph_ordering(name)
         yield from reversal(name)
+        yield from host_name(name)
         yield from host_identifier(name)
         yield from resolver_inputs(name)
         for route in ('ptx','rustbox-text ptx','rustbox-primitives ptx','rustbox-primitives rustbox-text ptx',
@@ -1007,7 +1030,7 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        if name not in ('cat','sum','mcookie','tsort','rev','logname','users','utmpdump'):
+        if name not in ('cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname'):
             yield 'inventory open','Per-applet review',(('open',''),)*4
 
 
@@ -1066,7 +1089,7 @@ def write_reports(names,surfaces,covered):
     for arch in arches:
         verified[arch] = set()
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
-                     'standardpath','identity','hostid','accounts','linktrace','linkparents','removalpath',
+                     'standardpath','identity','hostname','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath','whorow',
                      'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
