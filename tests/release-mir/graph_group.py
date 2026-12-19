@@ -42,7 +42,14 @@ def certify(arch, out, files, family, title, table, crates, count, names, x86=()
         for pos, sig, body in bodies(text):
             if (crate,sig) in pending:
                 name, expected = pending.pop((crate,sig))
-                check(graph(body) == expected,sig)
+                actual = graph(body)
+                if family == "operands" and name == "dd":
+                    # Adding unrelated definitions renumbers this local static.
+                    # Both uses must still name the same table checked by packed.py.
+                    ids = re.findall(r"DefId\(0:(\d+) ~ rustbox_primitives\[[0-9a-f]+\]::ports::dd::ASCII_TO_EBCDIC\)",actual)
+                    check(len(ids) == 2 and ids[0] == ids[1],sig)
+                    expected = expected.replace("DefId(0:# ", "DefId(0:"+ids[0]+" ")
+                check(actual == expected,sig)
                 hits[path.name,text.count("\n",0,pos)+1,sig] = family, name
     expected = (here/(table+".in")).read_text().splitlines()
     if arch == "x86_64":
