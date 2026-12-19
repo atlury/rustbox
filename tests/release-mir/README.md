@@ -2500,6 +2500,14 @@ rounding down, using the minimum as a replacement count, accepting
 an invalid list suffix, swapping samples and reporting success when
 the requested count is unavailable.
 
+At `7b140ddd` each architecture rejects 74 changes. The installed
+sample must use the same reader as cgroup input. The reader checks
+the descriptor used for `stat`, the regular file branch and the
+descriptor passed to `reopen`. A failed sample must return zero to
+the caller without parsing a partial list. The previous `85a9252b`
+graph reaches the explicit operand open and fails this check on both
+architectures.
+
 The [affinity reader](getconf_path.py) checks the shared
 [compiled count](Affinity.mir.in) and the scheduler query used by both
 `nproc` and `getconf`. Only EINVAL with room to double the mask retries.

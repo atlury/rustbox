@@ -2226,7 +2226,7 @@ samples the present CPU list before confinement. On these musl targets
 both previous sysconf queries reflected process affinity. Keeping the
 available and installed samples separate lets the [command](../../applets/primitives/ports/nproc.rs)
 select the right one. All 32 failures now pass. The
-[guest](nproc_cli.py) now runs 944 checks per installation. The
+[guest](nproc_cli.py) now runs 968 checks per installation. The
 [review](nproc_cases.py) requires their exact sequence, provider hashes,
 and completion for both profiles on each architecture.
 
@@ -2257,6 +2257,23 @@ persistent EINVAL. Check both streams, status, the parent's affinity and
 the unchanged working tree. Across four routes and four installations,
 the fix passed all 112 checks twice. Both full runs also passed all
 3,776 `nproc` and 848 `getconf` cases with identical logs.
+
+At `85a9252b` the implicit `present` sample used the explicit operand
+reader before parsing options. A FIFO at that path could wait forever
+for a writer. In disposable guests, bind a private directory over the CPU
+directory. A nonblocking writer detects and releases an unexpected
+reader. All 80 probes observed connections across four routes and four
+installations. The 16 regular file replacement controls passed.
+
+At `7b140ddd` the CPU list shares the quota reader. Require a regular
+file before opening the pinned descriptor for reading. With a FIFO,
+ordinary queries still report two CPUs. Require status 1, empty stdout
+and the installed count diagnostic for `--all`. Check the complete help,
+version and invalid argument replies and preserve the FIFO inode. For
+a regular file, hold a write lease until a caller attempts to reopen
+its pin, then replace the name. A peer must report four CPUs and the
+first caller must still report three when released. Check the original
+CPU list and parent affinity after unmounting.
 
 The scoped review covers ten operations for each of `nproc`,
 `rustbox-env nproc`, `rustbox-primitives nproc` and
@@ -2364,8 +2381,8 @@ assumes eventual kernel service or failure.
 
 The [compiled checks](../release-mir/README.md#processor-counts) cover
 sample selection, interval arithmetic and output decisions. They assume
-a readable, stable sysfs with working descriptor reopening via procfs,
-sufficient memory and normal kernel reads. The quota checks assume a
+a stable sysfs mount with working descriptor reopening via procfs,
+sufficient memory and eventual service or error on regular file reads. The quota checks assume a
 stable unified mount at `/sys/fs/cgroup` with membership paths relative
 to that root, no embedded line breaks and visible ancestors. Assume each
 affinity call returns a valid mask and byte count or a Linux error,
