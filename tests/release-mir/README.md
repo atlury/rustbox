@@ -3748,7 +3748,7 @@ before, at and after five annual changes. It covers signed transition
 hours, the first Sunday, day 365 in common years and a change specified
 in daylight time. Three probes per year check permanent daylight time.
 Two more use the signed 64-bit endpoints. Each of the four `dd156b32`
-libraries failed the first early start. The new libraries passed all
+libraries failed the first early start. The `3f90872c` libraries passed all
 7,202 additional comparisons each.
 
 All four Linux installations initially disagreed with GNU date 9.12 on

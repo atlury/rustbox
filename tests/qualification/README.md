@@ -1045,7 +1045,7 @@ each `date` route one second before, at and after two starts and an end.
 The expected times use fixed UTC instants and the offset before the change.
 
 At `dd156b32` each installation failed all 52 footer probes and 20 direct
-rule probes. All 2,016 cases passed after the fix, including 80 controlled
+rule probes. All 2,016 cases passed at `3f90872c`, including 80 controlled
 calls. The reader rejected 2,242 single omissions and the old hashes.
 The [compiled checks](../release-mir/README.md#civil-time-and-date-formatting)
 leave general zone decoding open.
