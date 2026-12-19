@@ -3078,6 +3078,26 @@ At `7f889c56` all 13 theorems passed and each target rejected 46
 changes. The [guest checks](../qualification/README.md#named-command-lifetime)
 observe child death, descriptor inheritance and lock availability.
 
+### Captured command output
+
+The [launch reader](flock_path.py) follows the borrowed capture reader
+from `capture` into the parent branch of `spawn`. After dropping the
+output writer and exec status writer, a successful EOF leaves the reader
+with the caller. EINTR returns to the status read. A four-byte errno,
+short reply or other read error must take and drop the capture reader
+before reaping. The [caller check](HostId.lean.in) covers draining and
+waiting after a successful launch. These checks assume the Rust Option,
+descriptor drop, Linux pipe, exec and wait contracts.
+
+On each architecture the `7f889c56` projection failed all three error
+witnesses and retained EOF and retry. At `9521f2ae` each target passed 14
+[launch and lock theorems](FlockPath.lean.in) and rejected 51 changed
+paths. The five capture changes bypass the reader branch, skip the drop,
+accept a short reply, reject EOF or abandon an interrupted read.
+The [guest tests](../qualification/README.md#captured-command-output)
+exercise the installed callers. Whether a child writes a complete error
+reply or terminates after losing the reader remains outside this proof.
+
 ### Timeout signal delivery
 
 The [reader](timeout_path.py) matches the command supervisor and monitor

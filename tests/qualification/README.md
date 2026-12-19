@@ -1901,6 +1901,38 @@ The four `sleep` routes share this contract for waiting and cancellation.
   eventual completion or failure of timer and output requests. There is
   no upper bound on scheduling delay.
 
+### Captured command output
+
+At `7f889c56` the parent could lose the exec status reply after a successful
+launch. On ARM64 and x86_64, in both profiles, a separate probe observed
+`watch` (direct and shell) and `m4 esyscmd` waiting for a child in
+`pipe_write`. The parent held the read end of the same pipe and could
+only drain it after the wait. An eight-byte child write completed.
+
+The [regression](capture_cli.py) injects EIO on four-byte reads in the
+disposable guest. A 512 KiB writer stalled 32 `watch` calls across four
+routes and four `m4` calls. At `9521f2ae` all 120 cases passed twice.
+The [reader](env_cases.py) requires exact results and executable hashes.
+The workspace snapshot includes the input and a pre-existing download
+destination.
+
+* **Correctness.** Normal runs deliver the full payload twice for a stable
+  `watch -q 1` and once followed by `sysval` zero for `esyscmd`. Output
+  limits, other transformations and option combinations remain open.
+* **Races.** An exec may have happened before the parent detects the error.
+  Its effects can persist. The checks assume single-threaded launch, private
+  pipes with close-on-exec and no competing reaper.
+* **Faults.** A lost reply returns EIO. The checks require status 1, no
+  stdout and the expected diagnostic for `watch` and `ldd`. The `m4`
+  invocation emits a warning, reports `sysval` 127 and exits zero. In the
+  offline guest `curl` and `wget` retain the destination after both DNS
+  attempts fail. Resolver rejection alone cannot identify a launch failure.
+* **Deadlocks.** The [compiled order](../release-mir/README.md#captured-command-output)
+  closes the unread pipe before waiting. Progress requires a scheduled
+  child that exits on a disconnected pipe, eventual service of other I/O,
+  and a functioning wait. A child can ignore write errors or wait forever
+  on another resource. All four decisions remain open.
+
 ### Timeout signal delivery
 
 At `07c052d2`, the [monitor](../../crates/rustbox-sys/src/primitives/timeout.rs)
