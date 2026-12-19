@@ -36,6 +36,14 @@ rev_labels = ('empty files help help-sink version version-sink invalid unknown a
               'prefix resume disconnect').split()
 
 
+paste_labels = ('short-option long-option attached help help-sink version version-sink pair diagnostic-pair '
+                'close-first diagnostic-close-first drain-first diagnostic-drain-first nonblock diagnostic-nonblock '
+                'missing-list trailing empty empty-serial stdin empty-fields serial shared repeat zero both no-seps '
+                'escapes cycle absent-seps bytes split missing skip directory alias').split()
+for mode in ('parallel','serial'):
+    paste_labels.extend(mode+'-'+tag for tag in 'read pair close-first drain-first nonblock prefix resume disconnect'.split())
+paste_labels.extend('final-lf separator serial-late serial-reset parallel-reset stream'.split())
+
 column_labels = ('table-fit table-over row-limit field-limit plain-fit plain-over rows-over preserve empty down across files '
                  'environment bad-environment keep space fields header repeat split utf8 malformed ragged '
                  'empty-separator no-table abbreviation precedence header-only late-failure invalid missing-width '
@@ -89,7 +97,7 @@ def record_eof(sweep,binaries):
 def check(sweep,binaries):
     record_eof(sweep,binaries)
     for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels),
-                              ('column',96,column_labels),('uuidparse',76,uuidparse_labels),('uuidgen',152,uuidgen_labels),('hostid',256,hostid_labels)]:
+                              ('column',96,column_labels),('paste',232,paste_labels),('uuidparse',76,uuidparse_labels),('uuidgen',152,uuidgen_labels),('hostid',256,hostid_labels)]:
         wrapper = {'sum':'rustbox-hash','hostid':'rustbox-env'}.get(name,'rustbox-text')
         routes = (name,'rustbox-primitives') if name in ('rev','column','uuidparse','uuidgen') else (name,wrapper,'rustbox-primitives','rustbox-primitives')
         for arch in ('aarch64','x86_64'):

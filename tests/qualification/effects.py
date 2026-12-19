@@ -87,6 +87,12 @@ if sys.argv[2:]==['--record-eof']:
     print('RECORD_EOF',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--paste-operations']:
+    import paste_cli
+    paste_cli.check(stage,workspace,snapshot,record,env)
+    print('PASTE_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--column-operations']:
     import column_cli
     column_cli.check(stage,workspace,snapshot,record,env)

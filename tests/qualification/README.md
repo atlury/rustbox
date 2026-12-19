@@ -804,6 +804,45 @@ cases and passed eight complete-line controls. Both runs at `ed2301d8`
 matched on all 456 cases. This checks one shared input boundary.
 Other operations remain subject to their own reviews.
 
+### Pasting records
+
+The 16 contracts apply to `paste`, `rustbox-text paste`,
+`rustbox-primitives paste` and `rustbox-primitives rustbox-text paste`.
+The direct information requests already appear in the help and version
+checks. Run `--paste-operations` in the [guest](paste_cli.py). The
+[reader](primitive_cases.py) requires 58 cases per route and installation.
+Both runs on the `ed2301d8` executables matched on all 928 cases.
+
+* **Correctness.** Read LF or, with `-z`, NUL records. Accept a final
+  fragment. Parallel mode takes the next record per column, shares a
+  single reader among standard input columns and leaves exhausted
+  columns empty. Write a row exactly when at least one column supplied
+  a record, including an empty one. Serial mode (`-s`) writes one
+  terminated row per opened operand, even for an empty file. Cycle the
+  last `-d` byte list within each row, starting over for the next row.
+  Default to tab. An empty list or a backslash followed by zero emits
+  no separator in that slot. Check every escape, repeated and abbreviated
+  options, grouped flags, `--`, status, diagnostics and 64 KiB splits.
+* **Races.** Replace a pinned later operand during a blocked write.
+  The active command sees the original and the peer sees the replacement.
+  Check both modes, hard links to stdout and the [terminal EOF](#terminal-eof)
+  boundary between shared and separately opened readers.
+* **Faults.** Reject a trailing backslash. Parallel open failures
+  precede all output. Serial open failures report the operand, skip
+  only that file and leave a failing final status. Read and write
+  errors stop processing. Check the accepted one-byte prefix, failure
+  at a separator and final LF, full and nonblocking sinks and disconnects.
+* **Deadlocks.** Observe completed rows before EOF and drain two
+  independent writers in each order. With finite inputs each published
+  parallel row reduces the total remaining record count. Each serial
+  step consumes a record, finishes an operand or stops with an error.
+
+Use the assumptions for [record reversal](#record-reversal), including
+eventual I/O service. Assume representable assembled rows and independent
+external producers that can supply each requested record. A producer
+waiting for the very row it must complete is outside the model. See the
+[compiled checks](../release-mir/README.md#pasting-records).
+
 ### Column layout
 
 The 20 contracts apply to both `column` and `rustbox-primitives column`.

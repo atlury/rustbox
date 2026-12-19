@@ -3776,6 +3776,25 @@ At `1ff601f7` the next call would reenter the refill path in both
 the new branch covers both cases. This preserves the read model's
 assumption that a reader stops at the first EOF.
 
+## Pasting records
+
+The [reader](paste_path.py) projects the delimiter and merge graphs
+from [TextStreams](TextStreams.mir.in). The [15 claims](PastePath.lean.in)
+check all 256 escaped bytes, the empty-list fallback, separator indices,
+operand setup, diagnostics, read and write error paths and row publication.
+The serial index advances even for a suppressed separator. An exhausted
+parallel column still occupies its slot. Later occurrences of standard
+input use the first reader's index.
+
+The model tracks one remaining count per reader. A pass through any
+list of indices, including repeats, decreases the sum if it produces
+a row. Otherwise the sum is unchanged and the loop exits. Connect
+the counts to the record reader, list positions to vector indices and
+the branch observations to byte concatenation by inspection. The
+allocation, input and scheduling assumptions are in the
+[installed review](../qualification/README.md#pasting-records). Both
+targets rejected 33 changed paths on the `ed2301d8` executables.
+
 ## Column layout
 
 The [reader](column_path.py) checks the shared `text` graph and

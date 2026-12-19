@@ -1,0 +1,108 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | parse | info | error | done | list | stdin | pin | serial | parallel
+  | slash | decode | push | next | blank | openFile | input | report | mark
+  | read | sep | cycle | write | finish | reuse | save | column | data | publish
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def entry (bad failed printed invalid : Bool) : Trace := @entry@
+def inputs (empty failed serial : Bool) : Trace := @inputs@
+def delimiter (zero : Bool) : Nat := @delimiter@
+def escape (b : Nat) : Option Nat := @escape@
+def token (more slash missing empty : Bool) : Trace := @token@
+def file (more failed bad : Bool) : Trace := @file@
+def diagnostic (more failed : Bool) : Trace := @diagnostic@
+def run (failed more first someSep bad : Bool) : Trace := @run@
+def write (bad : Bool) : Trace := @write@
+def openColumn (more dash shared failed : Bool) : Trace := @openColumn@
+def field (later someSep failed more : Bool) : Trace := @field@
+def finish (live failed : Bool) : Trace := @finish@
+def advance (i k : Nat) := (i @inc@ 1) % k
+def slot (i k : Nat) := (i @dec@ 1) % k
+
+theorem options : ∀ bad failed printed invalid, entry bad failed printed invalid =
+    if bad then [.parse,.error] else if failed then [.parse,.info,.error] else if printed then [.parse,.info,.done]
+    else [.parse,.info,.list,if invalid then .error else .input] := by decide
+
+theorem pins : ∀ empty failed serial, inputs empty failed serial =
+    (if empty then [.stdin] else []) ++ [.pin,if failed then .error else if serial then .serial else .parallel] :=
+  by decide
+
+theorem delimiters : delimiter false = 10 ∧ delimiter true = 0 ∧
+    ∀ x : Fin 256, escape x.val = match x.val with
+      | 48 => none | 98 => some 8 | 102 => some 12 | 110 => some 10
+      | 114 => some 13 | 116 => some 9 | 118 => some 11 | n => some n := by decide +kernel
+
+theorem tokens : ∀ more slash missing empty, token more slash missing empty =
+    if !more then (if empty then [.blank,.done] else [.done])
+    else if !slash then [.push,.next] else if missing then [.slash,.error]
+    else [.slash,.decode,.push,.next] := by decide
+
+theorem files : ∀ more failed bad, file more failed bad =
+    if more then [.openFile,if failed then .report else .input] else [if bad then .error else .done] := by decide
+
+theorem diagnostics : ∀ more failed, diagnostic more failed =
+    if more then [.report,if failed then .error else .next] else [.mark,.next] := by decide
+
+theorem serial : ∀ failed more first someSep bad, run failed more first someSep bad =
+    if failed then [.read,.error] else if !more then [.read,.finish,if bad then .error else .next]
+    else if first then [.read,.data] else if !someSep then [.read,.cycle,.data]
+    else if bad then [.read,.sep,.error] else [.read,.sep,.cycle,.data] := by decide
+
+theorem send : ∀ bad, write bad = [.write,if bad then .error else .next] := by decide
+
+theorem shared : ∀ more dash shared failed, openColumn more dash shared failed =
+    if !more then [.parallel] else if dash && shared then [.reuse,.next] else
+    if failed then [.openFile,.error] else [.openFile,.input] ++ (if dash then [.save] else []) ++ [.column,.next] :=
+  by decide
+
+theorem parallel : ∀ later someSep failed more, field later someSep failed more =
+    (if later && someSep then [.sep] else []) ++ [.read] ++
+      (if failed then [.error] else if more then [.data,.mark,.next] else [.next]) := by decide
+
+theorem publish : ∀ live failed, finish live failed =
+    if live then [.finish,.publish,if failed then .error else .next] else [.done] := by decide
+
+theorem cycling (i k : Nat) (nonempty : 0 < k) :
+    advance (i % k) k = (i + 1) % k ∧ slot (i + 1) k = i % k ∧ slot (i + 1) k < k := by
+  exact ⟨Nat.mod_add_mod i k 1,rfl,Nat.mod_lt _ nonempty⟩
+
+theorem sourceIndex (prior count : Nat) (known : prior < count) :
+    prior < count + 1 ∧ count < count + 1 := by omega
+
+-- Remaining records are counted once per reader, even when several
+-- consecutive columns share one index. An empty record still consumes one.
+def take : Nat → List Nat → List Nat
+  | _, [] => []
+  | 0, n::ns => (n-1)::ns
+  | i+1, n::ns => n :: take i ns
+
+theorem consumed (i : Nat) (ns : List Nat) :
+    (take i ns).sum + (if ns[i]?.getD 0 > 0 then 1 else 0) = ns.sum := by
+  induction ns generalizing i with
+  | nil => simp [take]
+  | cons x xs ih =>
+    cases i with
+    | zero => simp [take]; split <;> omega
+    | succ i => simp [take,Nat.add_assoc,ih]
+
+def pass : List Nat → List Nat → List Nat × Bool
+  | [], ns => (ns,false)
+  | i::is, ns =>
+    let rest := pass is (take i ns)
+    (rest.1,decide (ns[i]?.getD 0 > 0) || rest.2)
+
+theorem progress (cols ns : List Nat) :
+    let result := pass cols ns
+    if result.2 then result.1.sum < ns.sum else result.1.sum = ns.sum := by
+  induction cols generalizing ns with
+  | nil => simp [pass]
+  | cons i is ih =>
+    have h := ih (take i ns)
+    have step := consumed i ns
+    cases live : (pass is (take i ns)).2 <;>
+      by_cases ready : ns[i]?.getD 0 > 0 <;>
+      simp [pass,live,ready] at h step ⊢ <;> omega
