@@ -252,6 +252,15 @@ The experimental client takes `ssh -i FILE -o UserKnownHostsFile=FILE [-p PORT] 
 
 Use the [same trusted Alpine packages](#accounts-loopback-networking-and-ssh) and staged commands as for nine.py. The [driver](wave.py) also needs llvm-objcopy (or set LLVM_OBJCOPY), Rust with rust-lld and the matching Linux musl targets, cpio, make, mke2fs, mksquashfs and both QEMU system emulators. Set `release` to the directory with glibc 2.39 sysroots and GCC 14.2.0 plus binutils 2.42 archives. Only the guest shell, fixtures, selected commands, libraries and modules enter each disposable initramfs. The reference shell runs BusyBox commands, while native commands under test run through the staged links in /rb.
 
+On macOS, Homebrew provides `mksquashfs` in `squashfs`. Set the paths for
+the other image tools in the shell that runs the installed command sweep.
+
+```sh
+brew install squashfs e2fsprogs llvm
+export PATH="$(brew --prefix e2fsprogs)/sbin:$PATH"
+export LLVM_OBJCOPY="$(brew --prefix llvm)/bin/llvm-objcopy"
+```
+
 ```sh
 for arch in aarch64 x86_64; do
   for profile in full compact; do

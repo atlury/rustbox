@@ -1,5 +1,5 @@
 """Run both installed profiles in disposable Linux guests and check the command inventory."""
-import csv, shutil, subprocess, sys, tempfile
+import csv, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
@@ -13,6 +13,10 @@ import removal_path
 if len(sys.argv)!=10:
     sys.exit('sweep.py STAGE PROOFS COMPACT PACKAGES GUESTS TOOLCHAIN BIND_JSON GNU_BIN OUT')
 stage,proofs,compact,packages,guests,tools,dns,gnu,out = (Path(x).resolve() for x in sys.argv[1:])
+image_tools = ('mksquashfs','mke2fs',os.environ.get('LLVM_OBJCOPY','llvm-objcopy'))
+missing = [tool for tool in image_tools if not shutil.which(tool)]
+if missing:
+    sys.exit('Missing guest image tools: '+', '.join(missing))
 out.mkdir(parents=True)
 
 
