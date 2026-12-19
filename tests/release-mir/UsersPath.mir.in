@@ -123,3 +123,7 @@ _3 = errno() -> [return: bb2, unwind unreachable];
 _0 = Result::<i32, i32>::Err(move _3); goto -> bb4;
 _0 = Result::<i32, i32>::Ok(copy _1); goto -> bb4;
 return;
+
+rustbox_primitive_core hms fn hms_utc(_1: i64) -> (u8, u8, u8) {
+_3 = core::num::<impl i64>::rem_euclid(move _1, const 86400_i64) -> [return: bb1, unwind unreachable];
+_2 = move _3 as u32 (IntToInt); _5 = Div(copy _2, const 3600_u32); _4 = move _5 as u8 (IntToInt); _8 = Rem(copy _2, const 3600_u32); _7 = Div(move _8, const 60_u32); _6 = move _7 as u8 (IntToInt); _10 = Rem(copy _2, const 60_u32); _9 = move _10 as u8 (IntToInt); _0 = (copy _4, copy _6, copy _9); return;

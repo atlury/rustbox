@@ -40,6 +40,24 @@ def wall (denied failed : Bool) : Trace := @wall@
 def seconds (_sec _nsec : Int) : Int := @seconds@
 def visible (s : Int) := decide (s ≥ @show@)
 def unavailable (s : Int) := decide (s < @bad@)
+def wallParts (t : Int) : Nat × Nat × Nat :=
+  let s := (t % @clockDay@).toNat
+  (s / @clockHour@, s % @clockRest@ / @clockMinute@, s % @clockSecond@)
+def elapsedParts (s : Nat) : Nat × Nat × Nat :=
+  (s / @elapsedDay@, s % @elapsedRest@ / @elapsedHour@, s % @elapsedTail@ / @elapsedMinute@)
+def loadParts (n : Nat) : Nat × Nat := (n / @loadWhole@, n % @loadFraction@)
+def two (pad : String) (n : Nat) := (if n < 10 then pad else "") ++ toString n
+def stampText (h m s : Nat) := @stampText@
+def ageText (d h m : Nat) :=
+  let unit := @dayNoun@
+  (if d > @dayThreshold@ then @dayText@ else "") ++ (@hoursText@)
+def countText (n : Nat) :=
+  let unit := @userNoun@
+  @countText@
+def averageText (whole frac : Nat) := @loadText@
+def report (stamp : String) (age : Option String) (n : Nat) (a b c : String) :=
+  let sep := @loadComma@
+  stamp ++ age.getD @unknownText@ ++ countText n ++ @loadIntro@ ++ a ++ sep ++ b ++ sep ++ c ++ @lineEnd@
 def duration (known days one : Bool) : Trace := @duration@
 def average (more later : Bool) : Trace := @average@
 def finish (failed missing : Bool) : Trace := @finish@
@@ -109,6 +127,36 @@ theorem bootSeconds (s ns : Int) : seconds s ns = s := rfl
 theorem showElapsed (s : Int) : visible s = decide (s ≥ 0) := rfl
 theorem badElapsed (s : Int) : unavailable s = !visible s := by
   by_cases h : s < 0 <;> simp [visible, unavailable, h] <;> omega
+theorem hms (t : Int) :
+    let (h,m,s) := wallParts t
+    h < 24 ∧ m < 60 ∧ s < 60 ∧ (t % 86400).toNat = h*3600 + m*60 + s := by
+  simp only [wallParts]
+  omega
+
+theorem elapsedFields (s : Nat) :
+    let (d,h,m) := elapsedParts s
+    h < 24 ∧ m < 60 ∧ s / 60 = d*1440 + h*60 + m := by
+  simp only [elapsedParts]
+  omega
+
+theorem loadFields (n : Nat) :
+    let (whole,frac) := loadParts n
+    frac < 100 ∧ n = whole*100 + frac := by
+  simp only [loadParts]
+  omega
+
+theorem reportFields (h m s d whole frac : Nat) :
+    stampText h m s = " " ++ two "0" h ++ ":" ++ two "0" m ++ ":" ++ two "0" s ++ "  up " ∧
+    ageText d h m = (if d > 0 then toString d ++ " " ++ (if d = 1 then "day" else "days") ++ ", " else "") ++
+      (two " " h ++ ":" ++ two "0" m ++ ",  ") ∧
+    averageText whole frac = toString whole ++ "." ++ two "0" frac := by
+  exact ⟨rfl,rfl,rfl⟩
+
+theorem reportLayout (stamp : String) (age : Option String) (n : Nat) (a b c : String) :
+    report stamp age n a b c = stamp ++ age.getD "???? days ??:??,  " ++
+      (toString n ++ " " ++ (if n = 1 then "user" else "users")) ++
+      ",  load average: " ++ a ++ ", " ++ b ++ ", " ++ c ++ "\n" := rfl
+
 theorem uptimeDuration : ∀ known days one, duration known days one =
     if known then (if days then [if one then .day else .days] else []) ++ [.time,.count]
     else [.unknown,.count] := by decide

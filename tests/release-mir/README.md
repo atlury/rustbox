@@ -2687,8 +2687,19 @@ second, the test for an unknown duration complements the display test.
 Check day selection, separators between averages, the final newline and
 write failure taking precedence over a missing duration. These checks
 assume the digit loop supplies the stated values, standard option and
-iterator semantics and returning clock calls. Clock accuracy and the
-complete formatted line remain open.
+iterator semantics and returning clock calls.
+
+The wall fields reconstruct the Euclidean second of day for every signed
+local timestamp, including negative values. Their bounds justify the
+narrowing casts in `hms_utc`. For every nonnegative elapsed duration
+the days, hours and minutes reconstruct the whole minutes. Each displayed
+load reconstructs the parsed hundredths with a fractional part below 100.
+The reader extracts each divisor independently, follows argument order
+and decodes the literal runs, padding and width in these release format
+strings. The layout theorem assumes three averages in iteration order,
+integer display in decimal and successful formatting into a string.
+Clock accuracy, timezone resolution and the formatter implementation
+remain outside the proof.
 
 For `who`, a boot record stores the timestamp in an option. The
 [reader](users_path.py) checks the initial state, captured slot and
@@ -2707,13 +2718,13 @@ initialization of both fields on success and a faithful errno read.
 The [clock tests](../qualification/README.md#uptime) exercise the
 resulting applet behavior with controlled failures.
 
-The [53 theorems](UsersPath.lean.in) include preservation of duplicate
+The [58 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 122 individual changes, including wrong
-clock IDs, reading a timestamp after failure, accepting another
+the loop. Each target rejects 145 individual changes, including swapped
+fields, incorrect divisors, wrong padding, missing line feeds, wrong clock IDs, reading a timestamp after failure, accepting another
 operand pair, ignoring the terminal when counting, bypassing the
 live type check, continuing after confinement fails, accepting
 an unexpected probe error as a live session, dropping a permission-denied

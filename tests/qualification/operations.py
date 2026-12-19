@@ -722,9 +722,11 @@ def contracts(name,covered):
                         load = ('hostid.resolverFiles userspath.loadInput userspath.decimalEnd '
                                 'userspath.delimiterBound userspath.overflow ')
                         report = 'userspath.uptimeDuration userspath.uptimeAverage userspath.uptimeFinish '
+                        fields = ('userspath.hms userspath.elapsedFields userspath.loadFields '
+                                  'userspath.reportFields userspath.reportLayout ')
                         for operation,checks in ((label,path),('named session file',scan+'userspath.uptime')):
                             yield ' '.join((*rest,operation)),'Session listings',(
-                                ('open',stamp+clock+load+report+checks),('open',zone+load+pinned+'output.scheduledReplies'),
+                                ('open',stamp+clock+load+report+fields+checks),('open',zone+load+pinned+'output.scheduledReplies'),
                                 ('open',zone+clock+load+confined+report+checks+' file-results.write_all_sys_failure'),
                                 ('open',zone+load+confined+report+progress))
                         continue

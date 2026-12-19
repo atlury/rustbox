@@ -1,5 +1,5 @@
 """Session listing from deployed users MIR and the record visitor closures."""
-import re
+import ast,json,re
 from compose import require
 from launch_path import group, project, verify
 
@@ -84,6 +84,64 @@ def clocks(c):
                          {3:'resolution',6:'clock',9:'error',11:'initialized',12:'done'}),
         checkBoot=failed,
         readBoot=project(boot,{5:'bootFailed negative'},{2:'clock',7:'initialized',8:'error',10:'done'}))
+
+
+def report_text(up):
+    # Only the three integer/string display modes in this release are
+    # admitted. Literal runs have a length byte, arguments consume one slot.
+    def fmt(pc,first,*names):
+        # Display temporaries are built consecutively. Recover the order
+        # in which Arguments::new actually receives them.
+        order = [int(n)-first for n in re.findall(r'move _(\d+)',up[pc][0])]
+        require(sorted(order),list(range(len(names))))
+        args = [names[i] for i in order]
+        value, = re.findall(r'const (b".*?"),',up[pc][-1])
+        raw = ast.literal_eval(value)
+        fields = []
+        while raw != b'\0':
+            tag,raw = raw[0],raw[1:]
+            if 0 < tag < 128:
+                fields.append(json.dumps(raw[:tag].decode()))
+                raw = raw[tag:]
+                continue
+            arg,*args = args
+            if tag==0xc0:
+                fields.append(arg if arg=='unit' else 'toString '+arg)
+            else:
+                require((tag,raw[:3],raw[4:6]),(0xc3,b' \0\0',b'\2\0'))
+                pad = {ord('h'):' ',ord('i'):'0'}[raw[3]]
+                fields.append(f'two "{pad}" {arg}')
+                raw = raw[6:]
+        require(len(args),0)
+        return ' ++ '.join(fields)
+    def literal(pc):
+        text, = re.findall(r'const (".*?")',' '.join(up[pc]))
+        return text
+    def noun(pc,n):
+        key, = re.findall(r'(\d+): bb',up[pc][-1])
+        return project(up,{pc:(f'{n} = {key}',int(key),0)},{},pc,
+                       {i:literal(i) for i in (pc+1,pc+2)})
+    threshold, = re.findall(r'Gt\(copy _94, const (\d+)_i64\)',up[73][2])
+    newline, = re.findall(r"const ('.*?')",up[107][-1])
+    return dict(lineEnd=json.dumps(ast.literal_eval(newline)),stampText=fmt(68,86,'h','m','s'),dayText=fmt(79,104,'d','unit'),
+                dayNoun=noun(74,'d'),dayThreshold=threshold,hoursText=fmt(85,118,'h','m'),
+                unknownText=literal(89),countText=fmt(96,132,'n','unit'),userNoun=noun(91,'n'),
+                loadIntro=literal(99),loadComma=literal(108),loadText=fmt(114,160,'whole','frac'))
+
+
+def time_fields(c):
+    # Each graph fixes the operands and their order. Project the divisors
+    # independently so a change to only one quotient or remainder is visible.
+    def divisors(*items):
+        return re.findall(r'const (\d+)_[iu](?:32|64)', ' '.join(items))
+    hms,up = c['hms'],c['uptime']
+    wall = divisors(hms[0][-1],*hms[1])
+    elapsed = divisors(up[73][1],*up[83][1:6])
+    loads = divisors(up[110][-1],up[111][-1])
+    require((len(wall),len(elapsed),len(loads)),(5,5,2))
+    return dict(zip(('clockDay clockHour clockRest clockMinute clockSecond '
+                     'elapsedDay elapsedRest elapsedHour elapsedTail elapsedMinute '
+                     'loadWhole loadFraction').split(),wall+elapsed+loads))
 
 
 def uptime_paths(c):
@@ -225,7 +283,7 @@ def extract(c):
     require(p[57][-1],'goto -> bb41;')
     return dict(pad=pad,step=step,**framing(c['records'],callback),
         **who_paths(c['who'],c['whoArg']),
-        **clocks(c),**uptime_paths(c),
+        **clocks(c),**time_fields(c),**report_text(c['uptime']),**uptime_paths(c),
         pinflags=pinflags,flags=flags,mask=mask,kind=kind,
         metadata=project(stat,{11:'failed'},{9:'stat',13:'error',16:'next'},9),
         connect=project(reopen,{3:'failed'},{0:'descriptor',5:'error',6:'next'}),
@@ -255,7 +313,7 @@ def validate(arch,files,out):
     inputs = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn users(' in p.read_text()]
     names = {'users','records','who','whoArg','uptime','uptimeArg','pinky','dump','dumpArg'}
     code,hits = group(inputs,arch,'ConsoleTools',len(names),__name__,names.__contains__)
-    more,closures = group(inputs+[p for p in files if p.name.startswith('rustbox_sys-')],None,'UsersPath',12,__name__)
+    more,closures = group(inputs+[p for p in files if p.name.startswith(('rustbox_sys-','rustbox_primitive_core-'))],None,'UsersPath',13,__name__)
     platform = {'session','pinFile','size','reopen','clock'}
     system,probes = group(files,arch,'Platform',len(platform),__name__,platform.__contains__)
     number = 56 if arch=='aarch64' else 257
@@ -281,6 +339,29 @@ def validate(arch,files,out):
 
 
 changes = (
+    ('uptime',(68,0),'move _86, move _87','move _87, move _86','stampText 1 2 3 = " 01:02:03  up "'),
+    ('uptime',(85,0),'move _118, move _119','move _119, move _118','ageText 0 2 7 = " 2:07,  "'),
+    ('uptime',(114,0),'move _160, move _161','move _161, move _160','averageText 1 2 = "1.02"'),
+    ('uptime',107,r"'\n'",r"'\r'",r'report "" (some "") 1 "a" "b" "c" = "1 user,  load average: a, b, c\n"'),
+    ('uptime',68,r'\x05  up ',r'\x05  Up ','stampText 0 1 2 = " 00:01:02  up "'),
+    ('uptime',(73,2),'0_i64','1_i64','ageText 1 0 0 = "1 day,  0:00,  "'),
+    ('uptime',(76,0),'"days"','"day"','ageText 2 0 1 = "2 days,  0:01,  "'),
+    ('uptime',85,r'h\x02',r'i\x02','ageText 0 2 7 = " 2:07,  "'),
+    ('uptime',91,'1: bb92','2: bb92','countText 1 = "1 user"'),
+    ('uptime',114,r'i\x02',r'h\x02','averageText 1 2 = "1.02"'),
+    ('uptime',108,'", "','"; "',r'report "" none 0 "a" "b" "c" = "???? days ??:??,  0 users,  load average: a, b, c\n"'),
+    ('hms',0,'86400_i64','86399_i64','wallParts (-1) = (23,59,59)'),
+    ('hms',(1,1),'3600_u32','3601_u32','wallParts 3600 = (1,0,0)'),
+    ('hms',(1,3),'3600_u32','3601_u32','wallParts 3600 = (1,0,0)'),
+    ('hms',(1,4),'60_u32','61_u32','wallParts 60 = (0,1,0)'),
+    ('hms',(1,6),'60_u32','61_u32','wallParts 60 = (0,1,0)'),
+    ('uptime',(73,1),'86400_i64','86401_i64','elapsedParts 86400 = (1,0,0)'),
+    ('uptime',(83,1),'86400_i64','86401_i64','elapsedParts 86400 = (1,0,0)'),
+    ('uptime',(83,2),'3600_i64','3601_i64','elapsedParts 3600 = (0,1,0)'),
+    ('uptime',(83,4),'3600_i64','3601_i64','elapsedParts 3600 = (0,1,0)'),
+    ('uptime',(83,5),'60_i64','61_i64','elapsedParts 60 = (0,0,1)'),
+    ('uptime',110,'100_u32','101_u32','loadParts 100 = (1,0)'),
+    ('uptime',111,'100_u32','101_u32','loadParts 100 = (1,0)'),
     ('wallTime',0,'const false','const true','useResolution = false'),
     ('clock',1,'0: bb5','0: bb2','readWall false = [.clock,.initialized,.done]'),
     ('clock',6,'0_i32','1_i32','wallId = 0'),

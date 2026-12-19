@@ -238,7 +238,7 @@ with TemporaryDirectory() as tmp:
     controls.extend(('userspath',claim) for claim in (
         'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '
         'uptimeOptions uptimeWall wallTime clock cvResult boottime uptimeSource bootSeconds showElapsed badElapsed uptimeDuration '
-        'uptimeAverage uptimeFinish delimiterBound '
+        'uptimeAverage uptimeFinish delimiterBound hms elapsedFields loadFields reportFields reportLayout '
         'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())
     controls.extend(('dumppath',claim) for claim in (
         'options source filterInput identity regularMode sameFile layout ipv4 printable padding iteration '

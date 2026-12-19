@@ -280,6 +280,16 @@ references and patch replays. Eight disk and swap boots passed with
 the previously built Linux 6.12 kernels and 26 modules, including
 namespace and module trace checks. Fresh toolchain rebuilds remain open.
 
+At `21ff8548`, the four installation sweeps passed 15,360 direct checks.
+All 54 executables matched independent builds. The original archive
+retained 3,332 passes and 112 known differences. All 3,444 adjusted
+cases passed on the completed runs. The first adjusted runs returned
+124 for full ARM64 `sleep` and compact x86_64 `test`. On the next
+x86_64 run, the compact reference `gawk` exceeded five seconds. The
+combined help and version cases for full `sfdisk` and compact `pinky`
+exceeded three seconds. Each passed again with unchanged binaries and
+deadlines. All five initial timeouts remain unexplained.
+
 Intermediate builds had incomplete runs. On `93a4f639` the administration
 proof checks passed on retry with the same 120-second limit. On
 `50c87dea` the x86_64 terminal guest reached its 360-second deadline
@@ -413,7 +423,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 550 distinct references on this candidate give 1,192 incomplete reviews.
+The 555 distinct references on this candidate give 1,202 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -1078,10 +1088,12 @@ byte left after a short write, and write failure taking precedence over
 unknown boot time. Require an unchanged workspace after every call.
 
 The [compiled checks](../release-mir/UsersPath.lean.in) cover clock
-selection, the option branches and output status. Assume finite
-input, service of blocked writes and returning clock calls. The injected failures cover the
-relinked executable. General timezone interpretation and a proof of
-the entire formatted line remain open.
+selection, option branches, field arithmetic, line layout and output
+status. They assume the resolved local timestamp, a complete iteration
+over three load fields and the release formatter's display semantics.
+General timezone interpretation and end-to-end input parsing remain
+open. Progress requires finite input, service of blocked writes and
+returning clock calls. Injected failures cover the relinked executable.
 
 ### Implicit account inputs
 
