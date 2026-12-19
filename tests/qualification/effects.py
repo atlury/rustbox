@@ -81,6 +81,12 @@ if sys.argv[2:]==['--hostid-operations']:
     print('HOSTID_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--uuidgen-operations']:
+    import uuidgen_cli
+    uuidgen_cli.check(stage,workspace,snapshot,record,env)
+    print('UUIDGEN_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--uuidparse-operations']:
     import uuidparse_cli
     uuidparse_cli.check(stage,workspace,snapshot,record,env)

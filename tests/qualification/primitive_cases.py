@@ -1,5 +1,5 @@
 """Require every case, dispatch route and installed binary hash on both targets."""
-import sys
+import hashlib,sys
 
 cat_routes = ('cat','rustbox-text cat','rustbox-primitives cat','rustbox-primitives rustbox-text cat')
 cat_labels = ('show-all number-nonblank show-ends number squeeze-blank show-tabs show-nonprinting '
@@ -42,6 +42,17 @@ uuidparse_labels = ('alias-heading alias-raw alias-type alias-operand alias-vers
                     'help-sink version-sink operand-sink stream pair close-first '
                     'drain-first nonblock prefix').split()
 
+uuidgen_labels = ['default','random','repeat']
+for mode in ('time','time-v6','time-v7'):
+    uuidgen_labels.extend(mode+suffix for suffix in ('','-entropy','-fixed','-before','-first','-last','-after','-clock'))
+uuidgen_labels.extend('random-clock io zero again'.split())
+for mode in ('md5','sha1'):
+    uuidgen_labels.extend(mode+'-'+tag for tag in 'dns url oid x500 empty bytes long hex clock'.split())
+uuidgen_labels.extend(('operand mixed duplicate namespace missing-name unused odd bad empty-count count overflow '
+                       'value option help help-sink version version-sink '
+                       'random-pair random-close-first random-drain-first random-nonblock random-prefix '
+                       'pair close-first drain-first nonblock prefix').split())
+
 hostid_labels = [f'truncate-{n}' for n in range(4)]
 hostid_labels.extend('replace zeros ones end extra invalid unknown attached help help-sink version version-sink'.split())
 for order in ('pair','close-first','drain-first','nonblock'):
@@ -51,14 +62,20 @@ hostid_labels.append('prefix')
 
 def check(sweep,binaries):
     for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels),
-                              ('uuidparse',76,uuidparse_labels),('hostid',256,hostid_labels)]:
+                              ('uuidparse',76,uuidparse_labels),('uuidgen',152,uuidgen_labels),('hostid',256,hostid_labels)]:
         wrapper = {'sum':'rustbox-hash','hostid':'rustbox-env'}.get(name,'rustbox-text')
-        routes = (name,'rustbox-primitives') if name in ('rev','uuidparse') else (name,wrapper,'rustbox-primitives','rustbox-primitives')
+        routes = (name,'rustbox-primitives') if name in ('rev','uuidparse','uuidgen') else (name,wrapper,'rustbox-primitives','rustbox-primitives')
         for arch in ('aarch64','x86_64'):
             expected = []
             for mode in ('full','compact'):
                 expected.append('BEGIN '+mode)
                 digest = binaries[arch,mode,'rustbox-primitives']
+                if name=='uuidgen':
+                    fixture = sweep/'clock'/arch/mode/'rustbox-primitives'
+                    variant = hashlib.sha256(fixture.read_bytes()).hexdigest() if fixture.is_file() else None
+                    if not variant or variant==digest:
+                        sys.exit(f'incomplete uuidgen evidence {arch}')
+                    expected.append(f'CLOCK {arch} {mode} {variant}')
                 for i,exe in enumerate(routes):
                     expected.append(f'{name.upper()} {arch} {mode} {i} {exe} {digest}')
                     if name=='cat':

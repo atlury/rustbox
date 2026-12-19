@@ -16,7 +16,7 @@ import lexical, standard_cli
 here = Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
-import uuid_path
+import uuid_gen, uuid_path
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
 import ordertools, topology, cell_path, rev_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
@@ -42,7 +42,7 @@ def implementation(arch,messages):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     ordertools.slots(arch,files,work)
-    for reader in (init_usage,ordertools,topology,cell_path,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,ordertools,topology,cell_path,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,uuid_gen,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -332,6 +332,39 @@ def resolver_inputs(name):
                 yield operation,'Resolver inputs',(
                     ('open',files+' identity.table'+local),('open',files),
                     ('open',files+' '+errors+child+(' flockpath.reserveReply flockpath.launchError' if child else '')),('open','hostid.resolverFiles'+child))
+
+
+def uuid_generation(name):
+    if name not in ('uuidgen','rustbox-primitives'):
+        return
+    prefix = '' if name=='uuidgen' else 'uuidgen '
+    scope = 'UUID generation'
+    parse = ('uuidgen.options uuidgen.selection uuidgen.count uuidgen.prepareRows optionsteps.options '
+             'optionsteps.shortOption optionsteps.longOption optionsteps.priority optionsteps.info')
+    wait = 'optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
+    for op in ('--help','--version','invalid option','extra operand','conflicting modes',
+               'invalid count','unused name options'):
+        if not prefix and op.startswith('--'):
+            continue
+        reply = 'output.returnedWrite' if op.startswith('--') else 'output.errorResult'
+        yield prefix+op,scope,(
+            ('pass',parse+' '+reply),('pass',reply+' output.scheduledReplies'),
+            ('pass',parse+' '+reply+' file-results.write_all_sys_failure'),('pass',wait))
+    emit = 'uuidgen.rows uuidgen.bits uuidgen.bytes uuidgen.delivery byte-iter.hexDigits byte-iter.hexBuilder'
+    source = 'cookiepath.reply cookiepath.complete uuidgen.rows'
+    failures = 'output.errorResult file-results.write_all_sys_failure'
+    for op in ('default','-r and --random','-C and --count with random','-t and --time','-6 and --time-v6','-7 and --time-v7'):
+        clock = ' uuidgen.time uuidgen.packed' if '--time' in op else ''
+        yield prefix+op,scope,(
+            ('pass',' '.join((parse,source,emit))+clock),
+            ('pass',source+' uuidgen.delivery output.scheduledReplies'),
+            ('pass',' '.join((parse,source,emit,failures))+clock),
+            ('pass',wait+' cookiepath.progress uuidgen.count uuidgen.rows uuidgen.delivery'))
+    named = 'uuidgen.namespaces uuidpath.positions uuidpath.digits uuidgen.digest uuidgen.feed'
+    for op in ('-m and --md5','-s and --sha1','-n namespace and -N name','-x and --hex'):
+        yield prefix+op,scope,(
+            ('open',' '.join((parse,named,emit))),('open','uuidgen.rows output.scheduledReplies'),
+            ('open',named+' uuidgen.delivery '+failures),('open',wait+' uuidgen.feed uuidgen.delivery'))
 
 
 def uuid_parsing(name):
@@ -664,6 +697,7 @@ def contracts(name,covered):
         yield from graph_ordering(name)
         yield from reversal(name)
         yield from uuid_parsing(name)
+        yield from uuid_generation(name)
         yield from configuration(name)
         yield from host_name(name)
         yield from host_identifier(name)
@@ -1158,7 +1192,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostname','getconfpath','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath','whorow',
-                     'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
+                     'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','uuidgen','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

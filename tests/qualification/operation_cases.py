@@ -218,6 +218,12 @@ for prefix in ('','rustbox-primitives '):
                '-o and --output','repeated and abbreviated flags','variant and type','version 1 time',
                'version 6 time','version 7 time'):
         passed.add(tuple((prefix+'uuidparse '+op).split(' ',1)))
+    for op in ('--help','--version','invalid option','extra operand','conflicting modes','invalid count',
+               'unused name options','default','-r and --random','-C and --count with random','-t and --time',
+               '-6 and --time-v6','-7 and --time-v7'):
+        passed.add(tuple((prefix+'uuidgen '+op).split(' ',1)))
+    for op in ('-m and --md5','-s and --sha1','-n namespace and -N name','-x and --hex'):
+        partial.add(tuple((prefix+'uuidgen '+op).split(' ',1)))
 partial.add(('sed','undefined branch before input'))
 partial.update((name,'preserve symlink ownership and times') for name in ('cp','mv'))
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
@@ -228,8 +234,8 @@ if len(race_only)!=16 or not race_only<=partial:
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1986 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=1062 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=2018 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=1086 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:

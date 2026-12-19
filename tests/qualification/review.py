@@ -533,6 +533,11 @@ for name,group in sorted(rows.items()):
         race += ' + a pinned resolver read sees the old file after replacement while a peer rejects the new FIFO'
         fault += ' + resolver file read errors and FIFOs produce diagnostics'
         progress += ' + no FIFO reader and both callers finish after lease release'
+    if name in ('uuidgen','rustbox-primitives'):
+        regular.append('uuidgen count, version, variant, node, time and namespace bytes')
+        race += ' + independent uuidgen writers under backpressure'
+        fault += ' + uuidgen zero and failed entropy, unavailable clock, disconnected and partial output'
+        progress += ' + uuidgen stops on failure and completes finite serviced counts'
     if name in ('uuidparse','rustbox-primitives'):
         regular.append('uuidparse variants, versions, UTC fields and column order')
         race += ' + uuidparse compares open input and output identities including hard links'

@@ -850,6 +850,51 @@ ten bytes of `__ksymtab_`. Both bounds keep indices below the reserved
 32-bit value. These arguments do not bound generated `jq` objects or
 the number of parser states in `bison`.
 
+### UUID generation
+
+Run the [guest checks](uuidgen_cli.py) for both `uuidgen` and
+`rustbox-primitives uuidgen`. The [reader](primitive_cases.py)
+requires 76 cases per route per install. The 55 installed calls per
+route use the installed provider. The 21 controlled calls use the
+[clock fixture](clock_fault.rs) after an unmodified relink matches
+that provider byte for byte. Bind both hashes to the guest log.
+With executables from `82546768`, all 608 cases passed twice with
+identical logs. Each run included 440 installed calls and 168 calls
+using controlled time.
+
+* **Correctness.** Accept at most one mode and no operands. Default
+  to version 4. A positive count must fit the target word. Use the last
+  count and reject zero and overflow. Check all five groups, lowercase
+  hex, the DCE variant, version, terminating LF and the synthetic node
+  bit on versions 1 and 6. Independently decode timestamps from the text.
+  Bound live samples by the guest clock before and after invocation.
+  For versions 1 and 6 the clock counts 100 ns intervals since
+  1582-10-15. For version 7 it counts milliseconds since 1970-01-01.
+  Exercise exactly zero, the last 60-bit or 48-bit value, one earlier
+  than zero and one beyond the maximum. Reject out-of-range clocks.
+* **Races.** Use separate outputs and process-local state. Block the
+  first writer and run a peer. Check the success and failure streams
+  independently with both drain orders. The entropy source and wall
+  clock are kernel inputs. A clock may repeat. No global order or
+  collision-free guarantee is assumed.
+* **Faults.** Fail on a zero or failed random read, even at maximum
+  count. Check EIO and EAGAIN. Clock failure stops time modes before
+  output. The random mode needs no clock. Check full and nonblocking
+  sinks, disconnection and the one-byte prefix accepted before failure.
+* **Deadlocks.** Each row requests a finite number of bytes. Require
+  eventual entropy service, finite interruption, returning clock calls
+  and a writer that eventually progresses or fails. A failed row
+  terminates the command. On success the remaining count decreases.
+  Assume sufficient memory for arguments, the name input and a row.
+
+The [compiled checks](../release-mir/README.md#uuid-generation) also
+follow the name modes. Compare MD5 and SHA-1 outputs against Python
+`hashlib` for all four namespace aliases, explicit UUIDs, raw bytes,
+empty and long names and hex input. Invalid hex or missing arguments
+must fail before output. The name-based rows remain open pending
+end-to-end checks of the digest implementation and hex decoding.
+These tests make no claim about cryptographic strength.
+
 ### UUID parsing
 
 Review `uuidparse` and `rustbox-primitives uuidparse` separately. Each

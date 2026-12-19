@@ -1,0 +1,97 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | parse | info | count | name | space | hex | md5 | sha1 | hash | copy | confine | beginRows
+  | entropy | clock | one | six | seven | node | format | dash | encode | lf | send | next | done | error
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def entry (bad failed printed : Bool) : Trace := @entry@
+def arguments (extra empty invalid : Bool) : Trace := @arguments@
+def named (space name hex invalid md5 failed : Bool) : Trace := @named@
+def prepare (unused denied : Bool) : Trace := @prepare@
+def row (v : Fin 8) (more random clock fits : Bool) : Trace :=
+  match v.val with
+@routes@
+def chunk (more first failed : Bool) : Trace := @chunk@
+def version (b v : Nat) := (b &&& @mask@) ||| (v <<< @shift@)
+def variant (b : Nat) := (b &&& @low@) ||| @dce@
+def node (b : Nat) := b ||| @node@
+def ticks (s n : Int) := s * @freq@ + n / @interval@ + @epoch@
+def millis (s n : Int) := s * @ms@ + n / @ns@
+def ranges : List (Nat × Nat) := @ranges@
+
+def spaces : List (String × Nat) := [@spaces@]
+def modes : List Nat := [@modes@]
+def v1 (t : Nat) := (t % 2^32, (t / 2^@mid@) % 2^16, t / 2^@high@ % 4096)
+def v6 (t : Nat) := (t / 2^@tail@, t % 4096)
+
+theorem options : ∀ bad failed printed, entry bad failed printed =
+    if bad then [.parse,.error] else [.parse,.info,
+      if failed then .error else if printed then .done else .count] := by decide
+
+theorem count : ∀ extra empty invalid, arguments extra empty invalid =
+    if extra || !empty then [.error] else [.count,if invalid then .error else .done] := by decide
+
+theorem digest : ∀ space name hex invalid md5 failed, named space name hex invalid md5 failed =
+    if space then [.space,.error] else if name then [.space,.name,.error] else
+    [.space,.name] ++ (if hex then [.hex] else []) ++
+    (if hex && invalid then [.error] else [if md5 then .md5 else .sha1,.hash] ++
+      if failed then [.error] else [.copy,.confine]) := by decide
+
+theorem prepareRows : ∀ unused denied, prepare unused denied =
+    if unused then [.error] else [.confine,if denied then .error else .beginRows] := by decide
+
+theorem rows : ∀ v : Fin 8, ∀ more random clock fits, row v more random clock fits =
+    if !more then [.done] else
+    match v.val with
+    | 3 | 5 => [.format]
+    | _ => [.entropy] ++ (if random then [.error] else
+        match v.val with
+        | 1 | 6 | 7 => [.clock] ++ (if clock || !fits then [.error] else
+            if v.val == 7 then [.seven,.format] else [if v.val == 1 then .one else .six,.node,.format])
+        | _ => [.format]) := by decide
+
+theorem delivery : ∀ more first failed, chunk more first failed =
+    if more then (if first then [] else [.dash]) ++ [.encode,.next]
+    else [.lf,.send,if failed then .error else .next] := by decide
+
+theorem bytes : ranges = [(0,4),(4,6),(6,8),(8,10),(10,16)] ∧
+    (ranges.map fun r => (r.2-r.1)*2).sum + (ranges.length-1) + 1 = 37 := by decide
+
+theorem bits : ∀ b : Fin 256,
+    variant b = 128 + b.val % 64 ∧ node b = b.val / 2 * 2 + 1 ∧
+    ∀ v : Fin 8, version b v = v.val * 16 + b.val % 16 := by
+  set_option maxRecDepth 4096 in
+    set_option maxHeartbeats 1800000 in decide
+
+theorem time (s n : Int) (a : -(2^63) ≤ s) (b : s < 2^63) (c : 0 ≤ n) (d : n < 1000000000) :
+    -(2^127) ≤ ticks s n ∧ ticks s n < 2^127 ∧ -(2^127) ≤ millis s n ∧ millis s n < 2^127 ∧
+    ticks s n = (s * 1000000000 + n) / 100 + 122192928000000000 ∧
+    millis s n = (s * 1000000000 + n) / 1000000 := by
+  unfold ticks millis
+  omega
+
+theorem selection : modes = [4,4,1,6,7,3,5] := by decide
+
+theorem packed (t : Nat) (h : t < 2^60) :
+    let (a,b,c) := v1 t
+    let (u,v) := v6 t
+    c * 2^48 + b * 2^32 + a = t ∧ u < 2^48 ∧ u * 4096 + v = t := by
+  simp only [v1,v6]
+  omega
+
+theorem namespaces : spaces = [("@dns",16),("@oid",18),("@url",17),("@x500",20)] := by decide
+
+theorem feed (ns name : List UInt8) (size : Nat) (h : 0 < size) :
+    let input := ns ++ name
+    let n := min size input.length
+    input.take n ++ input.drop n = input ∧ n ≤ size ∧
+    (input ≠ [] → (input.drop n).length < input.length) := by
+  simp only [List.take_append_drop,List.length_drop]
+  have pos : ns ++ name ≠ [] → 0 < (ns ++ name).length := List.length_pos_iff.mpr
+  refine ⟨trivial, Nat.min_le_left _ _, ?_⟩
+  intro ne
+  have := pos ne
+  omega

@@ -39,6 +39,24 @@ pub unsafe extern "C" fn __wrap_clock_gettime(id: clockid_t, ts: *mut timespec) 
         unsafe { ts.write(timespec { tv_sec, tv_nsec }) };
         return 0;
     }
+    if id == CLOCK_REALTIME {
+        // First and last representable UUID timestamps, with adjacent failures.
+        let edge = match mode {
+            b'A' => Some((-12_219_292_801, 999_999_900)),
+            b'B' => Some((-12_219_292_800, 0)),
+            b'C' => Some((103_072_857_660, 684_697_500)),
+            b'D' => Some((103_072_857_660, 684_697_600)),
+            b'E' => Some((-1, 999_000_000)),
+            b'F' => Some((0, 0)),
+            b'G' => Some((281_474_976_710, 655_000_000)),
+            b'H' => Some((281_474_976_710, 656_000_000)),
+            _ => None,
+        };
+        if let Some((tv_sec, tv_nsec)) = edge {
+            unsafe { ts.write(timespec { tv_sec, tv_nsec }) };
+            return 0;
+        }
+    }
     let tv_sec = match (id, mode) {
         (CLOCK_REALTIME, b'w') | (CLOCK_BOOTTIME, b'b') => {
             unsafe { *libc::__errno_location() = libc::EIO };

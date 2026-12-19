@@ -2892,6 +2892,32 @@ cover concrete sorting, split reads, blocked output and visible prefixes.
 The model starts from the rows each reader saw and makes no claim of
 an atomic filesystem snapshot.
 
+### UUID generation
+
+The [reader](uuid_gen.py) selects the compiled generator and name reader
+from the [volume graphs](Volumes.mir.in). The [13 theorems](UuidGen.lean.in)
+and 31 changed decisions per architecture cover option exits, mode
+selection, count handling, input dependencies, field construction and
+delivery. Check every version and every combination of exhausted count,
+entropy failure, clock failure and out-of-range time. Only versions
+1, 6 and 7 sample time. The [entropy loop](CookiePath.lean.in) must
+complete first. Require a fresh 16-byte request for every random or
+time-based row. Output failures stop the loop.
+
+Check the extracted masks on all 256 possible bytes and the time
+scales over every signed 64-bit second and normalized nanosecond.
+The 128-bit intermediates fit. The split version 1 and reordered
+version 6 fields reconstruct the same 60-bit ticks. Check group
+boundaries, separator positions and 37 bytes per successful write.
+The [guest](../qualification/README.md#uuid-generation) checks both
+sides of the timestamp bounds and decodes the actual bytes.
+
+Read the namespace trie and check the selected byte for each name.
+The digest callback copies the smaller of buffer capacity and remaining
+input. Its prefix and suffix reconstruct the namespace followed by
+the name. A positive capacity decreases the remaining length unless
+already at EOF. The proof stops at the digest interface.
+
 ### UUID parsing
 
 The [reader](uuid_path.py) checks the [release graphs](Volumes.mir.in)
