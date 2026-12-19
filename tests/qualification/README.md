@@ -1909,8 +1909,9 @@ launch. On ARM64 and x86_64, in both profiles, a separate probe observed
 `pipe_write`. The parent held the read end of the same pipe and could
 only drain it after the wait. An eight-byte child write completed.
 
-The [regression](capture_cli.py) injects EIO on four-byte reads in the
-disposable guest. A 512 KiB writer stalled 32 `watch` calls across four
+The [regression](capture_cli.py) injects EIO on the status read in the
+disposable guest. The read used four bytes at `9521f2ae` and one at `eddbc4c5`.
+A 512 KiB writer stalled 32 `watch` calls across four
 routes and four `m4` calls. At `9521f2ae` all 120 cases passed twice.
 The [reader](env_cases.py) requires exact results and executable hashes.
 The workspace snapshot includes the input and a pre-existing download
@@ -1932,6 +1933,39 @@ destination.
   child that exits on a disconnected pipe, eventual service of other I/O,
   and a functioning wait. A child can ignore write errors or wait forever
   on another resource. All four decisions remain open.
+
+### Launch error reporting
+
+At `9521f2ae` the child tried to write four bytes of errno and exited 126.
+When the write failed, the parent saw the same EOF as on successful exec.
+The [guest tests](capture_cli.py) failed 64 cases across the four installs.
+At `eddbc4c5` all 520 passed twice with identical logs. Each install runs
+the 30 capture cases above and five launch cases on 20 routes. The
+[reader](env_cases.py) verifies the providers, digests and ordered results.
+
+* **Correctness.** A missing executable gives `watch -xte` status 1,
+  `flock` 69, `xargs` and `time` 127. A missing interpreter gives
+  `run-parts` status 1 and a launch diagnostic. For real exits 126 and 127,
+  `watch`, `flock` and `time` preserve the code, `xargs` returns 123 and
+  `run-parts` names the status. Batched `find -exec` returns 1 in all
+  these cases and cannot distinguish them externally. Tests check stdout,
+  stderr including the format of timing lines, and the directory snapshot.
+* **Races.** Each launch uses one temporary shared page allocated before
+  fork. The child stores a nonzero errno before exiting on failure.
+  The parent checks the word after EOF. This assumes single-threaded launch,
+  ordinary standard descriptors, a private close-on-exec pipe, coherent
+  zero-filled Linux shared memory and no other reaper.
+* **Faults.** Injecting EIO on four-byte writes must leave the missing
+  command results unchanged. An ENOMEM return from the four-byte mapping
+  request must prevent launch. The 80 allocation cases use a command that
+  would append to a sentinel file. Backing storage for successful mappings,
+  descriptor close and unmapping are assumed. Fatal signals before error
+  publication can leave a zero word.
+* **Deadlocks.** The [compiled paths](../release-mir/README.md#launch-error-reporting)
+  require publication without a pipe write. Progress still depends on
+  scheduler service, eventual exec or exit, finite interruptions, successful
+  waits and service of external I/O. The checks leave arbitrary child
+  behavior and other caller options open in all four dimensions.
 
 ### Timeout signal delivery
 

@@ -3080,7 +3080,7 @@ observe child death, descriptor inheritance and lock availability.
 
 ### Captured command output
 
-The [launch reader](flock_path.py) follows the borrowed capture reader
+At `9521f2ae` the [launch reader](flock_path.py) followed the borrowed capture reader
 from `capture` into the parent branch of `spawn`. After dropping the
 output writer and exec status writer, a successful EOF leaves the reader
 with the caller. EINTR returns to the status read. A four-byte errno,
@@ -3095,8 +3095,32 @@ witnesses and retained EOF and retry. At `9521f2ae` each target passed 14
 paths. The five capture changes bypass the reader branch, skip the drop,
 accept a short reply, reject EOF or abandon an interrupted read.
 The [guest tests](../qualification/README.md#captured-command-output)
-exercise the installed callers. Whether a child writes a complete error
-reply or terminates after losing the reader remains outside this proof.
+exercise the installed callers. Child termination on reader loss is
+an assumption. The next check replaces the four-byte reply.
+
+### Launch error reporting
+
+At `eddbc4c5` the [reader](flock_path.py) follows the mapping before fork,
+the shared flag, the child release store of the launch result before exit
+and the parent acquire load after EOF. An allocation error or null pointer
+prevents fork. A fork failure drops the mapping. The parent probes one
+byte on the private status pipe. EINTR retries. Unexpected data or a read
+failure gives EIO. Only EOF with a zero word selects the successful path.
+A nonzero word requires cleanup before returning the error, assuming reap
+succeeds. The [page lemma](SystemCalls.lean.in) checks the rounded size
+for a four-byte mapping and unmap with page size at least four.
+
+On both architectures the `9521f2ae` projection rejected independent error
+publication and failure after a lost write. Successful exec and delivery
+of all four bytes remained passing controls. Each new target passed 16
+[lock and launch theorems](FlockPath.lean.in) and rejected 60 changes.
+The nine additional changes cover private mapping, two allocation checks,
+fork cleanup, skipped publication, wrong errno, both memory orderings and
+accepting a nonzero word. The projections assume Linux fork, mapping,
+descriptor and exit behavior, including visibility of the store after
+pipe closure. They check the compiled choices under these assumptions.
+The [installed checks](../qualification/README.md#launch-error-reporting)
+record caller policies and the limits of this model.
 
 ### Timeout signal delivery
 
