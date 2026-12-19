@@ -837,7 +837,7 @@ mutually exclusive CPU lists and duplicate limit rejection. All cases
 check status, output, diagnostics and unchanged workspace state.
 The [parser checks](../release-mir/README.md#bare-option-defaults) cover
 individual decisions. The [adjacent record checks](#adjacent-records)
-cover the rest of `uniq`. The four sort rows remain open.
+cover the rest of `uniq`. See [order checks](#order-checks) for `sort`.
 
 ### Output directory contention
 
@@ -870,6 +870,40 @@ architectures. Check both commands in both positions directly, via
   finite interruptions and eventual service of diagnostics and storage.
 
 These eight contracts cover contention before staging. See the [compiled checks](../release-mir/README.md#output-directory-contention).
+
+### Order checks
+
+Run `--sort-operations` in the [guest](sort_cli.py). In addition to
+[merge stdin](#merge-stdin-ownership), each installation runs 24 order
+checks per route. The five contracts per route cover mode precedence,
+input selection, first disorder, quiet checks and strict order. They
+assume an order supplied by a consistent comparator. Key construction,
+other sorting modes and the full inventory remain open.
+
+* **Correctness.** Require status 0 for no violation, including an empty
+  input and a single record. The first decreasing pair gives status 1.
+  Under `-u` equality also fails. Check stderr independently in quiet
+  and diagnostic modes. Test a later decrease, reverse order, NUL
+  records, numeric and version order, stable ties and equal numeric keys.
+  Reject merge, output and extra operands before reading input.
+* **Races.** Hold a write lease until the checker reopens a pinned
+  input. Replace the name with a disordered file. Require the original
+  reader to report success and a peer opening the new name to report
+  disorder. Assume stable contents of each inode and exclusive access
+  to the input offset.
+* **Faults.** Expect status 2 on missing input, an injected read error,
+  a nonblocking refill with a live writer or failure of the disorder
+  diagnostic. Exercise full, blocked, nonblocking and disconnected
+  diagnostic destinations. Check the input position and filesystem
+  for merge cases and compare the workspace after each order check.
+* **Deadlocks.** Supply a disordered pair while keeping the writer
+  open. Both records suffice for the checker to exit. Require a new
+  read only while the observed prefix remains ordered. Assume enough
+  memory for arguments and two records, a finite input, fair scheduling,
+  finite interruptions and eventual service or failure of requested I/O.
+
+Both runs on the `2bd979d7` binaries matched all 608 cases including the merge inputs.
+See the [compiled checks](../release-mir/README.md#order-checks).
 
 ### Merge stdin ownership
 

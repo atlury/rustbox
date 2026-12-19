@@ -1,0 +1,53 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | other | conflict | arity | pin | openFile | ready | read | compare
+  | done | fail | again | diagnostic | disorder | report | newline | error
+  deriving DecidableEq
+abbrev Trace := List Event
+
+def mode (s : List Nat) : Option Bool := @mode@
+def entry (check named merge one pinFailed openFailed : Bool) : Trace := @entry@
+def first (failed live : Bool) : Trace := @first@
+def more (failed live : Bool) : Trace := @more@
+def invalid (greater unique equal : Bool) : Bool := @invalid@
+def reject (quiet failed : Bool) : Trace := @reject@
+def finish (failed : Bool) : Trace := @finish@
+
+def word (s : String) := s.toList.map Char.toNat
+
+theorem methods (s : List Nat) : mode s =
+    if s == word "quiet" then some true else if s == word "silent" then some true else
+    if s == word "diagnose-first" then some false else none := by rfl
+
+theorem arguments : ∀ c n m a p f, entry c n m a p f =
+    if !c then [.other] else if n || m then [.conflict] else if !a then [.arity]
+    else if p then [.pin,.fail] else [.pin,.openFile,if f then .fail else .ready] := by decide
+
+theorem reads : (∀ f l, first f l = [.read,if f then .fail else if l then .again else .done]) ∧
+    (∀ f l, more f l = [.read,if f then .fail else if l then .compare else .done]) := by decide
+
+theorem badPair : ∀ g u e, invalid g u e = (g || (u && e)) := by decide
+
+theorem diagnostic : ∀ q f, reject q f =
+    if q then [.disorder] else [.diagnostic,if f then .fail else .disorder] := by decide
+
+theorem status : ∀ f, finish f = if f then [.report,.newline,.error] else [.done] := by decide
+
+-- Count successful comparisons before stopping on the first offending pair.
+def accepted (u : Bool) : List Ordering → Nat
+  | [] => 0
+  | o :: rest => if invalid (o == .gt) u (o == .eq) then 0 else 1 + accepted u rest
+
+def violation (u : Bool) (o : Ordering) := o == .gt || (u && o == .eq)
+
+theorem firstBad (u : Bool) (pairs : List Ordering) :
+    accepted u pairs = pairs.findIdx (violation u) := by
+  induction pairs with
+  | nil => rfl
+  | cons o os ih => cases o <;> cases u <;> simp_all [accepted, badPair, violation, List.findIdx_cons, Nat.add_comm]
+
+theorem progress (u : Bool) (pairs : List Ordering) : accepted u pairs ≤ pairs.length := by
+  rw [firstBad]
+  exact List.findIdx_le_length

@@ -3812,6 +3812,26 @@ blocking flag at either caller. The [publication checks](compose.py)
 still exercise 256 combinations through rename and cleanup. Downloads
 and image updates keep their previous blocking policy.
 
+## Order checks
+
+The [reader](sort_check.py) checks the `sort` and `runSort` bodies in
+[OrderTools](OrderTools.mir.in). It recovers the three check-mode words
+from the compiled byte tests and follows argument conflicts, opening,
+both reads, comparison, reporting and failure exits. The
+[eight claims](SortCheck.lean.in) include an induction over adjacent
+comparison results. The number of accepted pairs is the index of the
+first decrease or, with `-u`, the first decrease or tie. It is bounded
+by the number of pairs. The error route attempts a diagnostic and a
+newline before exiting with status 2.
+
+Connect the two ordering constants to `Greater` and `Equal` by
+[table inspection](OrderConstants.in). A successful comparison swaps
+the current record into the previous slot before the next read. The
+proof assumes the sequence of results from the chosen comparator.
+Each target rejected 19 changed paths. See the
+[guest checks](../qualification/README.md#order-checks) for the
+input replacement and diagnostic schedules.
+
 ## Merge stdin ownership
 
 The [reader](stream_lock.py) checks the merge flag, the initial Boolean,
