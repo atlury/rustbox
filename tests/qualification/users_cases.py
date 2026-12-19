@@ -23,7 +23,7 @@ labels += ('two-files bad-am bad-i mine am-i mine-count mine-no-tty mine-read '
           'count-drain-first count-nonblock count-live-replace count-named-replace').split()
 labels += ['who-rows-'+key for key in (
     'short message mesg writable state write short-heading boot time runlevel process login dead '
-    'users all bundle short-dead heading all-short tail sink').split()]
+    'users all bundle short-dead heading all-short tail sink wide signed no-idle nul trim').split()]
 labels += ('rows-read rows-header rows-host rows-display rows-newline rows-end rows-suffix '
            'rows-pair rows-close-first rows-drain-first rows-nonblock rows-replace '
            'pinky-remote pinky-local pinky-select pinky-skip remote-read remote-line remote-host '

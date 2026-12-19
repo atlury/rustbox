@@ -1284,6 +1284,16 @@ suite passed 3,088 cases across four installations. The reader rejected
 all 3,122 single-line omissions. Keep the added 12 `pinky` contracts
 open pending checks of the format and selection logic.
 
+**Column limits.** Fill all 32 user and line bytes and all 256 host bytes
+without NULs. Require byte preservation for non-UTF-8 names, stop at an
+embedded NUL and keep a tab immediately before trailing ASCII spaces.
+Check both signed PID limits, including the 11-byte negative value in
+a ten-byte minimum column, and suppress the idle and PID columns with
+`-su`. With these 80 additional cases the four installations passed
+3,168 checks and the reader rejected 3,202 individual log omissions.
+The [layout proof](../release-mir/README.md#session-listings) checks
+the order and widths for every combination of report settings.
+
 **Options shared with logname.** On each route test the first information
 flag after operands and before an invalid option, the shortest long
 prefixes, attached values, unknown short and long options, extra operands

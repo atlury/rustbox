@@ -1,0 +1,19 @@
+rustbox_primitives col fn col(_1: &mut alloc::vec::Vec<u8>, _2: &[u8], _3: usize) -> () {
+_4 = <alloc::vec::Vec<u8> as Extend<&u8>>::extend::<&[u8]>(copy _1, copy _2) -> [return: bb1, unwind unreachable];
+_8 = &(*_1); _7 = alloc::vec::Vec::<u8>::len(move _8) -> [return: bb2, unwind unreachable];
+_10 = PtrMetadata(copy _2); _9 = core::num::<impl usize>::saturating_sub(move _3, move _10) -> [return: bb3, unwind unreachable];
+_6 = Add(move _7, move _9); _5 = alloc::vec::Vec::<u8>::resize(move _1, move _6, const 32_u8) -> [return: bb4, unwind unreachable];
+return;
+
+rustbox_primitives flag fn who::{closure#0}(_1: &{closure@applets/primitives/src/sessions.rs:402:13: 402:16}, _2: u8) -> bool {
+_5 = no_retag copy ((*_1).0: &alloc::vec::Vec<u8>); _3 = <alloc::vec::Vec<u8> as Deref>::deref(move _5) -> [return: bb1, unwind unreachable];
+_4 = &_2; _0 = core::slice::<impl [u8]>::contains(move _3, move _4) -> [return: bb2, unwind unreachable];
+return;
+
+rustbox_primitives selector fn who::{closure#1}(_1: &mut {closure@applets/primitives/src/sessions.rs:404:42: 404:45}, _2: &u8) -> bool {
+_3 = const b"abd lprtu" as &[u8] (PointerCoercion(Unsize, Implicit)); _0 = core::slice::<impl [u8]>::contains(move _3, move _2) -> [return: bb1, unwind unreachable];
+return;
+
+rustbox_primitives needsIdle fn who::{closure#2}(_1: &mut {closure@applets/primitives/src/sessions.rs:407:43: 407:46}, _2: &u8) -> bool {
+_3 = const b"dlru" as &[u8] (PointerCoercion(Unsize, Implicit)); _0 = core::slice::<impl [u8]>::contains(move _3, move _2) -> [return: bb1, unwind unreachable];
+return;

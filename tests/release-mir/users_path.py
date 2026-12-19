@@ -1,6 +1,6 @@
 """Session listing from deployed users MIR and the record visitor closures."""
 import ast,json,re
-import load_path
+import load_path, who_row
 from compose import require
 from launch_path import group, project, verify
 
@@ -384,6 +384,7 @@ def validate(arch,files,out):
     inputs = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn users(' in p.read_text()]
     names = {'users','records','who','whoArg','whoCount','uptime','uptimeArg','pinky','dump','dumpArg','report'}
     code,hits = group(inputs,arch,'ConsoleTools',len(names),__name__,names.__contains__)
+    who_row.validate(arch,inputs,out,code['who'])
     more,closures = group(inputs+[p for p in files if p.name.startswith(('rustbox_sys-','rustbox_primitive_core-'))],None,'UsersPath',13,__name__)
     platform = {'session','pinFile','size','reopen','clock'}
     system,probes = group(files,arch,'Platform',len(platform),__name__,platform.__contains__)

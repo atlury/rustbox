@@ -716,12 +716,12 @@ def contracts(name,covered):
                 if first==name:
                     yield ' '.join((*rest,request)),'Implicit account inputs',(
                         ('open',accounts),('open',pinned+accounts),('open',accounts),('open',accounts))
-        def session_report(checks,inputs):
+        def session_report(checks,inputs,loops=''):
             return (('open',stamp+checks+' userspath.report output.returnedWrite'),
                     ('open',inputs+pinned+'output.scheduledReplies'),
                     ('open',inputs+database+checks+' userspath.report userspath.reportStop '
                             'file-results.reader_read file-results.write_all_sys_failure'),
-                    ('open',inputs+database+'userspath.reportNext userspath.reportProgress '+progress))
+                    ('open',inputs+database+loops+'userspath.reportNext userspath.reportProgress '+progress))
 
         for route in users_cases.routes:
             entry,*args = route.split()
@@ -760,14 +760,17 @@ def contracts(name,covered):
                             yield ' '.join((*rest,op)),'Session listings',session_report(path,zone)
                     if applet=='who':
                         entry_checks = 'userspath.whoOptions userspath.whoOperands'+parse
+                        layout = ('userspath.whoSelection userspath.whoIdle whorow.flag whorow.selector '
+                                  'whorow.needsIdle whorow.row whorow.col whorow.trimStep whorow.trimEnd ')
+                        trim = 'whorow.trimProgress '
                         if label=='live sessions':
                             prefix = ' '.join(rest)+' ' if rest else ''
                             yield from standard_options(prefix,'Session listings',entry_checks,wait)
-                            selection = scan+'userspath.who userspath.whoSelection userspath.whoIdle '
+                            selection = scan+'userspath.who '+layout
                             boot = selection+'userspath.whoBoot userspath.whoFallback'
                             for source in ('-b live boot','-b named boot'):
-                                yield ' '.join((*rest,source)),'Session listings',session_report(boot,metadata)
-                            named = session_report(entry_checks+' '+selection+'lognamepath.session',metadata)
+                                yield ' '.join((*rest,source)),'Session listings',session_report(boot,metadata,trim)
+                            named = session_report(entry_checks+' '+selection+'lognamepath.session',metadata,trim)
                             for flag in ('--time','--runlevel','--process','--login','--dead','--users','--all',
                                          '--short','--message','--mesg','--writable','--heading --all','-sH','-dlp','-sd','-asH'):
                                 yield ' '.join((*rest,flag,'named records')),'Session listings',named
@@ -784,15 +787,16 @@ def contracts(name,covered):
                                     (status,confined+quick+scan+probe+'file-results.reader_read file-results.write_all_sys_failure output.errorResult'),
                                     (status,confined+quick+'userspath.countBound optionsteps.remaining '+progress))
                             continue
-                        path += ' userspath.whoOperands userspath.whoTerminal userspath.whoArg userspath.whoSelection userspath.whoIdle'
+                        path += ' userspath.whoOperands userspath.whoTerminal userspath.whoArg '+layout
                         if label=='live sessions':
                             for request in ('-u idle time','-su short listing'):
-                                yield ' '.join((*rest,request)),'Session listings',session_report(path,metadata)
+                                yield ' '.join((*rest,request)),'Session listings',session_report(path,metadata,trim)
                         if label=='am i':
                             yield ' '.join((*rest,'invalid operand pair')),'Session listings',(
                                 ('pass',entry_checks+' output.errorResult'),('pass','output.scheduledReplies'),
                                 ('pass',entry_checks+' output.errorResult file-results.write_all_sys_failure'),('pass',wait))
-                    yield ' '.join((*rest,label)),'Session listings',session_report('lognamepath.session '+path,metadata)
+                    yield ' '.join((*rest,label)),'Session listings',session_report(
+                        'lognamepath.session '+path,metadata,trim if applet=='who' else '')
             if name==entry:
                 prefix = ' '.join(args)+' ' if args else ''
                 yield from standard_options(prefix,'Session listings','userspath.options userspath.users'+parse,wait)
@@ -993,7 +997,7 @@ def write_reports(names,surfaces,covered):
         verified[arch] = set()
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostid','accounts','linktrace','linkparents','removalpath',
-                     'compressionargs','compressionjob','compose','workerpath',
+                     'compressionargs','compressionjob','compose','workerpath','whorow',
                      'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.

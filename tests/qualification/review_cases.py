@@ -234,6 +234,8 @@ with TemporaryDirectory() as tmp:
                        'users 0-who-ambiguous pass','users 1-who-extra pass','users 2-who-attached-count pass',
                        'users 0-who-rows-all pass','users 1-who-rows-short-heading pass','users 2-who-rows-state pass',
                        'users 3-who-rows-tail pass','users 1-who-rows-sink pass','users 0-who-rows-bundle pass',
+                       'users 0-who-rows-wide pass','users 2-who-rows-signed pass','users 1-who-rows-no-idle pass',
+                       'users 3-who-rows-nul pass','users 1-who-rows-trim pass',
                        'users 2-rows-replace pass','users 0-rows-read pass','users 1-rows-host pass',
                        'users 3-rows-end pass','users 2-rows-close-first pass','users 0-rows-nonblock pass',
                        'users 1-boot-split pass','users 3-boot-truncate pass',

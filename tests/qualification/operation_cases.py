@@ -250,6 +250,7 @@ with TemporaryDirectory() as tmp:
     controls.extend(('zonepath',claim) for claim in ('accountInputs','configBytes','hourLimits','offsetFields','offsetBound'))
     controls.extend(('loadpath',claim) for claim in (
         'scan decimalPoint progress outputBound wholeDigit scaleDigit firstTwo truncate').split())
+    controls.extend(('whorow',claim) for claim in 'flag selector needsIdle row col trimStep trimEnd trimProgress'.split())
     controls.extend(('userspath',claim) for claim in (
         'report reportNext reportStop reportProgress '
         'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '

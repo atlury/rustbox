@@ -44,6 +44,20 @@ def who_reports(test,row,db,full):
         test('rows-'+label,records,want,args=[*args.split(),db])
     test('rows-tail',records+b'x',error=b'truncated utmp record\n',args=['-aH',db])
     test('rows-sink',records,error=b'write: Linux errno 28\n',args=['-aH',db],stdout=full)
+    # Widths are minima in bytes. A full field need not end with NUL.
+    name,line,host = b'\xff'*32,b'x'*32,b'y'*252+b':0.1'
+    wide = bytearray(row(name,pid=-2147483648,line=line))
+    wide[76:332] = host
+    base = name+b' '+line+b' Jan  1 00:00'
+    test('rows-wide',wide,base+b' ('+host+b')\n',args=['-s',db])
+    test('rows-signed',wide,base+b'   ?    -2147483648 ('+host+b')\n',args=['-u',db])
+    test('rows-no-idle',wide,base+b' ('+host+b')\n',args=['-su',db])
+    hidden = bytearray(row(b'pat\0extra',line=b'abc\0tail'))
+    hidden[76:84] = b':0\0extra'
+    test('rows-nul',hidden,b'pat      abc          Jan  1 00:00 (:0)\n',args=[db])
+    padded = process(5,2147483647,b'init')
+    padded[40:44] = b'a\t  '
+    test('rows-trim',padded,b'         init         Jan  1 00:00 2147483647 id=a\t\n',args=['-p',db])
     return records,header+entire
 
 

@@ -79,7 +79,8 @@ def project(code, tests, labels, entry=0, stops=None, *, writes=None):
                 test,on,off = test if isinstance(test,tuple) else (test,1,0)
                 yes,no = arm(on),arm(off)
                 tail = yes if yes == no else f"(if {test} then {yes} else {no})"
-        for event in reversed(labels.get(pc,"").split()):
+        events = labels.get(pc,())
+        for event in reversed(events.split() if isinstance(events,str) else events):
             tail = f"(.{event} :: {tail})"
         return tail
     return visit(entry)

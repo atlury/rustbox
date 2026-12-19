@@ -2694,6 +2694,18 @@ share a renderer but require distinct selectors. Old clock records
 and unknown types are skipped even with `--all`. This proof stops
 before display formatting and assumes a stable terminal association.
 
+The [row reader](who_row.py) follows the option branches into the state,
+idle, short and exit fields. It checks the [flag and column helpers](WhoRow.mir.in)
+and obtains the byte tested by the final pop loop from the compiler's
+promoted constant. The [layout proof](WhoRow.lean.in) checks all 32
+combinations of these four fields and host presence. It covers field
+order, minimum widths in bytes, PID alignment, host delimiters and
+removal of trailing ASCII spaces. Each pop shortens the buffer. The
+eight theorems assume normalized option bytes, faithful slice operations,
+representable buffer sizes and successful allocation. Each target
+rejects 30 individual changes. The proof takes formatted arguments as
+inputs, including the timestamp and the result of device metadata lookup.
+
 For `uptime`, the operand switch selects the source, initial clock and
 visitor mode. Induction over the record list shows that no live record
 can change the initial clock result, even if that result is absent.

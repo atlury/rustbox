@@ -1,0 +1,93 @@
+import Std
+
+-- Field numbers are the argument positions of Who::row in the release MIR.
+inductive Piece where
+  | column (slot width : Nat)
+  | byte (value : UInt8)
+  | state | exit | host | trim
+  | pid (width : Nat) (pad : UInt8)
+  deriving DecidableEq
+
+namespace Checked
+abbrev Bytes := List UInt8
+def layout (mark idle short exit empty : Bool) : List Piece := @layout@
+def column (v : Bytes) (width : Nat) := v ++ List.replicate (width - v.length) (@pad@ : UInt8)
+def pop (last : Option UInt8) : Bool := @pop@
+def selectorKey (k : Nat) := @selectors@.contains k
+def idleKey (k : Nat) := @idles@.contains k
+def defaults (flags : List Nat) := !(flags.any selectorKey)
+def all (flags : List Nat) := @all@
+def showState (flags : List Nat) : Bool := @state@
+def showIdle (flags : List Nat) : Bool := @idle@
+def isShort (flags : List Nat) : Bool := @short@
+def showExit (flags : List Nat) : Bool := @exit@
+
+theorem row : ∀ mark idle short exit empty, layout mark idle short exit empty =
+    [.column 2 8] ++ (if mark then [.byte 32,.state] else []) ++
+    [.byte 32,.column 4 12,.byte 32,.column 5 12] ++
+    (if idle && !short then [.byte 32,.column 6 6] else []) ++
+    (if short then [] else [.byte 32,.pid 10 32]) ++ [.byte 32] ++
+    (if empty then [.column 8 8] ++ (if exit then [.byte 32,.exit] else []) ++ [.trim]
+     else [.byte 40,.host,.byte 41]) := by decide +kernel
+
+theorem col (v : Bytes) (width : Nat) :
+    column v width = v ++ List.replicate (width - v.length) 32 ∧
+    (column v width).length = max width v.length := by
+  simp [column]
+  omega
+
+-- The option parser never emits an ASCII space as a flag.
+theorem selector (k : Nat) (valid : k ≠ 32) :
+    selectorKey k = [97,98,100,108,112,114,116,117].contains k := by
+  apply Bool.eq_iff_iff.mpr
+  simp [selectorKey,valid]
+
+theorem needsIdle (k : Nat) :
+    idleKey k = [100,108,114,117].contains k := by rfl
+
+theorem flag (flags : List Nat) :
+    all flags = flags.contains 97 ∧
+    showState flags = (all flags || flags.contains 84 || flags.contains 119) ∧
+    showIdle flags = (all flags || flags.any idleKey) ∧
+    isShort flags = (!all flags && !flags.contains 100 && (defaults flags || flags.contains 115)) ∧
+    showExit flags = (all flags || flags.contains 100) := by
+  refine ⟨rfl,?_,?_,?_,?_⟩
+  · unfold showState
+    cases all flags <;> cases flags.contains 84 <;> rfl
+  · unfold showIdle
+    cases all flags <;> rfl
+  · unfold isShort
+    cases all flags <;> cases flags.contains 100 <;> cases defaults flags <;> rfl
+  · unfold showExit
+    cases all flags <;> rfl
+
+theorem trimStep (last : Option UInt8) : pop last = decide (last = some 32) := by
+  simp [pop]
+
+theorem trimProgress (v : Bytes) (more : pop v.getLast? = true) :
+    v.dropLast.length < v.length := by
+  cases v with
+  | nil => contradiction
+  | cons x xs => simp
+
+-- Each successful pop removes one byte, starting at the end of the buffer.
+def strip (v : Bytes) : Bytes := (v.reverse.dropWhile (fun b => pop (some b))).reverse
+
+theorem trimEnd (v : Bytes) (n : Nat) (stop : v.getLast? ≠ some 32) :
+    strip (v ++ List.replicate n 32) = v := by
+  induction n with
+  | zero =>
+    simp only [List.replicate_zero,List.append_nil,strip]
+    have h : v.reverse.head? ≠ some 32 := by simpa using stop
+    conv => rhs; rw [← List.reverse_reverse v]
+    cases e : v.reverse with
+    | nil => rfl
+    | cons x xs =>
+      rw [e] at h
+      simp only [List.head?_cons,ne_eq,Option.some.injEq] at h
+      simp [List.dropWhile,trimStep,h]
+  | succ n ih =>
+    rw [List.replicate_succ',← List.append_assoc]
+    unfold strip
+    rw [List.reverse_append]
+    exact ih
