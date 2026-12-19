@@ -1713,8 +1713,8 @@ is bounded to a day and `tail` requests one second.
 
 At `3f90872c`, stopping a process in `nanosleep` and continuing it
 could produce EPERM. Linux uses [restart_syscall](https://man7.org/linux/man-pages/man2/restart_syscall.2.html)
-to account for time spent stopped. The sleep policy now admits that
-call. The guest observes the wait and confirms the stop before sending
+to account for time spent stopped. At `07c052d2` the sleep policy admits
+that call. The guest observes the wait and confirms the stop before sending
 SIGCONT. Require at least half a second for the finite sleep, a second
 report from each sampler and the appended line from a stopped follower.
 Across the four installations this corrects 16 cases each for `sleep`,
