@@ -548,6 +548,7 @@ for name,group in sorted(rows.items()):
         fault += ' + unchanged destination and no staging file on a busy directory'
         progress += ' + upstream writer returns while the reader holds the directory lock'
     if name in ('sort','rustbox-text','rustbox-primitives'):
+        regular.append('sort byte order for all 32 combinations of b, d, f, i and r with raw, stable and unique ties')
         regular.append('stable sort across 1,057 runs and merge sizes 32, 33 and 65')
         race += ' + simultaneous sorts own disjoint pairs of anonymous scratch files'
         fault += ' + scratch read and write failures preserve existing named output'

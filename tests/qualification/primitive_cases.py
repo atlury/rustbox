@@ -46,6 +46,8 @@ sort_labels.extend('scratch-'+tag for tag in
                    ('stable unique reverse inline spill merge-32 merge-33 merge-65 '
                     'read file-read write file-write pair').split())
 
+sort_labels.extend(f'bytes-{i}-{mode}' for i in range(32) for mode in ('raw','s','u'))
+
 uniq_labels = ('short-option long-option attached help help-sink version version-sink pair diagnostic-pair '
                'close-first diagnostic-close-first drain-first diagnostic-drain-first nonblock diagnostic-nonblock').split()
 for mode in ('lf','nul'):
@@ -171,7 +173,7 @@ def check(sweep,binaries):
     record_eof(sweep,binaries)
     for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels),
                               ('column',96,column_labels),('paste',232,paste_labels),('comm',336,comm_labels),
-                              ('uniq',416,uniq_labels),('sort',204,sort_labels),('uuidparse',76,uuidparse_labels),('uuidgen',152,uuidgen_labels),('hostid',256,hostid_labels)]:
+                              ('uniq',416,uniq_labels),('sort',588,sort_labels),('uuidparse',76,uuidparse_labels),('uuidgen',152,uuidgen_labels),('hostid',256,hostid_labels)]:
         wrapper = {'sum':'rustbox-hash','hostid':'rustbox-env'}.get(name,'rustbox-text')
         routes = (name,'rustbox-primitives') if name in ('rev','column','uuidparse','uuidgen') else (name,wrapper,'rustbox-primitives','rustbox-primitives')
         for arch in ('aarch64','x86_64'):

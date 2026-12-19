@@ -1,0 +1,105 @@
+import Std
+namespace Checked
+
+def fast (whole numeric version : Bool) : Bool := @fast@
+def cached (enabled different : Bool) : Bool := @cached@
+def trim (blanks : Bool) : Bool := @trim@
+def base (blanks : Bool) : Bool := @base@
+def transformPrefix (fold dictionary printable : Bool) : Bool := @prefix@
+def full (fold dictionary printable : Bool) : Bool := @full@
+def keep (dictionary alnum blank printable visible : Bool) : Bool := @keep@
+def upper (fold : Bool) : Bool := @upper@
+def store (kept : Bool) : Bool := @store@
+def width : Nat := @size@
+def inverted (reverse : Bool) : Bool := @inverted@
+def rev (reverse : Bool) : Bool := @rev@
+inductive Fallback where
+  | forward | backward | unchanged
+  deriving DecidableEq
+def tie (equal stable unique reverse : Bool) : Fallback := @tie@
+
+theorem eligibility : (∀ w n v, fast w n v = (w && !n && !v)) ∧
+    (∀ e d, cached e d = (e && d)) := by decide
+
+theorem filters :
+    (∀ b, trim b = b ∧ base b = b ∧ upper b = b ∧ store b = b) ∧
+    (∀ f d p, transformPrefix f d p = (f || d || p) ∧ transformPrefix f d p = full f d p) ∧
+    (∀ d a b p v, keep d a b p v = (if d then a || b else !p || v)) := by decide
+
+theorem fallback : ∀ e s u r, tie e s u r =
+    if !e || s || u then .unchanged else if r then .backward else .forward := by decide
+
+abbrev Byte := Fin 256
+
+-- A discarded byte leaves the entire budget for subsequent bytes.
+def fill (f : Byte → Option Byte) : Nat → List Byte → List Byte
+  | 0, _ | _, [] => []
+  | n+1, x::xs =>
+    match f x with
+    | none => if store false then [] else fill f (n+1) xs
+    | some y => if store true then y :: fill f n xs else fill f (n+1) xs
+
+theorem filtered (f : Byte → Option Byte) (n : Nat) (xs : List Byte) :
+    fill f n xs = (xs.filterMap f).take n := by
+  induction xs generalizing n with
+  | nil => cases n <;> simp [fill]
+  | cons x xs ih =>
+    cases n with
+    | zero => simp [fill]
+    | succ n => cases h : f x <;> simp [fill,h,store,ih]
+
+-- Zero padding on the right can produce collisions, including with a
+-- genuine NUL. A strict comparison must always imply full key order.
+def pack : Nat → List Byte → Nat
+  | 0, _ => 0
+  | _+1, [] => 0
+  | n+1, a::xs => a.val * 256^n + pack n xs
+
+theorem bounded (n : Nat) (xs : List Byte) : pack n xs < 256^n := by
+  induction n generalizing xs with
+  | zero => simp [pack]
+  | succ n ih =>
+    cases xs with
+    | nil => simp [pack,Nat.pow_pos]
+    | cons a xs =>
+      have bound := Nat.mul_le_mul_right (256^n) (Nat.succ_le_of_lt a.isLt)
+      rw [Nat.succ_mul] at bound
+      rw [pack,Nat.pow_succ,Nat.mul_comm (256^n)]
+      have := ih xs
+      omega
+
+theorem ordered (n : Nat) (xs ys : List Byte) (h : pack n xs < pack n ys) :
+    List.Lex (· < ·) xs ys := by
+  induction n generalizing xs ys with
+  | zero => simp [pack] at h
+  | succ n ih =>
+    cases ys with
+    | nil => simp [pack] at h
+    | cons b ys =>
+      cases xs with
+      | nil => exact .nil
+      | cons a xs =>
+        simp only [pack] at h
+        by_cases lt : a.val < b.val
+        · exact .rel lt
+        by_cases eq : a.val = b.val
+        · have e : a = b := Fin.ext eq
+          subst a
+          exact .cons (ih xs ys (by omega))
+        have bound := Nat.mul_le_mul_right (256^n) (show b.val + 1 ≤ a.val by omega)
+        rw [Nat.succ_mul] at bound
+        have := bounded n ys
+        omega
+
+def key (r : Bool) (xs : List Byte) : Nat :=
+  if inverted r then 2^64 - 1 - pack width xs else pack width xs
+
+theorem shortcut (r : Bool) (xs ys : List Byte) (h : key r xs < key r ys) :
+    if rev r then List.Lex (· < ·) ys xs else List.Lex (· < ·) xs ys := by
+  cases r
+  · exact ordered width xs ys h
+  · apply ordered width ys xs
+    simp only [key,inverted,↓reduceIte] at h
+    omega
+
+theorem machine (xs : List Byte) : pack width xs < 2^64 := bounded 8 xs

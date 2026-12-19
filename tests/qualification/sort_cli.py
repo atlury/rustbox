@@ -49,6 +49,7 @@ def check(stage,workspace,snapshot,record,env):
             report('terminal',got==(0,b'1\n',b'',b'2\n'),got)
             order_checks(cmd,env,report)
             scratch_checks(cmd,env,report,snapshot)
+            byte_order(cmd,env,report)
 
 
 def order_checks(cmd,env,report):
@@ -155,3 +156,35 @@ def scratch_checks(cmd,env,report,snapshot):
             got = task.communicate()
             ok = ok and n==2 and task.returncode==0 and got==(want,b'')
     report('scratch-pair',ok,(len(identities),[(j.returncode,n) for j,_,n in jobs]))
+
+
+def byte_order(cmd,env,report):
+    # Every byte, collisions under filtering and padding, and differences
+    # just before and after the eighth transformed byte.
+    for mask in range(32):
+        flags = ''.join(c for i,c in enumerate('bdfir') if mask & (1<<i))
+        sep = b'\0' if mask%3==1 else b'\n'
+        rows = [bytes([i]) for i in reversed(range(256)) if i!=sep[0]]
+        rows += [b'',b' ',b'\t',b'A',b'a',b'  a',b'!a',b'\tA',b'AB',b'A\tC',b'\x80ab']
+        for size in (7,8,9):
+            rows.extend(b'a'*size+end for end in (b'B',b'A',b'!',b''))
+        if sep==b'\n':
+            rows += [b'x\0\0',b'x\0',b'x',b'x\0a',b'\0\0']
+        def keep(b):
+            if 'd' in flags:
+                return bytes([b]).isalnum() or b in b' \t'
+            return 'i' not in flags or 32<=b<=126
+        delete = bytes(b for b in range(256) if not keep(b))
+        def key(row):
+            s = row.lstrip(b' \t') if 'b' in flags else row
+            s = s.translate(None,delete)
+            return s.upper() if 'f' in flags else s
+        for mode in ('','s','u'):
+            want = sorted(rows,key=key if mode else lambda row:(key(row),row),reverse='r' in flags)
+            if mode=='u':
+                want = [r for i,r in enumerate(want) if i==0 or key(want[i-1])!=key(r)]
+            options = flags+mode+('z' if sep==b'\0' else '')
+            args = cmd+(['-'+options] if options else [])+(['-S512b'] if mode else [])
+            p = subprocess.run(args,env=env,input=sep.join(rows)+sep,capture_output=True,timeout=10)
+            ok = p.returncode==0 and p.stdout==sep.join(want)+sep and not p.stderr
+            report(f'bytes-{mask}-{mode or "raw"}',ok,(options,p.returncode,p.stderr,p.stdout[:80]))

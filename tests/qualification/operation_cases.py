@@ -212,7 +212,8 @@ for prefix in ('','rustbox-text ','rustbox-primitives ','rustbox-primitives rust
     passed.add(tuple((prefix+'sort merge output identity').split(' ',1)))
     for op in ('check mode precedence','check inputs and conflicts','diagnose first disorder',
                'quiet order check','strict ordering with -u',
-               'scratch run reads','scratch run publication','scratch merge passes'):
+               'scratch run reads','scratch run publication','scratch merge passes',
+               'byte filtering and folding','byte prefix comparison','byte order ties'):
         passed.add(tuple((prefix+'sort '+op).split(' ',1)))
     for tool in ('uniq','sort'):
         passed.add(tuple((prefix+tool+' busy output directory').split(' ',1)))
@@ -265,8 +266,8 @@ if len(race_only)!=16 or not race_only<=partial:
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=2326 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=1398 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=2338 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=1410 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:

@@ -3822,6 +3822,27 @@ blocking flag at either caller. The [publication checks](compose.py)
 still exercise 256 combinations through rename and cleanup. Downloads
 and image updates keep their previous blocking policy.
 
+## Sort byte order
+
+The [reader](sort_prefix.py) checks the [shortcut](SortPrefix.mir.in)
+and the filter, packing and comparison paths in [OrderTools](OrderTools.mir.in).
+It projects the conditions for trimming, filtering, reversing and using
+a raw byte fallback on ties. A specified key, numeric mode or version
+mode disables the shortcut. Both targets reject 22 altered decisions.
+
+For any byte transformation, [Lean](SortPrefix.lean.in) proves that
+filling a bounded prefix while skipping discarded inputs gives the same
+list as filtering first and then taking the prefix. A base-256 value
+for a zero-padded prefix of length n is below 256ⁿ. Induction on n
+shows that unequal values imply the same strict lexicographic order on
+the full transformed lists. Complementing the 64-bit value reverses
+that comparison. Equal values require a full comparison.
+
+Assume standard slice iteration, Rust ASCII methods, matching cached
+keys, lexicographic byte comparison, big-endian conversion and unsigned
+complement. [Installed checks](../qualification/README.md#sort-byte-order)
+exercise these assumptions and collisions with genuine zero bytes.
+
 ## Sort scratch files
 
 The [reader](sort_scratch.py) checks anonymous opens in both Platform

@@ -892,6 +892,36 @@ architectures. Check both commands in both positions directly, via
 
 These eight contracts cover contention before staging. See the [compiled checks](../release-mir/README.md#output-directory-contention).
 
+### Sort byte order
+
+For normalized whole-record byte keys, [the guest](sort_cli.py) tests
+every combination of `-bdfir` with ordinary, stable and unique ties on
+all four routes. Include every byte across LF and NUL fixtures, leading
+blanks, actual zero bytes, and differences around the eight-byte cutoff.
+On the four `9b5f45b4` installations both runs matched all 2,352
+`sort` checks, including 1,536 byte-order cases.
+
+* **Correctness.** Strip leading spaces and tabs before filtering.
+  Dictionary order keeps ASCII letters, digits, spaces and tabs, even
+  with `-i`. On its own `-i` keeps bytes 32 through 126. Fold ASCII case
+  after filtering. Compare independent Python keys, reversing both key
+  and raw fallback for `-r`. Preserve input order for stable ties and
+  retain the first record for unique ties. Exercise both through spills.
+* **Races.** Require immutable input slices, an unchanged order and
+  each cached prefix paired with the record from which it was derived.
+  There is no shared mutable state in the comparison.
+* **Faults.** Prefixes fit in 64 bits. Distinct records can have the
+  same prefix even before eight bytes due to zero padding. Recompare
+  the full key on every collision. The [scratch checks](#sort-scratch-files)
+  cover failures obtaining records and writing grouped runs.
+* **Deadlocks.** The comparison operates on finite slices without
+  blocking calls. Rejected bytes consume input without consuming a
+  prefix slot. Kept bytes advance the index until eight have been stored.
+
+The [compiled checks](../release-mir/README.md#sort-byte-order) cover
+filter selection, the prefix shortcut and ties. Field keys, numeric and
+version modes, the merge tree and the full inventory remain open.
+
 ### Sort scratch files
 
 The [guest](sort_cli.py) adds 13 checks per route to the order and stdin
