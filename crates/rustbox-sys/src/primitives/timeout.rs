@@ -337,13 +337,14 @@ impl Sys {
     }
 
     fn capture(&self,file:&[u8],args:&[&[u8]],capture:bool,merge:bool)->Result<(i32,alloc::vec::Vec<u8>),i32>{
-        let (reader, writer) = if capture {
+        let (mut reader, writer) = if capture {
             let (rx, tx) = crate::rewrite::pipe()?;
             (Some(rx), Some(tx))
         } else {
             (None, None)
         };
-        let pid = self.spawn(Launch::Command(file), args, None, merge.then_some(false), writer.map(|fd|(fd,merge)))?;
+        let pid = self.spawn(Launch::Command(file), args, None, merge.then_some(false),
+                             writer.map(|fd| (fd, merge, &mut reader)))?;
         let limit=if merge {1<<20} else {128<<20};
         let bytes = reader.map(|fd| super::read_limited(crate::stream::Reader(Some(fd)),limit)).transpose();
         let status = reap(pid, 0)?.ok_or(libc::ECHILD)?;
@@ -356,7 +357,7 @@ impl Sys {
     }
 
     fn spawn(&self, file: Launch<'_>, argv: &[&[u8]], cwd: Option<&[u8]>, input: Option<bool>,
-             output: Option<(crate::Fd,bool)>) -> Result<i32, i32> {
+             output: Option<(crate::Fd, bool, &mut Option<crate::Fd>)>) -> Result<i32, i32> {
         self.env_change_signals(&[(libc::SIGCHLD, 1)], &[], &[])
             .map_err(|e| e.0)?;
         let (rx, tx) = crate::rewrite::pipe()?;
@@ -373,7 +374,7 @@ impl Sys {
                 if let Some(tty) = input {
                     super::Redirect::input(tty, libc::O_RDONLY)?.to(0)?;
                 }
-                if let Some((fd,merge)) = output.as_ref() {
+                if let Some((fd, merge, _)) = output.as_ref() {
                     super::redirect(fd.0, 1)?;
                     if *merge {super::redirect(fd.0,2)?;}
                 }
@@ -386,7 +387,13 @@ impl Sys {
             let _ = self.write_fd(tx.0, &e.to_ne_bytes());
             crate::stream::exit(126)
         }
-        drop(output);
+        let reader = match output {
+            Some((writer, _, reader)) => {
+                drop(writer);
+                Some(reader)
+            }
+            None => None,
+        };
         drop(tx);
         let mut buf = [0; 4];
         let error = loop {
@@ -397,6 +404,11 @@ impl Sys {
                 _ => break libc::EIO,
             }
         };
+        // Exec may have succeeded despite a failed status read. Close
+        // the undrained pipe before waiting for a blocked writer.
+        if let Some(reader) = reader {
+            drop(reader.take());
+        }
         reap(pid, 0)?;
         Err(error)
     }

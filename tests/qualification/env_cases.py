@@ -1,4 +1,4 @@
-"""Require every timeout and flock route on both Linux profiles."""
+"""Require every timeout, flock and captured command route on both Linux profiles."""
 import hashlib,sys
 
 wrappers = ('rustbox-env','rustbox-primitives')
@@ -19,6 +19,25 @@ def check(sweep,binaries):
         cases += [f'{kind}-{end}-{how}' for how in ('fork','close','exec') for end in ('exit','kill')]
         cases += [kind+'-error-'+how for how in ('fork','close','exec','pipe','output')]
     routes(sweep,binaries,'flock','LOCK',264,cases)
+    capture(sweep,binaries)
+
+
+def capture(sweep,binaries):
+    for arch in ('aarch64','x86_64'):
+        expected = []
+        for mode in ('full','compact'):
+            expected.append('BEGIN '+mode)
+            for name in ('watch','ldd','curl','wget',*wrappers,'m4'):
+                digest = binaries[arch,mode,'m4' if name=='m4' else 'rustbox-primitives']
+                expected.append(f'CAPTURE {arch} {mode} {name} {digest}')
+            for i in range(4):
+                expected.extend(f'EFFECT watch {i}-{case} pass' for case in ('direct','direct-ok','shell','shell-ok'))
+                expected.extend(f'EFFECT {name} {i} pass' for name in ('ldd','curl','wget'))
+            expected.extend(['EFFECT m4 capture pass','EFFECT m4 capture-ok pass',
+                             'CAPTURE_OPERATIONS 30 0','END '+mode])
+        actual = (sweep/f'{arch}-capture.log').read_text().splitlines()
+        if [line.rstrip() for line in actual if line.strip()]!=expected+['WAVE_PASS']:
+            sys.exit(f'incomplete capture evidence {arch}')
 
 
 def routes(sweep,binaries,command,tag,count,cases):

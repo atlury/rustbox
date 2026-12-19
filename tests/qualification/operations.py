@@ -274,7 +274,7 @@ def resolver_inputs(name):
                    ('dig','default resolver'),('host','default resolver'),('nslookup','default resolver'),
                    ('curl','hostname lookup'),('wget','hostname lookup')):
         local = ' hostid.fallback identity.hosts identity.answers' if cmd=='hostid' else ''
-        child = ' hostid.child hostid.reply' if cmd in ('curl','wget') else ''
+        child = ' hostid.child hostid.reply flockpath.captureOrder' if cmd in ('curl','wget') else ''
         for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
             entry,_,operation = (prefix+cmd+' '+op).partition(' ')
             if name==entry:
@@ -652,6 +652,16 @@ def contracts(name,covered):
                         ('open','compose.archivePaths compressionjob.exclusiveCommit compressionjob.links compressionjob.checkedIdentity'),
                         ('open','compressionjob.preserve compressionjob.durableBeforeUnlink'),
                         ('open','compressionjob.retire compressionjob.bounded'))
+        for cmd,op in (('watch','direct output'),('watch','shell output'),('ldd','loader output'),('m4','esyscmd')):
+            prefixes = ('',) if cmd=='m4' else ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env ')
+            for prefix in prefixes:
+                entry,_,operation = (prefix+cmd+' '+op).partition(' ')
+                if entry==name:
+                    yield operation,'Captured command output',(
+                        ('open','hostid.child flockpath.launchResult'),
+                        ('open','flockpath.captureOrder'),
+                        ('open','flockpath.captureOrder hostid.child'),
+                        ('open','flockpath.captureOrder flockpath.interruptions hostid.child'))
         for route in ('flock','rustbox-env flock','rustbox-primitives flock','rustbox-primitives rustbox-env flock'):
             entry,*args = route.split()
             if entry==name:

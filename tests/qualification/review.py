@@ -475,6 +475,11 @@ for name,group in sorted(rows.items()):
         regular.append('9 branch input checks')
     if name in decimal_cases.entries:
         regular.append('complete decimal fields after leading zeros and large exponents')
+    if name in ('watch','m4','ldd','curl','wget',*env_cases.wrappers):
+        fault += ' + failed exec status read during command capture'
+    if name in ('watch','m4',*env_cases.wrappers):
+        regular.append('512 KiB child output captured intact')
+        progress += ' + returned on status read error with output larger than the capture pipe'
     if name in ('flock',*env_cases.wrappers):
         regular.append('named locks on new and existing files, directories, links and byte ranges')
         regular.append('inherited BSD and OFD locks and unlocks checked through a second opener')

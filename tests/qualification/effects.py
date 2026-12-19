@@ -115,6 +115,12 @@ if sys.argv[2:]==['--mcookie-operations']:
     print('MCOOKIE_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--capture-operations']:
+    import capture_cli
+    capture_cli.check(stage,workspace,snapshot,record,env)
+    print('CAPTURE_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--flock-operations']:
     import flock_cli
     flock_cli.check(stage,workspace,files,snapshot,record,env)
