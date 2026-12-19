@@ -537,6 +537,11 @@ for name,group in sorted(rows.items()):
         regular.append('terminal EOF ends the current record reader, including a final fragment')
         race += ' + terminal input queued after EOF remains available for its next reader'
         progress += ' + no refill after EOF on the same record reader'
+    if name in ('comm','rustbox-text','rustbox-primitives'):
+        regular.append('comm checks duplicate counts, visible columns, totals and input order')
+        race += ' + comm compares the pinned second file while a peer reads its replacement'
+        fault += ' + comm rejects conflicting separators before missing inputs and preserves write prefixes'
+        progress += ' + comm rejects conflicting delimiters without opening either FIFO'
     if name in ('paste','rustbox-text','rustbox-primitives'):
         regular.append('paste interleaves records or joins each file with cycling separators')
         race += ' + paste keeps a pinned input across replacement and shares repeated stdin columns'

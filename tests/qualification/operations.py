@@ -19,7 +19,7 @@ import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import uuid_gen, uuid_path
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import ordertools, topology, cell_path, rev_path, column_path, paste_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
+import ordertools, topology, cell_path, rev_path, column_path, paste_path, comm_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, getconf_path, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -42,7 +42,7 @@ def implementation(arch,messages):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     ordertools.slots(arch,files,work)
-    for reader in (init_usage,ordertools,topology,cell_path,rev_path,column_path,paste_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,uuid_gen,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,ordertools,topology,cell_path,rev_path,column_path,paste_path,comm_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,uuid_gen,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -401,6 +401,38 @@ def uuid_parsing(name):
             ('pass',' '.join((parse,guard,read,row,clock,'file-results.reader_read',
                               'file-results.write_all_sys_failure output.portDiagnostic'))),
             ('pass',wait+' '+read+' revpath.afterEOF revpath.received revpath.consumed uuidpath.positions uuidpath.layout'))
+
+
+def compare_records(name):
+    parse = ('commpath.options commpath.values optionsteps.commandLine optionsteps.options optionsteps.priority '
+             'optionsteps.shortOption optionsteps.longOption optionsteps.attachedValue optionsteps.info')
+    wait = 'optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
+    inputs = 'commpath.sources catpath.source catpath.descriptor catpath.identityCheck'
+    read = 'commpath.prime commpath.refill revpath.firstEOF revpath.record revpath.refill revpath.boundary'
+    merge = 'commpath.select commpath.consume commpath.step commpath.repeated commpath.counters'
+    write = 'commpath.flags commpath.prefixes commpath.delivery commpath.summary commpath.order commpath.completion'
+    for route in ('comm','rustbox-text comm','rustbox-primitives comm','rustbox-primitives rustbox-text comm'):
+        entry,*args = route.split()
+        if name!=entry:
+            continue
+        for op in ('--help','--version','invalid options','operand count','conflicting delimiters'):
+            if not args and op.startswith('--'):
+                continue
+            result = 'output.returnedWrite' if op.startswith('--') else 'output.errorResult'
+            yield ' '.join((*args,op)),'Comparing records',(
+                ('pass',parse+' '+result),('pass','commpath.options '+result+' output.scheduledReplies'),
+                ('pass',parse+' '+result+' file-results.write_all_sys_failure'),('pass','commpath.options '+wait))
+        for op in ('named files and --','stdin and -','repeated stdin','byte ordering and duplicates',
+                   'LF and final record','-z and --zero-terminated','-1 -2 -3 and combinations',
+                   '--output-delimiter','--total','default order warnings','--check-order','--nocheck-order',
+                   'repeated and abbreviated flags'):
+            logic = ' '.join((parse,inputs,read,merge,write))
+            yield ' '.join((*args,op)),'Comparing records',(
+                ('pass',logic+' output.portStreams'),
+                ('pass',inputs+' '+read+' commpath.consume output.scheduledReplies'),
+                ('pass',logic+' output.portDiagnostic file-results.reader_read file-results.write_all_sys_failure'),
+                ('pass',wait+' '+read+' commpath.step commpath.order commpath.summary '
+                        'revpath.afterEOF revpath.received revpath.consumed'))
 
 
 def paste_records(name):
@@ -767,6 +799,7 @@ def contracts(name,covered):
         yield from reversal(name)
         yield from column_layout(name)
         yield from paste_records(name)
+        yield from compare_records(name)
         yield from uuid_parsing(name)
         yield from uuid_generation(name)
         yield from configuration(name)
@@ -1202,7 +1235,7 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        if name not in ('cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf','uuidparse','column','paste'):
+        if name not in ('cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf','uuidparse','column','paste','comm'):
             yield 'inventory open','Per-applet review',(('open',''),)*4
 
 
@@ -1265,7 +1298,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostname','getconfpath','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath','whorow',
-                     'initusage','ordertools','slotindex','topology','cellpath','revpath','columnpath','pastepath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','uuidgen','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
+                     'initusage','ordertools','slotindex','topology','cellpath','revpath','columnpath','pastepath','commpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','uuidgen','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

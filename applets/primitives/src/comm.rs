@@ -27,6 +27,9 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
     let [first, second] = opt.operands.as_slice() else {
         return Err("comm: expected two inputs".into());
     };
+    if opt.values.iter().any(|(_, s)| *s != opt.values[0].1) {
+        return Err("comm: multiple output delimiters".into());
+    }
     let both_stdin = *first == b"-" && *second == b"-";
     let pins = stream::confine(&opt.operands)?;
     let mut readers = Vec::new();
@@ -40,9 +43,6 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         b"\t".as_slice(),
         |(_, v)| if v.is_empty() { b"\0" } else { v },
     );
-    if opt.values.iter().any(|(_, s)| *s != opt.values[0].1) {
-        return Err("comm: multiple output delimiters".into());
-    }
     let visible = b"123".map(|k| !opt.flags.contains(&k));
     let mode = opt
         .flags

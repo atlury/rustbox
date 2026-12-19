@@ -1,0 +1,105 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | parse | info | done | error | check | pin | openFile | ready | read | save | next
+  | sep | data | delim | advance | compare | report | mark | stop | number | total
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def entry (bad failed printed pair conflict : Bool) : Trace := @entry@
+def mismatch (same : Bool) := @different@same
+def inputs (failed shared first second : Bool) : Trace := @inputs@
+def initial (more failed : Bool) : Trace := @initial@
+def delimiter (zero : Bool) : Nat := @delimiter@
+def nul (empty : Bool) : Bool := @nul@
+def orderFlag (check uncheck : Bool) : Bool := @orderFlag@
+def publish (showRow : Bool) : Bool := @publish@
+def total (requested : Bool) : Bool := @total@
+def enabled (hidden : Bool) := @visible@hidden
+def choose (left right : Bool) (cmp : Ordering) : Option Nat := @choose@
+def refresh (both different : Bool) : Bool := @refresh@
+def tabs (more enabled failed : Bool) : Trace := @tabs@
+def send (failed last : Bool) : Trace := @send@
+def advance (failed live : Bool) : Trace := @advance@
+def warn (seen enabled strict unmatched smaller failed : Bool) : Trace := @warn@
+def counts (more failed last : Bool) : Trace := @counts@
+def status (warned : Bool) : Trace := @status@
+
+theorem options : ∀ bad failed printed pair conflict, entry bad failed printed pair conflict =
+    if bad then [.parse,.error] else if failed then [.parse,.info,.error] else
+    if printed then [.parse,.info,.done] else if !pair then [.parse,.info,.error] else
+    [.parse,.info,.check,if conflict then .error else .pin] := by decide
+
+theorem values : (∀ same, mismatch same = !same) ∧ (∀ hidden, enabled hidden = !hidden) ∧
+    delimiter true = 0 ∧ delimiter false = 10 := by decide
+
+theorem flags : (∀ empty, nul empty = empty) ∧
+    (∀ check uncheck, orderFlag check uncheck = (check || uncheck)) ∧
+    (∀ hidden, publish (enabled hidden) = !hidden) ∧
+    (∀ requested, total requested = requested) := by decide
+
+theorem sources : ∀ failed shared first second, inputs failed shared first second =
+    if failed then [.pin,.error] else if first then [.pin,.openFile,.error] else
+    if shared then [.pin,.openFile,.ready] else [.pin,.openFile,.openFile,if second then .error else .ready] :=
+  by decide
+
+theorem prime : ∀ more failed, initial more failed =
+    if !more then [.ready] else if failed then [.read,.error] else [.read,.save,.next] := by decide
+
+theorem select : ∀ left right cmp, choose left right cmp =
+    if !left then (if right then some 1 else none) else if !right then some 0 else
+    match cmp with | .lt => some 0 | .eq => some 2 | .gt => some 1 := by decide
+
+theorem consume : ∀ both different, refresh both different = (both || !different) := by decide
+
+theorem step (left right : Nat) (cmp : Ordering) (col : Nat)
+    (picked : choose (decide (left > 0)) (decide (right > 0)) cmp = some col) :
+    let l := refresh (col == 2) (col != 0)
+    let r := refresh (col == 2) (col != 1)
+    col < 3 ∧ (l → 0 < left) ∧ (r → 0 < right) ∧
+      (left - l.toNat) + (right - r.toNat) < left + right := by
+  rw [select] at picked
+  cases cmp <;> cases left <;> cases right <;> simp [consume] at picked ⊢ <;>
+    subst col <;> simp <;> omega
+
+-- At a run of identical keys, the next distinct key compares greater.
+def runCounts : Nat → Nat → Nat × Nat × Nat
+  | 0, m => (0, m, 0)
+  | n+1, 0 => (n+1, 0, 0)
+  | n+1, m+1 =>
+    let (l,r,b) := runCounts n m
+    if choose true true .eq == some 2 then (l,r,b+1) else (l+1,r+1,b)
+
+theorem repeated (n m : Nat) : runCounts n m = (n - m, m - n, min n m) := by
+  induction n generalizing m with
+  | zero => simp [runCounts]
+  | succ n ih =>
+    cases m with
+    | zero => simp [runCounts]
+    | succ m => simp [runCounts, select, ih, Nat.succ_min_succ]
+
+theorem counters (only both left size : Nat)
+    (remaining : 0 < left) (budget : only + both + left = size) (fits : size < 2^64) :
+    only + 1 < 2^64 ∧ both + 1 < 2^64 ∧ only + both + 1 + (left - 1) = size := by omega
+
+theorem prefixes : ∀ more enabled failed, tabs more enabled failed =
+    if !more then [.data] else if !enabled then [.next] else [.sep,if failed then .error else .next] := by decide
+
+theorem delivery : ∀ failed last, send failed last =
+    if failed then [.data,.error] else [.data,.delim,if last then .error else .next] := by decide
+
+theorem refill : ∀ failed live, advance failed live =
+    if failed then [.advance,.read,.error] else [.advance,.read,.save,if live then .check else .next] := by decide
+
+theorem order : ∀ seen enabled strict unmatched smaller failed,
+    warn seen enabled strict unmatched smaller failed =
+    if seen || !enabled || (!strict && !unmatched) then [.next] else
+    if !smaller then [.compare,.next] else if failed then [.compare,.report,.error] else
+    [.compare,.report,.mark,if strict then .stop else .next] := by decide
+
+theorem summary : ∀ more failed last, counts more failed last =
+    (if more then [.number] else [.total]) ++
+    (if failed then [.error] else [if more then .sep else .delim,if last then .error else .next]) := by decide
+
+theorem completion : ∀ warned, status warned = [if warned then .error else .done] := by decide

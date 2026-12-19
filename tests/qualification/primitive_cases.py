@@ -36,6 +36,14 @@ rev_labels = ('empty files help help-sink version version-sink invalid unknown a
               'prefix resume disconnect').split()
 
 
+comm_labels = ('fifo-first fifo-second missing-first missing-second conflict short-option long-option attached '
+               'help help-sink version version-sink pair diagnostic-pair close-first diagnostic-close-first '
+               'drain-first diagnostic-drain-first nonblock diagnostic-nonblock none one extra missing-value').split()
+comm_labels.extend(f'{tag}-{mask}-{total}' for tag in ('lf','nul') for mask in range(8) for total in (0,1))
+comm_labels.extend(('same empty-sep repeat shared split zero silent suppressed order-1 strict-1 ignore-1 '
+                    'order-2 strict-2 ignore-2 paired-order paired-strict missing directory alias read stream data-pair data-close-first '
+                    'data-drain-first data-nonblock prefix total replace').split())
+
 paste_labels = ('short-option long-option attached help help-sink version version-sink pair diagnostic-pair '
                 'close-first diagnostic-close-first drain-first diagnostic-drain-first nonblock diagnostic-nonblock '
                 'missing-list trailing empty empty-serial stdin empty-fields serial shared repeat zero both no-seps '
@@ -97,7 +105,7 @@ def record_eof(sweep,binaries):
 def check(sweep,binaries):
     record_eof(sweep,binaries)
     for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels),
-                              ('column',96,column_labels),('paste',232,paste_labels),('uuidparse',76,uuidparse_labels),('uuidgen',152,uuidgen_labels),('hostid',256,hostid_labels)]:
+                              ('column',96,column_labels),('paste',232,paste_labels),('comm',336,comm_labels),('uuidparse',76,uuidparse_labels),('uuidgen',152,uuidgen_labels),('hostid',256,hostid_labels)]:
         wrapper = {'sum':'rustbox-hash','hostid':'rustbox-env'}.get(name,'rustbox-text')
         routes = (name,'rustbox-primitives') if name in ('rev','column','uuidparse','uuidgen') else (name,wrapper,'rustbox-primitives','rustbox-primitives')
         for arch in ('aarch64','x86_64'):
