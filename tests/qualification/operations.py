@@ -19,7 +19,7 @@ import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import uuid_gen, uuid_path
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import ordertools, topology, cell_path, rev_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
+import ordertools, topology, cell_path, rev_path, column_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, getconf_path, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -42,7 +42,7 @@ def implementation(arch,messages):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     ordertools.slots(arch,files,work)
-    for reader in (init_usage,ordertools,topology,cell_path,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,uuid_gen,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,ordertools,topology,cell_path,rev_path,column_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,uuid_gen,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -403,6 +403,41 @@ def uuid_parsing(name):
             ('pass',wait+' '+read+' revpath.received revpath.consumed uuidpath.positions uuidpath.layout'))
 
 
+def column_layout(name):
+    if name not in ('column','rustbox-primitives'):
+        return
+    prefix = '' if name=='column' else 'column '
+    scope = 'Column layout'
+    parse = ('columnpath.arguments optionsteps.commandLine optionsteps.options optionsteps.priority '
+             'optionsteps.shortOption optionsteps.longOption optionsteps.attachedValue optionsteps.info')
+    wait = 'optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
+    settings = 'columnpath.settings columnpath.numbers columnpath.modes'
+    for op in ('--help','--version','invalid arguments','invalid width'):
+        logic = parse+' '+settings if op=='invalid width' else parse
+        output = 'output.errorResult' if op.startswith('invalid') else 'output.returnedWrite'
+        yield prefix+op,scope,(
+            ('pass',logic+' '+output),('pass','output.scheduledReplies '+output),
+            ('pass',logic+' '+output+' file-results.write_all_sys_failure'),('pass',wait))
+    inputs = 'revpath.inputs columnpath.files catpath.source catpath.descriptor catpath.identityCheck'
+    records = 'revpath.refill revpath.record revpath.boundary columnpath.rows columnpath.fields columnpath.delimiters'
+    budget = 'columnpath.charges columnpath.chargeFits columnpath.admission columnpath.fits columnpath.appended'
+    width = 'cellpath.selection cellpath.agreement cellpath.partition columnpath.scanning columnpath.measured columnpath.span'
+    grid = ('columnpath.tab columnpath.capacity columnpath.cover columnpath.grid columnpath.position '
+            'columnpath.inverse columnpath.endRow columnpath.indexFits')
+    send = 'columnpath.order columnpath.padding output.portStreams'
+    for op in ('stdin and -','named files and --','LF and final record','-e and --keep-empty-lines',
+               'default grid','-x and --fillrows','-c and --output-width','COLUMNS','-t and --table',
+               '-s and --separator','-o and --output-separator','-N and --table-columns',
+               'repeated and abbreviated flags','byte and UTF-8 widths','input charges','padded row limit'):
+        yield prefix+op,scope,(
+            ('pass',' '.join((parse,settings,inputs,records,budget,width,grid,send))),
+            ('pass',inputs+' output.scheduledReplies'),
+            ('pass',' '.join((settings,inputs,records,budget,send,'output.portDiagnostic',
+                              'file-results.reader_read file-results.write_all_sys_failure'))),
+            ('pass',wait+' '+grid+' columnpath.scanning columnpath.order columnpath.rows columnpath.fields '
+                    'cellpath.size revpath.received revpath.consumed'))
+
+
 def reversal(name):
     if name not in ('rev','rustbox-primitives'):
         return
@@ -696,6 +731,7 @@ def contracts(name,covered):
         yield from checksums(name)
         yield from graph_ordering(name)
         yield from reversal(name)
+        yield from column_layout(name)
         yield from uuid_parsing(name)
         yield from uuid_generation(name)
         yield from configuration(name)
@@ -1131,11 +1167,13 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        if name not in ('cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf','uuidparse'):
+        if name not in ('cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf','uuidparse','column'):
             yield 'inventory open','Per-applet review',(('open',''),)*4
 
 
 def info_messages(surfaces):
+    if tuple(surfaces['column'])!=(0,'column [-t [-s SEPS] [-o SEP] [-N HEADERS]] [-c WIDTH] [-xe] [FILE...]\n',''):
+        sys.exit('unexpected column advertisement')
     if tuple(surfaces['rev'])!=(0,'rev [-0] [FILE...]\n',''):
         sys.exit('unexpected rev advertisement')
     if tuple(surfaces['mcookie'])!=(0,'mcookie\n',''):
@@ -1192,7 +1230,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostname','getconfpath','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath','whorow',
-                     'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','uuidgen','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
+                     'initusage','ordertools','slotindex','topology','cellpath','revpath','columnpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','uuidgen','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

@@ -19,7 +19,7 @@ def extract(c):
         ended=operation(c['ended'][0][1]),advance=operation(p[93][0]),
         used=operation(c['record'][25][0]),skip=operation(c['record'][27][0]),
         atEOF='!' if 'Not(' in c['record'][11][0] else '',
-        args=path(0,{1:1,281:'bad',9:'failed',10:'printed',16:'denied'},
+        args=path(0,{1:1,265:'bad',9:'failed',10:'printed',16:'denied'},
                   {2:'parse',7:'info',14:'env'},{5:'error',11:'error',13:'done',17:'locale',18:'error'}),
         delimiter=path(22,{22:'zero'},{23:'nul',24:'lf'},{25:'files'}),
         nul=number(23),lf=number(24),fd=number(104),
@@ -43,7 +43,7 @@ def validate(arch,files,out):
     require(c['ended'][0][1], '_0 = Ne(move _2, const 0_usize);')
     changes = (
         ((93,0),'Add','Sub','offset 1 2 = 3'),
-        (281,'1: bb5','1: bb282','args true false false false = [.parse,.error]'),
+        (265,'1: bb5','1: bb266','args true false false false = [.parse,.error]'),
         (9,'1: bb11','1: bb10','args false true true false = [.parse,.info,.error]'),
         (10,'0: bb14','0: bb13','args false false false true = [.parse,.info,.env,.error]'),
         (22,'0: bb24','0: bb23','delimiter false = [.lf,.files]'),

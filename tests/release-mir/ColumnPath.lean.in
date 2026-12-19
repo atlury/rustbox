@@ -1,0 +1,181 @@
+import Std
+namespace Checked
+
+inductive Op where
+  | parse | info | env | locale | error | done | field | across | down | separator | check
+  | pad | between | data | width | next | lf | write | row
+  | header | setting | defaultWidth | fallback | push | scan | openFile | file | read | measure | save | split | copy | budget
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def entry (bad failed printed denied : Bool) : Trace := @entry@
+def asTable (table header : Bool) : Bool := @asTable@
+def config (invalid header : Bool) : Trace := @config@
+def positive (n : Nat) := decide (n @positive@ 0)
+def heading (byte : Nat) := decide (byte = @comma@)
+def boundary (table custom space found : Bool) : Bool := @boundary@
+def measure (empty : Bool) : Trace := @measure@
+def enlarge (a b : Nat) := @enlarge@ a b
+def grow (n w : Nat) := n @grow@ w
+def columns (table : Bool) (n room stride : Nat) : Nat := @columns@
+def charge (used len fields : Nat) := used + (len + @rowCharge@) + fields * @fieldCharge@
+def collect (more failed empty : Bool) : Trace := @collect@
+def record (failed more keep blank large : Bool) : Trace := @record@
+def field (more table spaces empty large : Bool) : Trace := @field@
+def cell (more table across present another large failed : Bool) : Trace := @cell@
+def step (width : Nat) := (width / @unit@ + @advance@) * @multiple@
+def index (across : Bool) (i j nr nc : Nat) := if across then @across@ else @down@
+def pending (span width : Nat) := span @minus@ width
+def limit : Nat := @limit@
+def total (used pad sep len : Nat) := @total@
+def reject (used pad sep len : Nat) := decide (total used pad sep len @op@ limit)
+
+theorem arguments : ∀ bad failed printed denied, entry bad failed printed denied =
+    if bad then [.parse,.error] else if failed then [.parse,.info,.error] else
+    if printed then [.parse,.info,.done] else [.parse,.info,.env,if denied then .error else .locale] := by decide
+
+theorem modes : ∀ table header, asTable table header = (table || header) := by decide
+
+theorem settings : ∀ invalid header, config invalid header =
+    if invalid then [.setting,.error] else [.setting,.fallback,.defaultWidth] ++
+      (if header then [.header,.push] else []) ++ [.file] := by decide
+
+theorem numbers (n : Nat) : positive n = true ↔ n ≠ 0 := by
+  simp [positive,Nat.pos_iff_ne_zero]
+
+theorem delimiters (byte : Nat) : (heading byte = true ↔ byte = 44) ∧
+    ∀ table custom space found, boundary table custom space found =
+      (table && if custom then found else space) := by
+  exact ⟨by simp [heading],by decide⟩
+
+theorem charges (used len fields : Nat) :
+    charge used len fields = used + len + 32 * (fields + 1) := by
+  unfold charge
+  omega
+
+theorem chargeFits (used len : Nat) (a : used ≤ limit) (b : len < 2^63) :
+    charge used len 1 < 2^64 := by
+  rw [charges]
+  unfold limit at a
+  omega
+
+theorem scanning : measure true = [] ∧ measure false = [.scan,.width,.next] := by decide
+
+theorem measured (used n w take : Nat) (bound : used ≤ 2*n) (live : 0 < take) (small : w ≤ 2) :
+    grow used w ≤ 2*(n+take) := by unfold grow; omega
+
+theorem span (xs : List Nat) (seed : Nat) :
+    seed ≤ xs.foldl enlarge seed ∧ ∀ w ∈ xs, w ≤ xs.foldl enlarge seed := by
+  induction xs generalizing seed with
+  | nil => simp
+  | cons x xs ih =>
+    obtain ⟨h,rest⟩ := ih (enlarge seed x)
+    simp only [List.foldl_cons,List.mem_cons]
+    refine ⟨Nat.le_trans (Nat.le_max_left _ _) h,fun w hw => ?_⟩
+    rcases hw with rfl | tail
+    · exact Nat.le_trans (Nat.le_max_right _ _) h
+    · exact rest w tail
+
+theorem capacity (table : Bool) (n room stride : Nat) (live : 0 < n) :
+    1 ≤ columns table n room stride ∧ columns table n room stride ≤ n ∧
+    columns table n room stride = (if table then 1 else min n (max 1 (room / stride))) := by
+  cases table <;> simp [columns] <;> omega
+
+theorem cover (n nc : Nat) (live : 0 < n) (positive : 0 < nc) :
+    let nr := (n + nc - 1) / nc
+    0 < nr ∧ n ≤ nr * nc ∧ nr * nc < n + nc := by
+  have a := Nat.mod_add_div (n + nc - 1) nc
+  have b := Nat.mod_lt (n + nc - 1) positive
+  rw [Nat.mul_comm nc] at a
+  dsimp
+  refine ⟨?_,by omega,by omega⟩
+  exact (Nat.le_div_iff_mul_le positive).mpr (by omega)
+
+theorem files : ∀ more failed empty, collect more failed empty =
+    if more then [.openFile, if failed then .error else .read] else
+    if empty then [.done] else [.measure] := by decide
+
+theorem rows : ∀ failed more keep blank large, record failed more keep blank large =
+    if failed then [.read,.error] else if !more then [.read,.file] else
+    if !keep && blank then [.read,.next] else [.read,.budget,if large then .error else .split] := by decide
+
+theorem fields : ∀ more table spaces empty large, field more table spaces empty large =
+    if !more then [.save,.read] else if table && spaces && empty then [.next] else
+    if large then [.budget,.error] else [.budget,.copy,.next] := by decide
+
+theorem order : ∀ more table across present another large failed,
+    cell more table across present another large failed =
+    let send : Trace := [.lf,.write,if failed then .error else .row]
+    if !more then send else
+      (if table then [.field] else [if across then .across else .down]) ++
+      (if !table && !present then send else
+        (if table && another then [.separator] else []) ++
+        (if large then [.check,.error] else [.check,.pad,.between,.data,.width,.next])) := by decide
+
+theorem admission (used pad sep len : Nat) :
+    reject used pad sep len = false ↔ used + pad + sep + len ≤ 32 * 2^20 := by
+  simp [reject,total,limit]
+
+theorem fits (used pad sep len : Nat) (a : used ≤ limit) (b : pad ≤ 2*limit+8)
+    (c : sep ≤ limit) (d : len ≤ limit) :
+    total used pad sep len + 1 < 2^64 := by
+  unfold total
+  unfold limit at *
+  omega
+
+theorem appended (out between data : List UInt8) (pad : Nat)
+    (ok : reject out.length pad between.length data.length = false) :
+    (out ++ List.replicate pad (32 : UInt8) ++ between ++ data).length ≤ limit := by
+  rw [admission] at ok
+  simp only [List.length_append,List.length_replicate]
+  exact ok
+
+theorem padding (span width : Nat) (fits : width ≤ span) :
+    width + pending span width = span := by unfold pending; omega
+
+theorem tab (width : Nat) : width < step width ∧ step width ≤ width + 8 := by
+  unfold step
+  omega
+
+theorem grid (i j nr nc : Nat) :
+    index true i j nr nc = i * nc + j ∧ index false i j nr nc = j * nr + i := by
+  exact ⟨rfl,rfl⟩
+
+theorem position (k nr nc : Nat) (r : 0 < nr) (c : 0 < nc) (h : k < nr * nc) :
+    k / nc < nr ∧ k % nc < nc ∧ index true (k / nc) (k % nc) nr nc = k ∧
+    k % nr < nr ∧ k / nr < nc ∧ index false (k % nr) (k / nr) nr nc = k := by
+  rw [(grid _ _ _ _).1,(grid _ _ _ _).2]
+  refine ⟨(Nat.div_lt_iff_lt_mul c).mpr h, Nat.mod_lt _ c, ?_, Nat.mod_lt _ r,
+    (Nat.div_lt_iff_lt_mul r).mpr (by rwa [Nat.mul_comm]), ?_⟩
+  · rw [Nat.mul_comm,Nat.div_add_mod]
+  · rw [Nat.mul_comm,Nat.div_add_mod]
+
+theorem endRow (i j k nr nc n : Nat) (skip : j ≤ k) (across : Bool)
+    (missing : n ≤ index across i j nr nc) : n ≤ index across i k nr nc := by
+  cases across
+  · exact Nat.le_trans missing (Nat.add_le_add_right (Nat.mul_le_mul_right nr skip) i)
+  · exact Nat.le_trans missing (Nat.add_le_add_left skip (i * nc))
+
+theorem inverse (i j nr nc : Nat) (r : i < nr) (c : j < nc) :
+    let x := index true i j nr nc
+    let y := index false i j nr nc
+    x / nc = i ∧ x % nc = j ∧ y % nr = i ∧ y / nr = j := by
+  dsimp only
+  rw [(grid _ _ _ _).1,(grid _ _ _ _).2,Nat.mul_comm i,Nat.mul_comm j]
+  rw [Nat.mul_add_div (Nat.zero_lt_of_lt c),Nat.mul_add_mod,Nat.mul_add_mod,
+      Nat.mul_add_div (Nat.zero_lt_of_lt r),Nat.mod_eq_of_lt c,Nat.mod_eq_of_lt r,
+      Nat.div_eq_of_lt c,Nat.div_eq_of_lt r]
+  simp
+
+theorem indexFits (i j nr nc : Nat) (r : i < nr) (c : j < nc)
+    (bound : nr * nc < 2^64) (across : Bool) :
+    index across i j nr nc < 2^64 := by
+  cases across
+  · rw [(grid _ _ _ _).2]
+    have h := Nat.mul_le_mul_right nr c
+    rw [Nat.succ_mul,Nat.mul_comm nc] at h
+    omega
+  · rw [(grid _ _ _ _).1]
+    have h := Nat.mul_le_mul_right nc r
+    rw [Nat.succ_mul] at h
+    omega

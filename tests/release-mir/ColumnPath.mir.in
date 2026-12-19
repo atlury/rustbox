@@ -1,0 +1,69 @@
+rustbox_primitives value fn console_more::value(_1: &Options<'_>, _2: u8) -> core::option::Option<&[u8]> {
+_8 = &((*_1).1: alloc::vec::Vec<(u8, &[u8])>); _7 = <alloc::vec::Vec<(u8, &[u8])> as Deref>::deref(move _8) -> [return: bb1, unwind unreachable];
+_6 = core::slice::<impl [(u8, &[u8])]>::iter(move _7) -> [return: bb2, unwind unreachable];
+_5 = <core::slice::Iter<'_, (u8, &[u8])> as Iterator>::rev(move _6) -> [return: bb3, unwind unreachable];
+_4 = &mut _5; _10 = &_2; _9 = {closure@applets/primitives/src/console_more.rs:19:32: 19:35} { flag: copy _10 }; _3 = <Rev<core::slice::Iter<'_, (u8, &[u8])>> as Iterator>::find::<{closure@applets/primitives/src/console_more.rs:19:32: 19:35}>(move _4, move _9) -> [return: bb4, unwind unreachable];
+_0 = core::option::Option::<&(u8, &[u8])>::map::<&[u8], {closure@applets/primitives/src/console_more.rs:19:53: 19:56}>(move _3, const ZeroSized: {closure@applets/primitives/src/console_more.rs:19:53: 19:56}) -> [return: bb5, unwind unreachable];
+return;
+
+rustbox_primitives key fn console_more::value::{closure#0}(_1: &mut {closure@applets/primitives/src/console_more.rs:19:32: 19:35}, _2: &&(u8, &[u8])) -> bool {
+_5 = no_retag copy (*_2); _3 = copy ((*_5).0: u8); _6 = no_retag copy ((*_1).0: &u8); _4 = copy (*_6); _0 = Eq(move _3, move _4); return;
+
+rustbox_primitives found fn console_more::value::{closure#1}(_1: {closure@applets/primitives/src/console_more.rs:19:53: 19:56}, _2: &(u8, &[u8])) -> &[u8] {
+_0 = copy ((*_2).1: &[u8]); return;
+
+rustbox_primitives count fn console_more::count(_1: &[u8]) -> core::result::Result<usize, alloc::string::String> {
+_5 = from_utf8(move _1) -> [return: bb1, unwind unreachable];
+_4 = core::result::Result::<&str, core::str::Utf8Error>::ok(move _5) -> [return: bb2, unwind unreachable];
+_3 = core::option::Option::<&str>::and_then::<usize, {closure@applets/primitives/src/console_more.rs:25:19: 25:22}>(move _4, const ZeroSized: {closure@applets/primitives/src/console_more.rs:25:19: 25:22}) -> [return: bb3, unwind unreachable];
+_2 = core::option::Option::<usize>::filter::<{closure@applets/primitives/src/console_more.rs:26:17: 26:21}>(move _3, const ZeroSized: {closure@applets/primitives/src/console_more.rs:26:17: 26:21}) -> [return: bb4, unwind unreachable];
+_0 = core::option::Option::<usize>::ok_or_else::<alloc::string::String, {closure@applets/primitives/src/console_more.rs:27:21: 27:23}>(move _2, const ZeroSized: {closure@applets/primitives/src/console_more.rs:27:21: 27:23}) -> [return: bb5, unwind unreachable];
+return;
+
+rustbox_primitives decimal fn console_more::count::{closure#0}(_1: {closure@applets/primitives/src/console_more.rs:25:19: 25:22}, _2: &str) -> core::option::Option<usize> {
+_3 = core::str::<impl str>::parse::<usize>(move _2) -> [return: bb1, unwind unreachable];
+_0 = core::result::Result::<usize, ParseIntError>::ok(move _3) -> [return: bb2, unwind unreachable];
+return;
+
+rustbox_primitives positive fn console_more::count::{closure#1}(_1: {closure@applets/primitives/src/console_more.rs:26:17: 26:21}, _2: &usize) -> bool {
+_3 = copy (*_2); _0 = Gt(copy _3, const 0_usize); return;
+
+rustbox_primitives bad fn console_more::count::{closure#2}(_1: {closure@applets/primitives/src/console_more.rs:27:21: 27:23}) -> alloc::string::String {
+_0 = <&str as Into<alloc::string::String>>::into(const "expected a positive number") -> [return: bb1, unwind unreachable];
+return;
+
+rustbox_primitives width fn width(_1: &[u8], _2: rustbox_primitive_core::locale::LocaleKind) -> usize {
+_0 = const 0_usize; goto -> bb1;
+_4 = copy _1; _3 = core::slice::<impl [u8]>::is_empty(move _4) -> [return: bb2, unwind unreachable];
+switchInt(move _3) -> [0: bb4, otherwise: bb3];
+return;
+_6 = copy _1; _5 = rustbox_primitive_core::mcel::scan_mcel(move _6, copy _2) -> [return: bb5, unwind unreachable];
+_7 = copy (_5.2: usize); _0 = Add(copy _0, move _7); _10 = copy (_5.1: usize); _9 = core::ops::RangeFrom::<usize> { start: move _10 }; _8 = <[u8] as Index<core::ops::RangeFrom<usize>>>::index(move _1, move _9) -> [return: bb6, unwind unreachable];
+_1 = copy _8; goto -> bb1;
+
+rustbox_primitives env fn console_more::text::{closure#0}(_1: {closure@applets/primitives/src/console_more.rs:115:18: 115:20}) -> core::option::Option<usize> {
+_4 = no_retag copy (_1.0: &rustbox_sys::primitives::Sys); _3 = const b"COLUMNS" as &[u8] (PointerCoercion(Unsize, Implicit)); _2 = rustbox_sys::primitives::Sys::env_var(move _4, move _3) -> [return: bb1, unwind unreachable];
+_0 = core::option::Option::<alloc::vec::Vec<u8>>::and_then::<usize, {closure@applets/primitives/src/console_more.rs:115:54: 115:57}>(move _2, const ZeroSized: {closure@applets/primitives/src/console_more.rs:115:54: 115:57}) -> [return: bb2, unwind unreachable];
+return;
+
+rustbox_primitives fallback fn console_more::text::{closure#0}::{closure#0}(_1: {closure@applets/primitives/src/console_more.rs:115:54: 115:57}, _2: alloc::vec::Vec<u8>) -> core::option::Option<usize> {
+_5 = &_2; _4 = <alloc::vec::Vec<u8> as Deref>::deref(move _5) -> [return: bb1, unwind unreachable];
+_3 = console_more::count(move _4) -> [return: bb2, unwind unreachable];
+_0 = core::result::Result::<usize, alloc::string::String>::ok(move _3) -> [return: bb3, unwind unreachable];
+drop(_2) -> [return: bb4, unwind unreachable];
+return;
+
+rustbox_primitives comma fn console_more::text::{closure#1}(_1: &mut {closure@applets/primitives/src/console_more.rs:119:32: 119:36}, _2: &u8) -> bool {
+_3 = copy (*_2); _0 = Eq(copy _3, const 44_u8); return;
+
+rustbox_primitives split fn console_more::text::{closure#2}(_1: &mut {closure@applets/primitives/src/console_more.rs:152:32: 152:35}, _2: &u8) -> bool {
+_7 = no_retag copy ((*_1).0: &bool); _3 = copy (*_7); switchInt(move _3) -> [0: bb2, otherwise: bb1];
+_8 = no_retag copy ((*_1).1: &core::option::Option<&[u8]>); _4 = copy (*_8); _5 = core::num::<impl u8>::is_ascii_whitespace(copy _2) -> [return: bb3, unwind unreachable];
+_0 = const false; goto -> bb5;
+_6 = {closure@applets/primitives/src/console_more.rs:152:81: 152:84} { c: copy _2 }; _0 = core::option::Option::<&[u8]>::map_or::<bool, {closure@applets/primitives/src/console_more.rs:152:81: 152:84}>(move _4, move _5, move _6) -> [return: bb4, unwind unreachable];
+goto -> bb5;
+return;
+
+rustbox_primitives member fn console_more::text::{closure#2}::{closure#0}(_1: {closure@applets/primitives/src/console_more.rs:152:81: 152:84}, _2: &[u8]) -> bool {
+_3 = no_retag copy (_1.0: &u8); _0 = core::slice::<impl [u8]>::contains(move _2, move _3) -> [return: bb1, unwind unreachable];
+return;

@@ -121,6 +121,7 @@ fn text(name: &[u8], args: &[&[u8]]) -> Result {
     if p.operands.is_empty() {
         p.operands.push(b"-");
     }
+    const LIMIT: usize = 32 << 20;
     let mut size = 0;
     let mut line = Vec::new();
     for input in stream::confine(&p.operands)? {
@@ -143,7 +144,7 @@ fn text(name: &[u8], args: &[&[u8]]) -> Result {
                 write_fd(1, &line)?;
             } else if p.flags.contains(&b'e') || !line.trim_ascii().is_empty() {
                 size += line.len() + 32;
-                if size > 32 << 20 {
+                if size > LIMIT {
                     return Err("column table exceeds 32 MiB".into());
                 }
                 let mut row = Vec::new();
@@ -154,7 +155,7 @@ fn text(name: &[u8], args: &[&[u8]]) -> Result {
                         continue;
                     }
                     size += 32;
-                    if size > 32 << 20 {
+                    if size > LIMIT {
                         return Err("column table exceeds 32 MiB".into());
                     }
                     row.push(field.to_vec())
@@ -180,43 +181,28 @@ fn text(name: &[u8], args: &[&[u8]]) -> Result {
         (columns / step).clamp(1, rows.len())
     };
     let nr = rows.len().div_ceil(nc);
+    let fill_rows = p.flags.contains(&b'x');
     for i in 0..nr {
         line.clear();
-        if table {
-            for (j, cell) in rows[i].iter().enumerate() {
-                line.extend(cell);
-                if j + 1 != rows[i].len() {
-                    if line.len() + widths[j] + output.len() > 32 << 20 {
-                        return Err("padded column row exceeds 32 MiB".into());
-                    }
-                    line.resize(line.len() + widths[j] - width(cell, locale), b' ');
-                    line.extend(output);
-                }
-            }
-        } else {
-            for j in 0..nc {
-                let ix = if p.flags.contains(&b'x') {
-                    i * nc + j
-                } else {
-                    j * nr + i
-                };
+        let mut pad = 0;
+        let cells = if table { rows[i].len() } else { nc };
+        for j in 0..cells {
+            let (cell, span) = if table {
+                (&rows[i][j], widths[j])
+            } else {
+                let ix = if fill_rows { i * nc + j } else { j * nr + i };
                 let Some(row) = rows.get(ix) else { break };
-                if j > 0 {
-                    line.resize(
-                        line.len() + step
-                            - width(
-                                &rows[if p.flags.contains(&b'x') {
-                                    ix - 1
-                                } else {
-                                    ix - nr
-                                }][0],
-                                locale,
-                            ),
-                        b' ',
-                    );
-                }
-                line.extend(&row[0]);
+                (&row[0], step)
+            };
+            // Only a following cell consumes the previous cell's padding.
+            let between = if table && j > 0 { output } else { b"" };
+            if line.len() + pad + between.len() + cell.len() > LIMIT {
+                return Err("padded column row exceeds 32 MiB".into());
             }
+            line.resize(line.len() + pad, b' ');
+            line.extend_from_slice(between);
+            line.extend_from_slice(cell);
+            pad = span - width(cell, locale);
         }
         line.push(10);
         write_fd(1, &line)?;
