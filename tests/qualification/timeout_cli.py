@@ -50,7 +50,12 @@ def delivery(cmd,env,foreground,action,sink):
         exited = bool(child.poll(1000))
         scope = not peer.poll(0) if foreground else bool(peer.poll(1000 if exited else 0))
         if sink=='nonblock':
-            task.wait()
+            # Group KILL can leave the reporter running after the monitor
+            # exits. Keep the pipe full until the last writer closes it.
+            closed = select.poll()
+            closed.register(reader,select.POLLHUP)
+            if not any(mask & select.POLLHUP for _,mask in closed.poll()):
+                raise RuntimeError('missing diagnostic pipe hangup')
         err = b'' if reader.closed else drain(reader,pad)
         got = task.wait(),task.stdout.read(),err,exited,scope
         return got==(status,b'',notice if sink=='drain' else b'',True,True),got
