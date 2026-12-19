@@ -549,6 +549,7 @@ for name,group in sorted(rows.items()):
         progress += ' + pinky avoided an implicit password database FIFO wait'
         race += ' + pinky kept the pinned account record during path replacement'
     if name in zone_cases.names:
+        fault += ' + malformed timezone fields produced the same result as UTC'
         progress += ' + skipped a localtime FIFO without a writer'
     if name in ('date','rustbox-env','rustbox-primitives'):
         race += ' + date read the pinned zone during replacement'

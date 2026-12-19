@@ -423,7 +423,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 563 distinct references on this candidate give 1,218 incomplete reviews.
+The `21ff8548` review checked 563 distinct references and rejected 1,218 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -486,7 +486,7 @@ four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 envi
 six native session dump, 12 uptime option and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 462 partial rows cover 11 [map index checks](#map-indices),
+The 462 partial rows on that build cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -504,7 +504,9 @@ incomplete inventories in 31 families, 69 have partial rows and 150 have
 no reviewed operations. The remaining 65 names have passing rows and open
 inventories. Of those, 57 use the shared help and version parser, seven
 are init aliases and one is `rust-init`.
-Historical fixture results remain separate.
+The reviewer now tracks 52 additional [local time inputs](#implicit-time-inputs)
+across 14 commands and their dispatchers. They remain open on all four
+dimensions. Historical fixture results remain separate.
 
 ### Terminal commands
 
@@ -1004,7 +1006,7 @@ All four decisions remain open for `cksum` and the SHA-2 names.
 ### Implicit time inputs
 
 Run [the timezone suite](zone_cli.py) with `--zone-inputs` in the
-disposable guest. The [reader](zone_cases.py) requires 64 results per
+disposable guest. The [reader](zone_cases.py) requires 248 results per
 installation, including each direct and dispatch route. Without `TZ`,
 a FIFO at `/etc/localtime` must have no reader. A nonblocking writer
 detects and releases an incorrect reader. Check UTC fallback against
@@ -1025,6 +1027,26 @@ FIFO at the same path must consume the supplied timestamp and finish at
 EOF. With a write lease on a regular zone file, replace the pathname
 and require a second reader to finish first. The original and new offsets
 produce 05:30 and 18:00 respectively at the same instant.
+
+At `21ff8548`, 528 timezone checks produced a wrong timestamp or
+calendar field across the four installations. The parser accepted
+out-of-range fields. For example, the minute field in `TST0:2147483647`
+wrapped during multiplication and turned midnight into 00:01.
+At `47981a5e` all 528 passed and the 464 controls stayed green.
+The changes affected `date`, `dir`, `du`, `find`, `ls`, `pinky`, `pr`, `stat`,
+`uptime`, `vdir` and `who`. The cases for `touch`, `cal` and `ncal` were
+controls. Every result must match its route and executable digest.
+
+Use the [Linux time field ranges](https://man7.org/linux/man-pages/man3/tzset.3.html).
+Standard and daylight offsets allow hours through 24. A transition
+time may use signed hours through 167. Minutes and seconds must be
+below 60. When no matching zone file exists, malformed specifications
+use Rustbox's UTC fallback. Compare output, status and diagnostics
+against a UTC invocation, bracket the live clock and check the workspace
+and session record. For `date`, also check exact civil timestamps for
+both offset signs at 24:59:59 and both signs of the transition limit.
+These checks assume a fixed environment and stable input bytes.
+A matching result can hide a change smaller than the command displays.
 
 ### Uptime
 

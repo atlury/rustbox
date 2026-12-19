@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-import advertised, primitive_cases, versions, help_replay, terminal_cases, users_cases, logname_cases, compression_cases, radix_cases
+import advertised, primitive_cases, versions, help_replay, terminal_cases, users_cases, zone_cases, logname_cases, compression_cases, radix_cases
 from installed_names import arches, inventory
 import lexical, standard_cli
 
@@ -691,6 +691,19 @@ def contracts(name,covered):
         live = 'userspath.session userspath.filterSession '
         stamp = 'dumppath.layout dumppath.timestamp dumppath.native '
         zone = 'zonepath.timezone zonepath.configBytes zonepath.regularInput zonepath.dateZone '
+        offsets = 'zonepath.hourLimits zonepath.offsetFields zonepath.offsetBound'
+        for group,commands in zone_cases.groups.items():
+            for command in commands.split():
+                routes = [(),('rustbox-primitives',)]
+                if group:
+                    routes.extend([('rustbox-'+group,),('rustbox-primitives','rustbox-'+group)])
+                for route in routes:
+                    first,*rest = (*route,command)
+                    if name==first:
+                        yield ' '.join((*rest,'local time input')),'Implicit time inputs',(
+                            ('open',zone+offsets),('open',zone+'userspath.replacement'),
+                            ('open',zone+offsets+' file-results.read_limited'),
+                            ('open',zone+'file-results.read_limited'))
         database = 'hostid.pin userspath.pinFile userspath.sessionInput userspath.size '
         pinned = 'catpath.source userspath.reopen userspath.replacement '
         confined = database+'userspath.loginRecords '

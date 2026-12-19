@@ -2617,9 +2617,19 @@ the colon parser shared by the ACL tools. Switching any one call to a
 stream read must fail its own witness. The exact graph checks bind the
 calls to their operands. The model does not validate account data.
 
-Both architectures check [nine theorems](ZonePath.lean.in) and reject
-26 mutations. These include admitting a FIFO, accepting failed metadata,
-switching the two modes and losing either buffer release. The check assumes
+For numeric zones the [projection](zone_path.py) reads the hour limits
+at the standard, daylight and transition calls. From the range checks
+it follows the compiled branches to rejection or the first multiply.
+For nonnegative fields supplied by the digit reader, the resulting
+magnitude cannot exceed 604,799 seconds. Both signs and the extra
+3,600 seconds for an implicit daylight offset fit a signed 32-bit value.
+This proof does not establish historical transition selection.
+
+Both architectures check [12 theorems](ZonePath.lean.in) and reject
+36 mutations. These include admitting a FIFO, accepting failed metadata,
+switching the two modes, losing either buffer release, bypassing
+individual field checks and substituting the offset bound at a transition.
+The check assumes
 kernel pin identity, stable descriptor ownership, returning metadata
 operations and the [session descriptor model](#session-listings).
 The [installed cases](../qualification/README.md#implicit-time-inputs)

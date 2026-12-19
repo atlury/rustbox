@@ -86,6 +86,13 @@ for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustb
         partial.add(tuple((prefix+op).split(' ',1)))
     name,*args = (prefix+'sleep').split()
     partial.add((name,' '.join((*args,'wait and cancellation'))))
+for family,commands in [('env','who uptime pinky find date'),('fs','stat ls dir vdir du touch'),
+                        ('text','pr'),('','cal ncal')]:
+    prefixes = ['', 'rustbox-primitives ']
+    if family:
+        prefixes.extend(['rustbox-'+family+' ','rustbox-primitives rustbox-'+family+' '])
+    partial.update(tuple((prefix+command+' local time input').split(' ',1))
+                   for prefix in prefixes for command in commands.split())
 for command in 'ls dir vdir getfacl setfacl chacl chown chgrp install ginstall chroot who pinky'.split():
     group = 'rustbox-env' if command in ('chroot','who','pinky') else 'rustbox-fs'
     operation = {'who':'-T group lookup','pinky':'-l account lookup'}.get(command,'account lookup')
@@ -185,7 +192,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1612 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=1664 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=866 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -234,7 +241,7 @@ with TemporaryDirectory() as tmp:
     controls.extend(('sanepath',claim) for claim in 'stty termState termios characters finished settings windows updates readOnly speed baudIndex'.split())
     controls.extend(('terminalpath',claim) for claim in (
         'console bytes clearCLI resetCLI resetFinish isolation stopped bound atomicSize rawState setTerm').split())
-    controls.extend(('zonepath',claim) for claim in ('accountInputs','configBytes'))
+    controls.extend(('zonepath',claim) for claim in ('accountInputs','configBytes','hourLimits','offsetFields','offsetBound'))
     controls.extend(('loadpath',claim) for claim in (
         'scan decimalPoint progress outputBound wholeDigit scaleDigit firstTwo truncate').split())
     controls.extend(('userspath',claim) for claim in (
