@@ -128,6 +128,10 @@ theorem row (width len : Nat) : len + (width-len) = max len width := by omega
 theorem who (users : Nat) :
     (List.range users).length = users := by simp
 
+theorem whoCount (mine same active : Bool) :
+    ((!mine || same) && active) = true ↔ (mine → same) ∧ active := by
+  cases mine <;> cases same <;> cases active <;> decide
+
 theorem whoArg (live user positive alive : Bool) (h : ¬live) :
     (live && user && positive && !alive) = false := by simp [h]
 

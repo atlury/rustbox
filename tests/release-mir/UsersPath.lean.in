@@ -24,7 +24,11 @@ def saveBoot (boot : Bool) (stamp : Int) : Option Int := @saveBoot@
 def infer (absent all requested mine available : Bool) : Trace := @infer@
 def request (n left right a m i : Nat) : Trace := @request@
 def tty (pair flag : Bool) : Trace := @terminal@
-def render (mine different quick active first : Bool) : Trace := @count@
+def whoLine (mine different : Bool) : Trace := @listing@
+def render (mine same active first : Bool) : Trace := @count@
+def quickPath (quick denied present failed broken : Bool) : Trace := @quick@
+def whoClock (idle short all users failed : Bool) : Trace := @whoClock@
+def pinkyClock (quick failed : Bool) : Trace := @pinkyClock@
 def source (zero one : Bool) : Trace := @source@
 def start (failed : Bool) : Trace := @visit@
 def recordResult (failed : Bool) : Trace := @records@
@@ -220,11 +224,29 @@ theorem whoOperands (n left right a m i : Nat) :
 theorem whoTerminal : ∀ pair flag, tty pair flag =
     if pair || flag then [.terminal] else [] := by decide
 
-theorem whoArg : ∀ mine different quick active first,
-    render mine different quick active first =
-    if mine && different then [] else if !quick then [.next] else
-    if active then (if first then [] else [.space]) ++ [.trim,.name,.save]
+theorem whoArg : ∀ mine different,
+    whoLine mine different = if mine && different then [] else [.next] := by decide
+
+theorem whoCount : ∀ mine same active first,
+    render mine same active first =
+    if (!mine || same) && active then (if first then [] else [.space]) ++ [.trim,.name,.save]
     else [] := by decide
+
+theorem whoQuick : ∀ quick denied present failed broken,
+    quickPath quick denied present failed broken =
+      if !quick then [.next] else
+      [.openDb] ++ (if denied then [.error] else
+        (if present then [.visit] else []) ++
+        (if present && failed then [.error] else [.name, if broken then .error else .count])) := by decide
+
+theorem whoIdle : ∀ idle short all users failed,
+    whoClock idle short all users failed =
+      if idle && !short && (all || users) then [.clock, if failed then .error else .next]
+      else [.next] := by decide
+
+theorem pinkyIdle : ∀ quick failed,
+    pinkyClock quick failed =
+      if quick then [.next] else [.clock, if failed then .error else .next] := by decide
 
 theorem who : whoResult true = [.error] ∧ whoResult false = [.next] := by decide
 theorem uptimeSource : (∀ zero one, operand zero one =

@@ -10,10 +10,14 @@ labels = options + ('marker literal missing named-missing extra directory empty 
           'passwd-short passwd-long passwd-replace tty-group count-group count-stat boot-stat boot-regular explicit-group '
           'users-fifo who-fifo who--q-fifo who--m-fifo who-am-i-fifo uptime-fifo pinky-fifo '
           'two-files bad-am bad-i mine am-i mine-count mine-no-tty mine-read '
+          'clock-quick clock-named clock-all clock-mine clock-late clock-sink '
+          'clock-plain clock-short clock-boot clock-idle clock-pinky clock-pinky-idle '
           'metadata padding named-padding padding-probe who-padding count-padding pinky-padding who-time who-boot who-minimum pinky-time uptime-padding '
           'users-probe who-probe uptime-probe count-probe denied archive-probe partial '
-          'late users-read who-read uptime-read pinky-read count-read').split()
-output = 'sink space middle newline named-replace live-replace named-fifo resume disconnect split truncate'.split()
+          'late users-read who-read uptime-read pinky-read count-read '
+          'count-live count-named count-names count-total count-end count-pair count-close-first '
+          'count-drain-first count-nonblock count-live-replace count-named-replace').split()
+output = 'sink space middle newline named-replace live-replace named-fifo resume disconnect split truncate count-split count-truncate'.split()
 dump = 'dump dump-short dump-read dump-write'.split()
 
 
@@ -65,13 +69,13 @@ def verify(sweep,binaries,name,label,cases):
         for mode in ('full','compact'):
             expected.append('BEGIN '+mode)
             digest = binaries[arch,mode,'rustbox-primitives']
-            if name=='uptime':
+            if name in ('users','uptime'):
                 path = sweep/'clock'/arch/mode/'rustbox-primitives'
                 if not path.is_file():
-                    sys.exit(f'incomplete uptime evidence {arch}')
+                    sys.exit(f'incomplete {label} evidence {arch}')
                 variant = hashlib.sha256(path.read_bytes()).hexdigest()
                 if variant==digest:
-                    sys.exit(f'incomplete uptime evidence {arch}')
+                    sys.exit(f'incomplete {label} evidence {arch}')
                 expected.append(f'CLOCK {arch} {mode} {variant}')
             count = 0
             for i,(entry,checks) in enumerate(cases):

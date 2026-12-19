@@ -747,14 +747,35 @@ def contracts(name,covered):
                                 ('open',zone+load+bounds+confined+report+progress))
                         continue
                     metadata = zone+'zonepath.accountInputs '
+                    if applet=='pinky':
+                        path += ' userspath.pinkyIdle'
+                        yield ' '.join((*rest,'-fq short listing')),'Session listings',(
+                            ('open',stamp+path),('open',zone+pinned),
+                            ('open',zone+database+path),('open',zone+database+progress))
                     if applet=='who':
                         if label=='live sessions':
-                            boot = stamp+scan+'userspath.who userspath.whoBoot userspath.whoFallback'
+                            boot = stamp+scan+'userspath.who userspath.whoBoot userspath.whoFallback userspath.whoIdle'
                             for source in ('-b live boot','-b named boot'):
                                 yield ' '.join((*rest,source)),'Session listings',(
                                     ('open',boot),('open',metadata+pinned),
                                     ('open',metadata+database+boot),('open',metadata+database+advance))
-                        path += ' userspath.whoOperands userspath.whoTerminal userspath.whoArg'
+                        if label in ('-q live sessions','-mq live count'):
+                            quick = 'userspath.whoOperands userspath.whoTerminal userspath.whoQuick userspath.whoCount '
+                            counts = [label] if label.startswith('-m') else [label,'--count named sessions','-qaH live count']
+                            for operation in counts:
+                                probe = '' if operation.startswith('--count') else live
+                                yield ' '.join((*rest,operation)),'Session listings',(
+                                    ('open',quick+scan+probe+'lognamepath.session'),
+                                    ('open',confined+pinned+'output.scheduledReplies'),
+                                    ('open',confined+quick+scan+probe+'file-results.write_all_sys_failure'),
+                                    ('open',confined+quick+progress))
+                            continue
+                        path += ' userspath.whoOperands userspath.whoTerminal userspath.whoArg userspath.whoIdle'
+                        if label=='live sessions':
+                            for request in ('-u idle time','-su short listing'):
+                                yield ' '.join((*rest,request)),'Session listings',(
+                                    ('open',stamp+path),('open',metadata+pinned),
+                                    ('open',metadata+database+path),('open',metadata+database+progress))
                         if label=='am i':
                             yield ' '.join((*rest,'invalid operand pair')),'Session listings',(
                                 ('open','userspath.whoOperands'+parse),('open',''),

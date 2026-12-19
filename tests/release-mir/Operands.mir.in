@@ -1656,7 +1656,7 @@ _263 = &mut _261; _262 = <Enumerate<core::slice::IterMut<'_, u8>> as Iterator>::
 _264 = discriminant(_262); switchInt(move _264) -> [0: bb285, 1: bb284, otherwise: bb6];
 _265 = copy (((_262 as Some).0: (usize, &mut u8)).0: usize); _266 = copy (((_262 as Some).0: (usize, &mut u8)).1: &mut u8); (*_266) = copy _265 as u8 (IntToInt); goto -> bb282;
 _267 = const false; _269 = copy _41; _268 = BitAnd(move _269, const 1_u32); switchInt(copy _268) -> [0: bb287, otherwise: bb286];
-_270 = [const 0_u8; 256]; _274 = const <static(DefId(0:8569 ~ rustbox_primitives[d92e]::ports::dd::ASCII_TO_EBCDIC))> as &[u8] (PointerCoercion(Unsize, Implicit)); _273 = core::slice::<impl [u8]>::iter(move _274) -> [return: bb288, unwind unreachable];
+_270 = [const 0_u8; 256]; _274 = const <static(DefId(0:8570 ~ rustbox_primitives[d92e]::ports::dd::ASCII_TO_EBCDIC))> as &[u8] (PointerCoercion(Unsize, Implicit)); _273 = core::slice::<impl [u8]>::iter(move _274) -> [return: bb288, unwind unreachable];
 goto -> bb302;
 _272 = <core::slice::Iter<'_, u8> as Iterator>::enumerate(move _273) -> [return: bb289, unwind unreachable];
 _271 = <Enumerate<core::slice::Iter<'_, u8>> as IntoIterator>::into_iter(move _272) -> [return: bb290, unwind unreachable];
@@ -1695,7 +1695,7 @@ _319 = &mut _255; _318 = <&mut [u8; 256] as IntoIterator>::into_iter(move _319) 
 _320 = move _318; goto -> bb323;
 _322 = &mut _320; _321 = <core::slice::IterMut<'_, u8> as Iterator>::next(move _322) -> [return: bb324, unwind unreachable];
 _323 = discriminant(_321); switchInt(move _323) -> [0: bb326, 1: bb325, otherwise: bb6];
-_324 = copy ((_321 as Some).0: &mut u8); _326 = const <static(DefId(0:8569 ~ rustbox_primitives[d92e]::ports::dd::ASCII_TO_EBCDIC))>; _328 = copy (*_324); _327 = move _328 as usize (IntToInt); _329 = Lt(copy _327, const 256_usize); assert(move _329, "index out of bounds: the length is {} but the index is {}", const 256_usize, copy _327) -> [success: bb327, unwind unreachable];
+_324 = copy ((_321 as Some).0: &mut u8); _326 = const <static(DefId(0:8570 ~ rustbox_primitives[d92e]::ports::dd::ASCII_TO_EBCDIC))>; _328 = copy (*_324); _327 = move _328 as usize (IntToInt); _329 = Lt(copy _327, const 256_usize); assert(move _329, "index out of bounds: the length is {} but the index is {}", const 256_usize, copy _327) -> [success: bb327, unwind unreachable];
 _341 = const 37_u8; _342 = const 64_u8; _267 = const true; goto -> bb340;
 _325 = copy (*_326)[_327]; (*_324) = move _325; goto -> bb323;
 _331 = copy _41; _330 = BitAnd(move _331, const 4_u32); switchInt(copy _330) -> [0: bb338, otherwise: bb329];

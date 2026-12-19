@@ -230,6 +230,12 @@ with TemporaryDirectory() as tmp:
                 (root/item.name).symlink_to(item)
         source = (sweep/log).read_text()
         for marker in ('USERS '+arch+' compact 1 rustbox-env ','USERS '+arch+' full 3 rustbox-primitives ',
+                       'CLOCK '+arch+' full ','users 0-clock-quick pass','users 3-clock-named pass',
+                       'users 2-clock-mine pass','users 1-clock-boot pass','users 0-clock-idle pass',
+                       'users 3-clock-pinky pass','users 1-clock-pinky-idle pass','users 2-clock-short pass',
+                       'users 1-count-live-replace pass','users 2-count-named-replace pass',
+                       'users 3-count-close-first pass','users 0-count-nonblock pass','users 2-count-total pass',
+                       'users 1-count-split pass','users 3-count-truncate pass',
                        'users 1-literal pass','users 0-help-sink pass','users 2-diagnostic-close-first pass',
                        'users 3-named-replace pass','users 0-users-fifo pass','users 1-who-fifo pass',
                        'users 2-who--q-fifo pass','users 3-who--m-fifo pass','users 0-who-am-i-fifo pass',

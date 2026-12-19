@@ -81,6 +81,8 @@ for fmt in 'base32 base32hex base64 base64url base16 base2lsbf base2msbf z85 bas
                 partial.add((entry,' '.join((*rest,fmt,op))))
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
     for op in ('who live sessions','who -q live sessions','who -m live sessions','who am i',
+               'who --count named sessions','who -qaH live count','who -u idle time','who -su short listing',
+               'pinky -fq short listing',
                'who -mq live count','who invalid operand pair','who -b live boot','who -b named boot','uptime live session count',
                'uptime named session file','pinky short listing'):
         partial.add(tuple((prefix+op).split(' ',1)))
@@ -192,7 +194,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1664 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=1684 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=866 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -246,6 +248,7 @@ with TemporaryDirectory() as tmp:
         'scan decimalPoint progress outputBound wholeDigit scaleDigit firstTwo truncate').split())
     controls.extend(('userspath',claim) for claim in (
         'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '
+        'whoQuick whoCount whoIdle pinkyIdle '
         'uptimeOptions uptimeWall wallTime clock cvResult boottime uptimeSource bootSeconds showElapsed badElapsed uptimeDuration '
         'uptimeAverage uptimeFinish delimiterBound hms elapsedFields loadFields reportFields reportLayout '
         'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())

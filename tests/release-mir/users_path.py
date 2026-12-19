@@ -26,40 +26,59 @@ def framing(code,callback):
                       {15:'[.advance]',callback:'[.visit]'}))
 
 
-def who_paths(code,row):
+def who_paths(code,row,count,pinky):
     # The slice pattern checks arity and both lengths before indexing.
     require('extra operand' in code[15][-1] and '::Err(' in code[26][0],True)
-    require(code[23][:3],['_23 = const sessions::UTMP;','_181 = const true;','_182 = const true;'])
-    require(code[24][-3:-1],['_181 = const false;','_182 = const false;'])
-    require(code[25][:3],['_23 = const sessions::UTMP;','_181 = const true;','_182 = const false;'])
+    require(code[23][:3],['_23 = const sessions::UTMP;','_193 = const true;','_194 = const true;'])
+    require(code[24][-3:-1],['_193 = const false;','_194 = const false;'])
+    require(code[25][:3],['_23 = const sessions::UTMP;','_193 = const true;','_194 = const false;'])
     tests = {}
     for pc,key in zip((14,*range(16,23)),('n','n','n','left','right','a','m','i')):
         tag, = map(int,re.findall(r'(\d+): bb',code[pc][-1]))
         tests[pc] = (f'{key} = {tag}',tag,tag+1)
     require('const (109_u8,)' in code[59][-1] and '::input_terminal(' in code[62][-1],True)
-    require('(_2.5: &[u8])' in row[1][1] and '::Some(copy _144)' in row[1][2],True)
-    require('as PartialEq>::ne(move _143, move _5)' in row[1][-1],True)
-    require('const (113_u8,)' in row[5][-1] and '::user_session(' in row[7][-1],True)
-    require('::trim_ascii_end(' in row[12][-1] and '::extend::' in row[13][-1],True)
-    require('Add(copy (*_151), const 1_usize)' in row[14][-2],True)
-    require('Option::<i64>::None' in code[90][0],True)
-    require('_112 = &mut _82;' in code[98] and 'boot: copy _112' in ' '.join(code[98]),True)
-    require(row[17][0],'_15 = copy (_2.1: i64);')
-    require('Option::<i64>::Some(copy _15)' in row[28][0] and '((*_1).11:' in row[28][1],True)
-    require(row[28][2],'(*_158) = move _66;')
-    require(code[133][0],'_153 = &_82;')
-    require('::is_none(move _153)' in code[133][-1] and '::insert(' in code[146][-1],True)
-    require('const (98_u8,)' in code[136][-1] and 'discriminant(_73)' in code[140][0],True)
+    require('(_2.5: &[u8])' in row[1][1] and '::Some(copy _140)' in row[1][2],True)
+    require('as PartialEq>::ne(move _139, move _5)' in row[1][-1],True)
+    require('Option::<i64>::None' in code[129][0],True)
+    require('_148 = &mut _122;' in code[136] and 'boot: copy _148' in ' '.join(code[136]),True)
+    require(row[5][0],'_8 = copy (_2.1: i64);')
+    require('Option::<i64>::Some(copy _8)' in row[16][0] and '((*_1).9:' in row[16][1],True)
+    require(row[16][2],'(*_147) = move _62;')
+    require(code[150][0],'_165 = &_122;')
+    require('::is_none(move _165)' in code[150][-1] and '::insert(' in code[163][-1],True)
+    require('const (98_u8,)' in code[153][-1] and 'discriminant(_113)' in code[157][0],True)
+    require('const (113_u8,)' in code[68][-1] and 'login_records(move _23, copy _193)' in code[71][-1],True)
+    require('(_2.5: &[u8])' in count[1][1] and 'as PartialEq>::eq(move _14, move _5)' in count[1][-1],True)
+    require('::user_session(' in count[4][-1] and 'const 32_u8' in count[7][-1],True)
+    require('::trim_ascii_end(' in count[9][-1] and '::extend::' in count[10][-1],True)
+    require('Add(copy (*_21), const 1_usize)' in count[11][-2],True)
+    require(all('::from_residual(' in code[i][-1] for i in (75,82,90,115)),True)
+    require(all('write_fd(const 1_i32,' in code[i][-1] for i in (86,96)),True)
+    require('::confine(' in code[98][-1],True)
+    require('(_35.1: bool)' in code[104][0] and '(_35.2: bool)' in code[105][0],True)
+    require('const (97_u8,)' in code[27][-1] and 'const (117_u8,)' in code[107][-1],True)
+    require('const (113_u8,)' in pinky[27][-1] and pinky[28][0]=='_31 = Not(move _32);',True)
+    require('::from_residual(' in pinky[56][-1],True)
+    for body,pc in ((code,110),(pinky,51)):
+        require([i for i,b in enumerate(body) if '::wall_time(' in b[-1]],[pc])
     return dict(
-                saveBoot=project(row,{22:('boot',2,0)},{},22,{28:'some stamp',151:'none'}),
-                infer=project(code,{134:'absent',135:'all',137:'requested',139:'mine',140:'available'},
-                              {146:'save'},133,{151:'[]'}),
+                saveBoot=project(row,{10:('boot',2,0)},{},10,{16:'some stamp',140:'none'}),
+                infer=project(code,{151:'absent',152:'all',154:'requested',156:'mine',157:'available'},
+                              {163:'save'},150,{168:'[]'}),
+                whoClock=project(code,{104:'idle',105:'short',106:'all',108:'users',113:'failed'},
+                                 {110:'clock'},104,{115:'[.error]',119:'[.next]'}),
+                pinkyClock=project(pinky,{50:'(!quick)',54:'failed'},{51:'clock'},50,
+                                   {56:'[.error]',59:'[.next]'}),
+                quick=project(code,{69:'quick',73:'denied',74:'present',80:'failed',88:'broken'},
+                              {71:'openDb',78:'visit',86:'name',96:'count'},69,
+                              {98:'[.next]',75:'[.error]',82:'[.error]',90:'[.error]',97:'[]'}),
                 request=project(code,tests,{},14,
                     {23:'[.mine]',24:'[.file]',25:'[.live]',26:'[.error]'}),
                 terminal=project(code,{57:'pair',61:None},{62:'terminal'},57,{66:'[]'},
                                  writes={58:'true',59:'flag'}),
-                count=project(row,{0:'mine',2:'different',6:'quick',8:'active',9:('first',0,1)},
-                              {10:'space',12:'trim',13:'name',14:'save'},0,{17:'[.next]'}))
+                listing=project(row,{0:'mine',2:'different'},{},0,{5:'[.next]'}),
+                count=project(count,{0:'mine',2:'same',5:'active',6:('first',0,1)},
+                              {7:'space',9:'trim',10:'name',11:'save'}))
 
 
 def options(code):
@@ -242,16 +261,16 @@ def extract(c):
         code = c[name]
         require('::from_residual(' in code[pc+2][-1],True)
         return project(code,{pc:'failed'},{pc+2:'error'},pc,{pc+1:'[.next]'})
-    for name,pc,flag in [('who',105,'move _181'),('uptime',57,'copy _17')]:
+    for name,pc,flag in [('who',78,'move _193'),('who',143,'move _193'),('uptime',57,'copy _17')]:
         require('visit::<' in c[name][pc][-1] and ', '+flag+', move' in c[name][pc][-1],True)
-    require('visit::<' in c['pinky'][85][-1] and 'const false' in c['pinky'][85][-1],True)
+    require('visit::<' in c['pinky'][88][-1] and 'const false' in c['pinky'][88][-1],True)
     require('_0 = records::<' in c['dump'][29][-1],True)
     require('::from_residual(' in c['dump'][30][-1],True)
     write, = [i for i,b in enumerate(c['dumpArg']) if '_0 = rustbox_sys::write_fd(' in b[-1]]
     fd, = re.findall(r'const (\d+)_i32',c['dumpArg'][write][-1])
 
-    require('session_input(move _23, copy _181)' in c['who'][98][-1],True)
-    require('session_input(const sessions::UTMP, const true)' in c['pinky'][78][-1],True)
+    require('session_input(move _23, copy _193)' in c['who'][136][-1],True)
+    require('session_input(const sessions::UTMP, const true)' in c['pinky'][81][-1],True)
     require('login_records(move _22, copy _17)' in c['uptime'][50][-1],True)
     db,login = c['sessionInput'],c['loginRecords']
     require('database_input(move _1, copy _2,' in db[0][-1],True)
@@ -283,7 +302,7 @@ def extract(c):
     require('const b"\\n"' in p[52][0] and 'const b" "' in p[53][0],True)
     require(p[57][-1],'goto -> bb41;')
     return dict(pad=pad,step=step,**framing(c['records'],callback),
-        **who_paths(c['who'],c['whoArg']),
+        **who_paths(c['who'],c['whoArg'],c['whoCount'],c['pinky']),
         **clocks(c),**time_fields(c),**report_text(c['uptime']),**uptime_paths(c),
         pinflags=pinflags,flags=flags,mask=mask,kind=kind,
         metadata=project(stat,{11:'failed'},{9:'stat',13:'error',16:'next'},9),
@@ -295,7 +314,7 @@ def extract(c):
         entry=options(p),
         visit=project(c['visit'],{2:'failed'},{4:'visit',5:'error'},2),
         records=propagate('records',callback+2),
-        who=propagate('who',107),uptime=propagate('uptime',59),pinky=propagate('pinky',87),
+        who=propagate('who',145),uptime=propagate('uptime',59),pinky=propagate('pinky',90),
         dump=project(c['dump'],{28:'failed'},{29:'visit',30:'error'},28),
         dumpFd=fd,
         probe=project(probe,{0:0,3:('success',0,1)},{4:'found'},0,{6:reply}),
@@ -312,7 +331,7 @@ def extract(c):
 
 def validate(arch,files,out):
     inputs = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn users(' in p.read_text()]
-    names = {'users','records','who','whoArg','uptime','uptimeArg','pinky','dump','dumpArg'}
+    names = {'users','records','who','whoArg','whoCount','uptime','uptimeArg','pinky','dump','dumpArg'}
     code,hits = group(inputs,arch,'ConsoleTools',len(names),__name__,names.__contains__)
     more,closures = group(inputs+[p for p in files if p.name.startswith(('rustbox_sys-','rustbox_primitive_core-'))],None,'UsersPath',13,__name__)
     platform = {'session','pinFile','size','reopen','clock'}
@@ -373,11 +392,11 @@ changes = (
     ('boottime',2,'7_i32','0_i32','bootId = 7'),
     ('boottime',5,'1: bb8','1: bb7','readBoot true = [.clock,.error]'),
     ('boottime',5,'0: bb7','0: bb8','readBoot false = [.clock,.initialized,.done]'),
-    ('whoArg',22,'2: bb28','2: bb151','saveBoot true (-2^63) = some (-2^63)'),
-    ('who',134,'bb150','bb135','infer false true false false true = []'),
-    ('who',134,'bb135','bb150','infer true false true false true = [.save]'),
-    ('who',139,'bb151','bb140','infer true true false true true = []'),
-    ('who',140,'bb151','bb141','infer true true false false false = []'),
+    ('whoArg',10,'2: bb16','2: bb140','saveBoot true (-2^63) = some (-2^63)'),
+    ('who',151,'bb167','bb152','infer false true false false true = []'),
+    ('who',151,'bb152','bb167','infer true false true false true = [.save]'),
+    ('who',156,'bb168','bb157','infer true true false true true = []'),
+    ('who',157,'bb168','bb158','infer true true false false false = []'),
     ('who',17,'bb18','bb15','request 2 2 1 97 109 105 = [.mine]'),
     ('who',18,'bb15','bb19','request 2 3 1 97 109 105 = [.error]'),
     ('who',19,'bb15','bb20','request 2 2 2 97 109 105 = [.error]'),
@@ -386,11 +405,24 @@ changes = (
     ('who',22,'105: bb23','106: bb23','request 2 2 1 97 109 105 = [.mine]'),
     ('who',57,'bb58','bb59','tty true false = [.terminal]'),
     ('who',61,'bb62','bb65','tty false true = [.terminal]'),
-    ('whoArg',0,'bb1','bb5','render true true true true true = []'),
-    ('whoArg',2,'bb3','bb4','render true true false true true = []'),
-    ('whoArg',2,'bb4','bb3','render true false true true true = [.trim,.name,.save]'),
-    ('whoArg',8,'bb15','bb9','render false true true false true = []'),
-    ('whoArg',9,'bb10','bb11','render false true true true false = [.space,.trim,.name,.save]'),
+    ('whoArg',0,'bb1','bb5','whoLine true true = []'),
+    ('whoArg',2,'bb3','bb4','whoLine true true = []'),
+    ('whoArg',2,'bb4','bb3','whoLine true false = [.next]'),
+    ('whoCount',0,'bb1','bb4','render true false true true = []'),
+    ('whoCount',2,'bb13','bb3','render true false true true = []'),
+    ('whoCount',5,'bb12','bb6','render false true false true = []'),
+    ('whoCount',6,'bb7','bb8','render false true true false = [.space,.trim,.name,.save]'),
+    ('who',69,'bb70','bb98','quickPath true true false false false = [.openDb,.error]'),
+    ('who',74,'bb78','bb77','quickPath true false true true false = [.openDb,.visit,.error]'),
+    ('who',80,'bb82','bb81','quickPath true false true true false = [.openDb,.visit,.error]'),
+    ('who',88,'bb90','bb89','quickPath true false false false true = [.openDb,.name,.error]'),
+    ('who',104,'bb118','bb105','whoClock false false true true true = [.next]'),
+    ('who',105,'bb118','bb106','whoClock true true false true true = [.next]'),
+    ('who',106,'bb110','bb107','whoClock true false true false true = [.clock,.error]'),
+    ('who',108,'bb117','bb109','whoClock true false false false true = [.next]'),
+    ('who',113,'bb115','bb114','whoClock true false false true true = [.clock,.error]'),
+    ('pinky',50,'bb58','bb51','pinkyClock true true = [.next]'),
+    ('pinky',54,'bb56','bb55','pinkyClock false true = [.clock,.error]'),
     ('pinFile',9,'2621440_i32','524288_i32','pinFlags = 2621440'),
     ('size',11,'bb13','bb12','metadata true = [.stat,.error]'),
     ('size',(12,-2),'32768_u32','4096_u32','regular 4096 = false'),
@@ -418,7 +450,7 @@ changes = (
     ('records',8,'bb15','bb11','frame 0 1 false = [.read,.advance]'),
     ('records',11,'bb12','bb14','frame 1 0 false = [.read,.truncated]'),
     ('records',11,'bb14','bb12','frame 0 0 false = [.read,.done]'),
-    ('pinky',87,'bb89','bb88','pinkyResult true = [.error]'),
+    ('pinky',90,'bb92','bb91','pinkyResult true = [.error]'),
     ('dump',28,'bb30','bb29','dumpStart true = [.error]'),
     ('nonSpace',(0,1),'32_u8','9_u8','keep 32 = false'),
     ('endIndex',(0,0),'1_usize','0_usize','endPos 31 = 32'),
@@ -429,7 +461,7 @@ changes = (
     ('filterSession',9,'bb12','bb15','choose true true false true = [.probe,.trim,.save]'),
     ('filterSession',7,'bb10','bb9','gate true true false true true = [.probe,.error]'),
     ('visit',2,'bb5','bb4','start true = [.error]'),
-    ('who',107,'bb109','bb108','whoResult true = [.error]'),
+    ('who',145,'bb147','bb146','whoResult true = [.error]'),
     ('uptime',2,'1: bb5','1: bb4','upOptions true false false = [.parse,.error]'),
     ('uptime',8,'1: bb10','1: bb9','upOptions false true false = [.parse,.info,.error]'),
     ('uptime',9,'bb12','bb13','upOptions false false true = [.parse,.info,.done]'),

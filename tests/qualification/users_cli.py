@@ -9,6 +9,8 @@ from standard_cli import fail_call
 def check(stage,workspace,files,snapshot,record,env):
     arch = os.uname().machine
     size = {'aarch64':400,'x86_64':384}[arch]
+    fixture = Path('/clock-'+stage.parts[1])
+    print('CLOCK',arch,stage.parts[1],hashlib.sha256(fixture.read_bytes()).hexdigest())
     db = Path('/var/run/utmp')
     db.parent.mkdir(parents=True,exist_ok=True)
     if os.path.lexists(db):
@@ -55,7 +57,7 @@ def check(stage,workspace,files,snapshot,record,env):
                             owned.callback(db.unlink)
                             f.write(data)
                         inode = db.stat().st_ino
-                    p = subprocess.run([*command,*args],env=env,timeout=5,stdin=opts.pop('stdin',subprocess.DEVNULL),
+                    p = subprocess.run([*command,*args],env=opts.pop('env',env),timeout=5,stdin=opts.pop('stdin',subprocess.DEVNULL),
                                        stdout=opts.pop('stdout',subprocess.PIPE),stderr=subprocess.PIPE,**opts)
                     got = p.returncode,p.stdout or b'',p.stderr
                     intact = (not db.exists() if data is None else
@@ -148,6 +150,26 @@ def check(stage,workspace,files,snapshot,record,env):
             test('mine-no-tty',rows,args=['-m'],command=who)
             test('mine-read',rows+b'x',error=short,args=['-m'],command=who,stdin=slave)
 
+            # Only an idle column needs the current time. Record timestamps
+            # and session counts must still work if CLOCK_REALTIME fails.
+            def clock(label,data,output=b'',*,args=(),command=who,**opts):
+                test('clock-'+label,data,output,args=args,command=command,env=dict(env,TEST_CLOCK='w'),
+                     executable=fixture,**opts)
+            person = row(b'amy',line=b'pts/zz')
+            names = b'amy\n# users=1\n'
+            clock('quick',person,names,args=['-q'])
+            clock('named',mixed,b'amy gone\n# users=2\n',args=['--count',db])
+            clock('all',person,names,args=['-qaH'])
+            clock('mine',rows,names,args=['-mq'],stdin=slave)
+            clock('late',person+b'x',args=['-q'],error=short)
+            clock('sink',person,args=['-q'],stdout=full,error=b'write: Linux errno 28\n')
+            clock('plain',person,b'amy      pts/zz       Jan  1 00:00\n')
+            clock('short',person,b'amy      pts/zz       Jan  1 00:00\n',args=['-su'])
+            clock('boot',row(kind=2),b'         system boot  Jan  1 00:00\n',args=['-b',db])
+            clock('idle',person,args=['-u'],error=b'cannot read clock\n')
+            clock('pinky',person,b'amy      ?pts/zz   Jan  1 00:00\n',args=['-fq'],command=invoke('pinky'))
+            clock('pinky-idle',person,args=['-f'],command=invoke('pinky'),error=b'cannot read clock\n')
+
             blank = row(b' '*32)+row(b'  ')+row(b'\t\r\n\f')
             padding = blank+row(b'amy')+row(b'zed  ')
             test('metadata',row(),error=b'fstat: Linux errno 5\n',
@@ -195,6 +217,31 @@ def check(stage,workspace,files,snapshot,record,env):
             for name in ('users','who','uptime','pinky'):
                 test(name+'-read',row()+b'x',error=io_error,command=invoke(name),preexec_fn=fail_tail)
             test('count-read',row()+b'x',error=io_error,command=invoke('who'),args=['-q'],preexec_fn=fail_tail)
+            quick = [*who,'-q']
+            live = b'zed amy amy live era\n# users=5\n'
+            archive = b'zed amy amy gone live era\n# users=6\n'
+            test('count-live',sessions,live,command=quick)
+            test('count-named',sessions,archive,command=quick,args=['--','-old'],preexec_fn=probe)
+            def limited(label,length,data,expected,**opts):
+                def limit():
+                    signal.signal(signal.SIGXFSZ,signal.SIG_IGN)
+                    resource.setrlimit(resource.RLIMIT_FSIZE,(length,length))
+                with tempfile.TemporaryFile() as prefix:
+                    test(label,data,error=b'write: Linux errno 27\n',stdout=prefix,preexec_fn=limit,**opts)
+                    prefix.seek(0)
+                    if prefix.read()!=expected[:length]:
+                        raise ValueError(('wrong prefix before failed output',label))
+
+            for label,length in (('names',1),('total',archive.index(b'\n')),('end',len(archive)-1)):
+                limited('count-'+label,length,None,archive,command=quick,args=['--','-old'])
+            for order,n in zip(boundary.schedules(True),(28,32,32,11),strict=True):
+                peer,bad = boundary.paired([*quick,'--','-old'],b'',env,1,True,order)
+                ok = peer==[0,archive,b''] and bad==[1,b'',f'write: Linux errno {n}\n'.encode()]
+                report('count-'+order,ok,(peer,bad))
+            for label,args,want in (('live',quick,live),('named',quick+[db],archive)):
+                with boundary.input_fixture(db,sessions):
+                    ok,detail = boundary.pinned_replacement(args,env,db,row(b'peer'),want,b'peer\n# users=1\n')
+                report('count-'+label+'-replace',ok,detail)
             if 'rustbox-env' not in route:
                 line = (b'[7] [00000] [    ] [tess    ] [            ] [                    ] '
                         b'[0.0.0.0        ] [1970-01-01T00:00:00,000000+00:00]\n')
@@ -206,16 +253,7 @@ def check(stage,workspace,files,snapshot,record,env):
                      command=dump,args=[db],stdout=full,preexec_fn=fail_tail)
             test('sink',sessions,error=b'write: Linux errno 28\n',stdout=full)
             for label,length in (('space',3),('middle',5),('newline',7)):
-                def limit():
-                    signal.signal(signal.SIGXFSZ,signal.SIG_IGN)
-                    resource.setrlimit(resource.RLIMIT_FSIZE,(length,length))
-
-                with tempfile.TemporaryFile() as prefix:
-                    test(label,row(b'zed')+row(b'amy'),error=b'write: Linux errno 27\n',
-                         stdout=prefix,preexec_fn=limit,args=[db])
-                    prefix.seek(0)
-                    if prefix.read()!=b'amy zed\n'[:length]:
-                        raise ValueError('wrong prefix before failed output')
+                limited(label,length,row(b'zed')+row(b'amy'),b'amy zed\n',args=[db])
 
             with tempfile.TemporaryDirectory(dir=db.parent) as tmp:
                 named = Path(tmp)/'records'
@@ -279,13 +317,15 @@ def check(stage,workspace,files,snapshot,record,env):
                     ok = got==want and other==(0,b'next\n',b'') and db.read_bytes()==row(b'next')
                     record('users',f'{i}-{label}',ok and snapshot()==before,(got,want,other))
 
-            for label in ('split','truncate'):
-                with boundary.deadline(cmd) as held:
+            for label in ('split','truncate','count-split','count-truncate'):
+                counting = label.startswith('count-')
+                reader_cmd = quick if counting else cmd
+                with boundary.deadline(reader_cmd) as held:
                     reader,writer = boundary.pipe(held)
                     first = row(b'zed')+row(b'amy')[:57]
                     if writer.write(first)!=len(first):
                         raise ValueError('short fixture write')
-                    task = held.enter_context(subprocess.Popen([*cmd,'/proc/self/fd/0'],env=env,stdin=reader,
+                    task = held.enter_context(subprocess.Popen([*reader_cmd,'/proc/self/fd/0'],env=env,stdin=reader,
                                                                stdout=subprocess.PIPE,stderr=subprocess.PIPE))
                     held.callback(task.kill)
                     reader.close()
@@ -294,20 +334,20 @@ def check(stage,workspace,files,snapshot,record,env):
                         if task.poll() is not None:
                             raise ValueError((task.returncode,task.communicate()))
                         time.sleep(.001)
-                    peer = subprocess.run([*cmd,'archive'],env=env,capture_output=True,timeout=4)
+                    peer = subprocess.run([*reader_cmd,'archive'],env=env,capture_output=True,timeout=4)
                     if buffered(task.stdout) or buffered(task.stderr) or not boundary.waiting(task.pid,call,0):
                         raise ValueError('reader emitted early or left its wait')
-                    if label=='split':
+                    if label.endswith('split'):
                         if writer.write(row(b'amy')[57:])!=size-57:
                             raise ValueError('short fixture completion')
-                        want = 0,b'amy zed\n',b''
+                        want = 0,b'zed amy\n# users=2\n' if counting else b'amy zed\n',b''
                     else:
                         want = 1,b'',short
                     writer.close()
                     out,err = task.communicate(timeout=4)
                     got = task.returncode,out,err
                     other = peer.returncode,peer.stdout,peer.stderr
-                    ok = got==want and other==(0,b'next\n',b'')
+                    ok = got==want and other==(0,b'next\n# users=1\n' if counting else b'next\n',b'')
                     record('users',f'{i}-{label}',ok and snapshot()==before,(got,want,other))
 
 

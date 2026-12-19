@@ -544,8 +544,12 @@ for name,group in sorted(rows.items()):
     if name in users_cases.account_names or name in ('rustbox-fs','rustbox-env','rustbox-primitives'):
         progress += ' + account lookups rejected passwd and group FIFOs without a writer'
     if name in ('who','rustbox-env','rustbox-primitives'):
+        race += ' + who counts followed pinned live and named databases across replacement'
+        fault += ' + who counts preserved write prefixes and handled clock failure in a test relink'
+        progress += ' + independent who counts completed across split records and blocked output'
         progress += ' + who avoided implicit group and boot-time FIFO waits'
     if name in ('pinky','rustbox-env','rustbox-primitives'):
+        fault += ' + pinky skipped the failed clock for -fq and diagnosed it for -f in a test relink'
         progress += ' + pinky avoided an implicit password database FIFO wait'
         race += ' + pinky kept the pinned account record during path replacement'
     if name in zone_cases.names:

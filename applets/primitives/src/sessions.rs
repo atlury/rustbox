@@ -224,7 +224,11 @@ pub fn pinky(args: &[&[u8]]) -> Result<(), String> {
     }
     let sys = Sys::confine(Access::NamedInputs)?;
     let zone = local_zone(&sys);
-    let now = Sys::wall_time().map_err(|_| "cannot read clock")?.0;
+    let now = if idle {
+        Some(Sys::wall_time().map_err(|_| "cannot read clock")?.0)
+    } else {
+        None
+    };
     let devices = LoginDevices::pin();
     let mut rows = Vec::new();
     if !f(b'f') {
@@ -267,7 +271,7 @@ pub fn pinky(args: &[&[u8]]) -> Result<(), String> {
             line.push(b' ');
             line.push(meta.map_or(b'?', |(m, _, _)| if m & 0o020 != 0 { b' ' } else { b'*' }));
             col(&mut line, r.line, 8);
-            if idle {
+            if let Some(now) = now {
                 line.push(b' ');
                 let t = match meta {
                     Some((_, _, t)) if t != 0 => {
@@ -407,9 +411,30 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
     let mine = mine || f(b'm');
     let tty = if mine { Sys::input_terminal().ok() } else { None };
     let line = tty.as_deref().and_then(|t| t.strip_prefix(b"/dev/"));
+    if f(b'q') {
+        let mut count = 0usize;
+        let mut names = Vec::new();
+        if let Some(db) = stream::login_records(name, live)? {
+            visit(&db, live, |r| {
+                if (!mine || line == Some(r.line)) && r.user_session() {
+                    if count != 0 {
+                        names.push(b' ');
+                    }
+                    names.extend(r.user.trim_ascii_end());
+                    count += 1;
+                }
+            })?;
+        }
+        write_fd(1, &names)?;
+        return write_fd(1, format!("\n# users={count}\n").as_bytes());
+    }
     let sys = Sys::confine(Access::NamedInputs)?;
     let zone = local_zone(&sys);
-    let now = Sys::wall_time().map_err(|_| "cannot read clock")?.0;
+    let now = if settings.idle && !settings.short && (all || f(b'u')) {
+        Some(Sys::wall_time().map_err(|_| "cannot read clock")?.0)
+    } else {
+        None
+    };
     let inferred_boot = if live {
         Sys::config_bytes(b"/proc/stat").ok().and_then(|data| {
             data.split(|&c| c == b'\n').find_map(|l| {
@@ -428,8 +453,6 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
         .and_then(|data| lookup_group_by_name(&data, b"tty"));
     let mut boot = None;
     let mut rows = Vec::new();
-    let mut count = 0usize;
-    let mut names = Vec::new();
     if f(b'H') {
         rows.push(settings.row(
             b"NAME", b' ', b"LINE", b"TIME", b"IDLE", b"PID", b"COMMENT", b"EXIT", b"",
@@ -437,16 +460,6 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
     }
     let mut render = |r: Record| {
         if mine && line != Some(r.line) {
-            return;
-        }
-        if f(b'q') {
-            if r.user_session() {
-                if count != 0 {
-                    names.push(b' ');
-                }
-                names.extend(r.user.trim_ascii_end());
-                count += 1;
-            }
             return;
         }
         let when = timestamp(r.time, &zone);
@@ -461,8 +474,8 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
                         b'-'
                     }
                 });
-                let idle = match meta {
-                    Some((_, _, t)) if t != 0 => {
+                let idle = match (now, meta) {
+                    (Some(now), Some((_, _, t))) if t != 0 => {
                         let d = now.saturating_sub(t);
                         if matches!(boot, Some(start) if t <= start) || d < 0 || d >= 86400 {
                             " old ".into()
@@ -543,11 +556,6 @@ pub fn who(args: &[&[u8]]) -> Result<(), String> {
     };
     if let Some(db) = stream::session_input(name, live)? {
         visit(&db, live, &mut render)?;
-    }
-    if f(b'q') {
-        stream::confine(&[])?;
-        write_fd(1, &names)?;
-        return write_fd(1, format!("\n# users={count}\n").as_bytes());
     }
     if boot.is_none()
         && (all || f(b'b'))

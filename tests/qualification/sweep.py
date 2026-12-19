@@ -70,7 +70,8 @@ def invoke(script,*args):
 
 
 def supplemental(arch,suite):
-    if suite=='uptime':
+    clocks = suite in ('users','uptime')
+    if clocks and not (out/'clock'/arch).exists():
         import clock_link
         for mode in profiles:
             src = stage/arch/mode/'usr/bin/rustbox-primitives'
@@ -78,7 +79,7 @@ def supplemental(arch,suite):
             clock_link.build(arch,mode,src,build,out/'clock'/arch)
     def setup(*args):
         prepare(*args,suite=suite)
-        if suite=='uptime':
+        if clocks:
             for mode in profiles:
                 shutil.copy(out/'clock'/arch/mode/'rustbox-primitives',args[0]/('clock-'+mode))
     with tempfile.TemporaryDirectory(dir=out) as tmp:

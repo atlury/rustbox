@@ -62,7 +62,7 @@ def extract(c):
 
 
 # Fixed by the caller graphs, including both compiled pinky branches.
-account_sites = (('pinky',35),('pinky',112),('who',81),('who',87),
+account_sites = (('pinky',35),('pinky',115),('who',120),('who',126),
                  ('colon',2),('chown',63),('chown',65),('install',124),('install',138),
                  ('list',466),('list',475),('chroot',72),('chroot',74))
 

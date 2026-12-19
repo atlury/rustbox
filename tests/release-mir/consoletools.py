@@ -19,7 +19,7 @@ def validate(arch, files, out):
     names = ("reverse hexdump hexArg calendar dump dumpArg script load take length packet verify gpgv "
              "gpgArg inflate literal render roff next prev draw vi console textArg clocks factorLine "
              "factor session records users logname loginArg uptime uptimeArg fullname timestamp report "
-             "reportArg reportField pinkyLong pinky pinkyArg row who whoArg hostid record sum checksum "
+             "reportArg reportField pinkyLong pinky pinkyArg row who whoCount whoArg hostid record sum checksum "
              "unquote members parse parseArg offsets translation tr counts printCounts wc options info "
              "fsStartup envStartup envArg envSelect table pathPart hostname fs text isFs isText startup "
              "startArg primitives").split()
@@ -32,7 +32,7 @@ def validate(arch, files, out):
              "translation unquote users vi wc who").split()
     files = [p for p in files if p.name.startswith("rustbox_primitives-") and "fn read_counts(" in p.read_text()]
     hits = certify(arch, out, files, "consoletools", "ConsoleTools", "ConsoleToolsConstants",
-                   crates, 141, names, ["records"], scope)
+                   crates, 140, names, ["records"], scope)
     # The Linux utmp time fields have different widths on the two ABIs.
     size, start, width = (400, 344, 8) if arch == "aarch64" else (384, 340, 4)
     records, = [graph(b) for _, s, b in bodies(files[0].read_text()) if s.startswith("fn records(")]
