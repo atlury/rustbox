@@ -70,6 +70,51 @@ def check(stage,workspace,snapshot,record,env):
                     record(up,f'{index}-{down}-retry',result==(0,b'',b'') and new[-1]==want and after==before,
                            (result,new[-1],after==before))
         merge_aliases(command('sort'),index,workspace,snapshot,record,env)
+        publication(stage,index,prefix,workspace,snapshot,record,env)
+
+
+def publication(stage,index,prefix,workspace,snapshot,record,env):
+    import socket,standard_cli
+    def mode():
+        standard_cli.fail_call(52 if os.uname().machine=='aarch64' else 91)
+    def test(name,args,data=b'old',server=None):
+        route = prefix.replace('rustbox-text','rustbox-env') if server else prefix
+        exe,*rest = (route+name).split()
+        cmd = [stage/exe,*rest,*args]
+        with workspace(),boundary.deadline(cmd) as stack:
+            Path('out').write_bytes(data)
+            before = snapshot()
+            directory = name=='split'
+            p = stack.enter_context(subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                                                    stderr=subprocess.PIPE,env=env,preexec_fn=None if directory else mode))
+            stack.callback(p.kill)
+            if server:
+                with server.accept()[0] as conn:
+                    request = b''
+                    while b'\r\n\r\n' not in request:
+                        part = conn.recv(4096)
+                        if not part:
+                            raise RuntimeError(request)
+                        request += part
+                    conn.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nnew')
+            streams = p.communicate()
+            error = b'split: pin directory: Linux errno 2\n' if directory else b'set output mode: Linux errno 5\n'
+            same = snapshot()==before
+            record(name,f'{index}-publish',same and streams==(b'',error) and p.returncode==(2 if name=='sort' else 1),
+                   (same,p.returncode,streams))
+    test('sort',['-o','out','-'])
+    test('split',['out','missing/x'])
+    if index in (0,2):
+        # Single group ext superblock in a private regular file.
+        image = bytearray(65536)
+        for offset,value in [(4,64),(20,1),(32,8192),(36,8192),(56,0x1ef53),(76,1),(104,1)]:
+            image[1024+offset:1028+offset] = value.to_bytes(4,'little')
+        test('e2label',['out','new'],image)
+    for name,flag in [('curl','-o'),('wget','-O')]:
+        with socket.socket() as server:
+            server.bind(('127.0.0.1',0))
+            server.listen()
+            test(name,[flag,'out',f'http://127.0.0.1:{server.getsockname()[1]}/'],server=server)
 
 
 def merge_aliases(cmd,index,workspace,snapshot,record,env):

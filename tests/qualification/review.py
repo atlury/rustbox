@@ -537,6 +537,10 @@ for name,group in sorted(rows.items()):
         regular.append('terminal EOF ends the current record reader, including a final fragment')
         race += ' + terminal input queued after EOF remains available for its next reader'
         progress += ' + no refill after EOF on the same record reader'
+    if name in ('sort','uniq','curl','wget','e2label','rustbox-text','rustbox-env','rustbox-primitives'):
+        fault += ' + failed output mode change preserves the prior file and identifies the operation'
+    if name in ('sort','split','rustbox-text','rustbox-primitives'):
+        fault += ' + missing directory reported without referring to archive input'
     if name in ('sort','uniq','rustbox-text','rustbox-primitives'):
         regular.append('bare sort check and uniq grouping defaults in argument order')
         regular.append('named output retry after the downstream reader exits')

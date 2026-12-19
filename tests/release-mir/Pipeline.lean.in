@@ -5,6 +5,9 @@ inductive Action where
   | stage | fail | retry | waitLock
   deriving DecidableEq
 
+def pin (failed : Bool) : Option String := @pin@
+def chmod (failed : Bool) : Option String := @chmod@
+
 def mode (sort : Bool) : Nat := if sort then @sort@ else @uniq@
 def attempt (acquired interrupted : Bool) : Action := @attempt@
 def directory (failed : Bool) : Action := @directory@
@@ -25,6 +28,9 @@ def direct (merge small : Bool) : Bool := @direct@
 def proceed (batch failed : Bool) : Bool := if batch then @collected@ else @opened@
 
 theorem flags : ∀ sort, mode sort = 2 + 4 := by decide
+theorem diagnostics : ∀ failed,
+    pin failed = (if failed then some "pin directory" else none) ∧
+    chmod failed = (if failed then some "set output mode" else none) := by decide
 theorem lock : ∀ acquired interrupted, attempt acquired interrupted =
     if acquired then .stage else if interrupted then .retry else .fail := by decide
 theorem beforeStage : ∀ failed, directory failed = (if failed then .fail else .stage) ∧

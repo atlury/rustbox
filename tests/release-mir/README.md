@@ -3795,6 +3795,16 @@ rejected 25 changed paths. The previous long and short paths both
 missed the append. See the [guest cases](../qualification/README.md#bare-option-defaults)
 for the behavior of all six direct callers.
 
+## Shared diagnostics
+
+The [reader](stream_lock.py) extracts the error strings and branches
+after the directory open and staged output mode change. The
+[diagnostics theorem](Pipeline.lean.in) requires each failure to name
+its operation and each success to bypass that diagnostic. Both targets
+reject the two previous strings and both skipped failure paths. The
+[guest tests](../qualification/README.md#shared-diagnostics) check the
+complete messages and preservation through each output caller.
+
 ## Output directory contention
 
 The [reader](stream_lock.py) checks the two `sorted` callers in

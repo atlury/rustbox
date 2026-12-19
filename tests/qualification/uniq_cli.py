@@ -96,7 +96,7 @@ def check(stage,workspace,snapshot,record,env):
                 ok,detail = boundary.pinned_replacement([*cmd,'replace'],env,Path('replace'),b'b\nb',b'a\n',b'b\n')
             result('replace',ok,detail)
             for label,nr,desc in [('read',63 if arm else 0,'read'),('write',64 if arm else 1,'write'),
-                                  ('mode',52 if arm else 91,'set sort output mode'),
+                                  ('mode',52 if arm else 91,'set output mode'),
                                   ('close',57 if arm else 3,'close temporary output'),
                                   ('publish',38 if arm else 264,'publish output')]:
                 with boundary.input_fixture(Path('old'),b'original'):

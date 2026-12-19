@@ -174,7 +174,7 @@ pub(super) fn sorted(output: &[u8], lock: i32, write: impl FnOnce(&Fd, i32) -> R
     let (tmp, mut temporary, existing, mask) = prepare_output(&dir, &base)?;
     write(&dir, tmp.0)?;
     if unsafe { libc::fchmod(tmp.0, existing.unwrap_or(0o666 & !mask)) } != 0 {
-        return Err(failure("set sort output mode"));
+        return Err(failure("set output mode"));
     }
     close_output(tmp)?;
     temporary.publish(&base)

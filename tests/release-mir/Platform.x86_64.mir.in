@@ -4804,7 +4804,7 @@ _3 = CStr::as_ptr(move _4) -> [return: bb8, unwind unreachable];
 _2 = open64(move _3, const 2686976_i32) -> [return: bb9, unwind unreachable];
 drop(_6) -> [return: bb10, unwind unreachable];
 _12 = Lt(copy _2, const 0_i32); switchInt(move _12) -> [0: bb13, otherwise: bb11];
-_13 = failure(const "pin archive directory") -> [return: bb12, unwind unreachable];
+_13 = failure(const "pin directory") -> [return: bb12, unwind unreachable];
 _0 = Result::<Fd, alloc::string::String>::Err(move _13); goto -> bb14;
 _14 = Fd(copy _2); _0 = Result::<Fd, alloc::string::String>::Ok(move _14); goto -> bb14;
 goto -> bb15;

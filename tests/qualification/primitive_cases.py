@@ -137,7 +137,9 @@ def pipelines(sweep,binaries):
                                     for down in ('uniq','sort') for suffix in ('','-retry'))
                 expected.extend(f'EFFECT sort {i}-merge-{tag} pass' for tag in
                                 ('stdin','link','second','nul','wide','ordinary','named','separate'))
-            expected.extend(('STREAM_LOCKS 64 0','END '+mode))
+                callers = ['sort','split']+(['e2label'] if i in (0,2) else [])+['curl','wget']
+                expected.extend(f'EFFECT {name} {i}-publish pass' for name in callers)
+            expected.extend(('STREAM_LOCKS 82 0','END '+mode))
         lines = (sweep/f'{arch}-pipeline.log').read_text().splitlines()
         if [line.rstrip() for line in lines if line.strip()]!=expected+['WAVE_PASS']:
             sys.exit('incomplete pipeline evidence '+arch)

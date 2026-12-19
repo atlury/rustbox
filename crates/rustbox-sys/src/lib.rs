@@ -264,7 +264,7 @@ fn pin_directory(name: &[u8]) -> Result<Fd, String> {
         )
     };
     if fd < 0 {
-        Err(failure("pin archive directory"))
+        Err(failure("pin directory"))
     } else {
         Ok(Fd(fd))
     }

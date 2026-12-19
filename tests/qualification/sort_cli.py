@@ -119,7 +119,7 @@ def scratch_checks(cmd,env,report,snapshot):
     test('unique',flags+['--unique'],data,b'\n'.join(rows[:17])+b'\n')
     test('reverse',flags+['-srz'],b'\0'.join(rows),b'\0'.join(sorted(rows,key=lambda r:r[:2],reverse=True))+b'\0')
     test('inline',['-T','missing','-S512b'],rows[0],rows[0]+b'\n')
-    test('spill',['-T','missing','-S512b'],data,b'',b'pin archive directory: Linux errno 2\n')
+    test('spill',['-T','missing','-S512b'],data,b'',b'pin directory: Linux errno 2\n')
     for n in (32,33,65):
         test('merge-'+str(n),['-m']+['other']*n,b'',b'a\n'*n+b'z\n'*n)
     arm = os.uname().machine=='aarch64'

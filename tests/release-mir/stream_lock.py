@@ -8,8 +8,13 @@ def extract(c):
     def mode(name):
         value, = re.findall(r'sorted::<.*>\(move _\d+, const (\d+)_i32,',c[name][1][-1])
         return value
+    def message(name,pc):
+        text, = re.findall(r'failure\(const ("[^"]*")\)',c[name][pc][-1])
+        return 'some '+text
     m = c['useScratch']
     return dict(
+        pin=project(c['pinDir'],{10:'failed'},{},10,{11:message('pinDir',11),13:'none'}),
+        chmod=project(c['sorted'],{30:'failed'},{},30,{31:message('sorted',31),33:'none'}),
         normalize=project(c['sort'],{148:'merge'},{},148,{149:'true',151:'false'}),
         fresh=re.fullmatch(r'_128 = const (true|false);',c['sort'][149][0])[1],
         retain=project(c['mergeStdin'],{1:'named'},{},0,{2:'(true,available)',3:'(available,false)'}),
@@ -26,7 +31,7 @@ def extract(c):
 
 def validate(arch,files,out):
     syslib, = [p for p in files if p.name.startswith('rustbox_sys-') and 'fn paths::' in p.read_text()]
-    names = {'sortOutput','filterOutput','sorted','lockDir','lockDirectory'}
+    names = {'pinDir','sortOutput','filterOutput','sorted','lockDir','lockDirectory'}
     c,_ = group([syslib],arch,'Platform',len(names),__name__,names.__contains__)
     for name,pc,part in [('sorted',12,'rewrite::locked_dir(const -100_i32, move _12, move _2)'),
                          ('lockDir',5,'lock_directory(move _11, move _3)'),
@@ -52,6 +57,10 @@ def validate(arch,files,out):
                          ('mergeInput',3,'filter_input(move _2)'),('mergeInput',4,'Operand::open(move _2)')]:
         require(part in ' '.join(c[name][pc]),True)
     verify(arch,out,'Pipeline',c,{},extract,'flags',[
+        ('pinDir',11,'pin directory','pin archive directory','pin true = some "pin directory"'),
+        ('sorted',31,'set output mode','set sort output mode','chmod true = some "set output mode"'),
+        ('pinDir',10,'bb11','bb13','pin true = some "pin directory"'),
+        ('sorted',30,'bb31','bb33','chmod true = some "set output mode"'),
         ('sort',148,'bb149','bb151','normalize true = true'),
         ('sort',148,'bb151','bb149','normalize false = false'),
         ('sort',(149,0),'true','false','fresh = true'),

@@ -414,7 +414,7 @@ def scratch_runs(args):
         yield ' '.join((*args,op)),'Sort scratch files',(
             ('pass',files+' '+logic),
             ('pass',files+' '+groups+' '+write),
-            ('pass',files+' '+logic+' sortscratch.propagation compose.sortPaths compose.lastWriter diagnosticstatus.runSort'),
+            ('pass',files+' '+logic+' sortscratch.propagation pipeline.diagnostics compose.sortPaths compose.lastWriter diagnosticstatus.runSort'),
             ('pass',logic+' '+groups+' revpath.consumed revpath.received pipeline.noWait output.servicedWrite'))
 
 
@@ -459,7 +459,7 @@ def adjacent_records(name):
                    '-s and --skip-chars','-w and --check-chars','-i and --ignore-case','mixed and repeated flags'):
             staged = op in ('named output','in-place output')
             source = 'uniqpath.sources catpath.source catpath.descriptor'
-            publish = ('pipeline.flags pipeline.lock pipeline.beforeStage compose.sortPaths compose.lastWriter'
+            publish = ('pipeline.flags pipeline.lock pipeline.beforeStage pipeline.diagnostics compose.sortPaths compose.lastWriter'
                        if staged else 'catpath.identityCheck output.portStreams')
             logic = ' '.join((parse,source,keys,read,runs,publish))
             yield ' '.join((*args,op)),'Adjacent records',(

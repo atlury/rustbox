@@ -842,6 +842,24 @@ The [parser checks](../release-mir/README.md#bare-option-defaults) cover
 individual decisions. The [adjacent record checks](#adjacent-records)
 cover the rest of `uniq`. See [order checks](#order-checks) for `sort`.
 
+### Shared diagnostics
+
+A shared error must identify the operation that failed. In the four
+`2bd979d7` installations, a missing output directory in `split` and a
+missing scratch directory in `sort` produced 32 references to archives.
+An injected mode change failure in `uniq`, `curl`, `wget` and `e2label`
+named `sort` in 56 more cases. Another 16 cases called `sort` itself.
+The common helpers now report `pin directory` and `set output mode`.
+An archive-specific open retains its own diagnostic.
+
+Run `--stream-locks`, `--sort-operations` and `--uniq-operations`.
+The [pipeline tests](pipeline.py) use loopback HTTP responses and a
+single-group ext superblock in a private regular file. Require the
+operation and Linux error number, the command's failure status, no
+stdout and the original inode, links, mode, ownership, modification time
+and contents. No temporary entry may survive. These cases exercise the
+shared errors. General download and image operations remain open.
+
 ### Output directory contention
 
 A named output in `uniq` or `sort -o` requires an exclusive lock on
@@ -893,7 +911,7 @@ a completed run and grouping runs for the next pass.
   Inject EIO on scratch reads and writes. Require status 2, the expected
   diagnostic, no stdout for these fixtures and an unchanged workspace,
   including the prior named destination. The missing directory diagnostic
-  on this build incorrectly mentions an archive. Its wording remains open.
+  on this build incorrectly mentions an archive. See [shared diagnostics](#shared-diagnostics).
 * **Deadlocks.** Each positive read reduces the remaining range. A zero
   read inside a nonempty request is an error. After each intermediate
   pass, the number of runs decreases. Assume finite inputs, sufficient
