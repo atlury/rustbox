@@ -1052,7 +1052,7 @@ A matching result can hide a change smaller than the command displays.
 ### Uptime
 
 Run [the installed cases](uptime_cli.py) with `--uptime-operations` on
-each profile and ABI. The [reader](users_cases.py) requires 60 installed
+each profile and ABI. The [reader](users_cases.py) requires 65 installed
 cases and nine cases with controlled clocks on each of four routes.
 It checks the installed executable digests separately from the test
 binary digest.
@@ -1077,6 +1077,18 @@ therefore combine different generations of its inputs. Assume independent,
 serviced streams, outputs disjoint from inputs and fair scheduling.
 General time interpretation, fault handling and progress for arbitrary
 named streams remain open.
+
+**Split archives.** With the same FIFO selected explicitly and as the
+system database, pause the archive reader within a native boot timestamp.
+Confirm the pipe has drained, the reader is waiting in `read` and neither
+output stream contains data. A live peer must reject the FIFO before the
+writer resumes. Then finish the record, close early or inject an I/O error
+on the final byte. Only complete scans may print a report. Check that the
+last positive boot record in file order wins, including when it is older
+than the first or in the future. Without a positive record the duration
+must be unknown. Check the FIFO identity and both statuses and diagnostics.
+These 80 cases bring the total to 1,184. Removing any one of the 1,218 log
+lines failed review.
 
 **Clock selection.** Bracket each invocation with independent readings of
 wall time and Linux `CLOCK_BOOTTIME`. Allow the observed whole seconds
@@ -1183,9 +1195,9 @@ The [users checks](users_cli.py) run in the disposable guest with an
 unused `/var/run/utmp`. Invoke `--users-operations` for each installation.
 Exercise `users` directly, through `rustbox-env`, through
 `rustbox-primitives` and through both. The [reader](users_cases.py)
-requires 141 results per route plus four for each of the two routes to
+requires 196 results per route plus four for each of the two routes to
 `utmpdump`. Check the installed and test executable digests separately.
-Of 572 checks per installation, 524 exercise installed commands and
+Of 792 checks per installation, 744 exercise installed commands and
 48 use the [clock fixture](#uptime). A literal dash selects a file
 named `-`. An empty tail after `--` selects live input. A write lease stops a named reader after
 pinning. A second reader must return the replacement contents before

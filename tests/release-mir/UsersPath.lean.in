@@ -81,6 +81,12 @@ def hundredths (mulFailed addFailed : Bool) : Trace := @hundredths@
 def operand (zero one : Bool) : Trace := @operand@
 def initial (live : Bool) : Trace := @initial@
 def visitBoot (live boot positive active : Bool) : Trace := @boot@
+def checkedAge (now stamp : Int) : Option Int :=
+  let age := @age@
+  if -(2^63) ≤ age ∧ age < 2^63 then some age else none
+def observeBoot (now : Int) (live : Bool) (elapsed : Option Int) (r : Bool × Int) :=
+  if (visitBoot live r.1 (decide (r.2 @positive@ 0)) false).contains .save then checkedAge now r.2
+  else elapsed
 def increment : Nat := @increment@
 def upVisit (live active nonpositive existsNow failed : Bool) : Trace := @upVisit@
 def uptimeResult (failed : Bool) : Trace := @uptime@
@@ -343,15 +349,32 @@ theorem uptimeArg : ∀ live boot positive active, visitBoot live boot positive 
     (if !live && boot && positive then [.subtract,.save] else []) ++
     (if active then [.count] else []) := by decide
 
-def observeBoot (now : Int) (live : Bool) (elapsed : Option Int) (r : Bool × Int) :=
-  if (visitBoot live r.1 (decide (r.2 > 0)) false).contains .save then some (now - r.2)
-  else elapsed
-
 theorem liveClock (now : Int) (clock : Option Int) (rows : List (Bool × Int)) :
     rows.foldl (observeBoot now true) clock = clock := by
   induction rows with
   | nil => rfl
   | cons row rest ih => simpa [observeBoot,uptimeArg] using ih
+
+-- The first eligible record seen backwards determines the final age, even
+-- if its subtraction fails. An earlier valid duration cannot survive it.
+theorem archiveClock (now : Int) (rows : List (Bool × Int)) :
+    rows.foldl (observeBoot now false) none =
+      (rows.reverse.find? (fun r => r.1 && decide (0 < r.2))).bind (fun r => checkedAge now r.2) := by
+  rw [← List.reverse_reverse rows]
+  generalize rows.reverse = rev
+  induction rev with
+  | nil => rfl
+  | cons r rest ih =>
+    obtain ⟨boot,stamp⟩ := r
+    cases boot <;> by_cases h : 0 < stamp <;>
+      simp [List.foldl_append, observeBoot, uptimeArg, h] at ih ⊢ <;> assumption
+
+theorem archiveAge (now stamp : Int) (hi : now < 2^63) (pos : 0 < stamp) :
+    (checkedAge now stamp).filter visible =
+      if stamp ≤ now then some (now - stamp) else none := by
+  unfold checkedAge
+  dsimp
+  split <;> split <;> simp [Option.filter,visible] <;> omega
 
 theorem uptime : uptimeResult true = [.error] ∧ uptimeResult false = [.next] := by decide
 theorem pinky : pinkyResult true = [.error] ∧ pinkyResult false = [.next] := by decide
@@ -385,6 +408,41 @@ theorem fullRecord (left rows : Nat) (n : Nat) (failed : Bool) :
     (rows+1)*width + reset = rows*width + width ∧
     fuel left reset < fuel left width := by
   simp [frame,width,reset,recordResult,fuel,Nat.add_mul]
+
+-- Prefix ending at the next read, after zero or more successful callbacks.
+-- The kernel can split the byte stream at any position in a record.
+inductive Reads : Nat → Nat → Trace → Nat → Prop where
+  | stop {f} (h : f < width) : Reads f 0 [] f
+  | chunk {f n left events rest} (positive : 0 < n) (fits : f + n ≤ width)
+      (next : Reads (f + n) left events rest) :
+      Reads f (n + left) (frame f n false ++ events) rest
+  | row {left events rest} (next : Reads reset left events rest) :
+      Reads width left (frame width 0 false ++ recordResult false ++ events) rest
+
+theorem scanPrefix {f bytes events rest} (run : Reads f bytes events rest) :
+    rest < width ∧ f + bytes = events.count .visit * width + rest ∧
+    events.length ≤ 2 * (bytes + events.count .visit) := by
+  induction run with
+  | stop h => simp [h]
+  | @chunk f n left events rest positive fits _ ih =>
+    have step := (readProgress n f n positive (Nat.le_refl n) fits).1
+    simp [step]
+    omega
+  | @row left events rest _ ih =>
+    have step := fullRecord left 0 0 false
+    simp [step.1,step.2.1,Nat.add_mul]
+    unfold reset at ih
+    omega
+
+theorem scanEnd {bytes events rest} (run : Reads reset bytes events rest) :
+    frame rest 0 false = [.read, if bytes % width = 0 then .done else .truncated] ∧
+    frame rest 0 true = [.read,.error] := by
+  obtain ⟨h,bytesEq,_⟩ := scanPrefix run
+  obtain ⟨eof,err⟩ := readEnd rest h
+  have tail : bytes % width = rest := by
+    simp only [reset, Nat.zero_add] at bytesEq
+    rw [bytesEq, Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt h]
+  exact ⟨by rw [eof,tail],err 0⟩
 
 theorem session (success : Bool) (err : Nat) :
     probe success err = if success || err == 1 then [.found]

@@ -255,8 +255,10 @@ def uptime_paths(c):
     require(code[57][2:6],['_69 = &_17;','_70 = &mut _53;','_71 = &_30;','_72 = &mut _57;'])
     require(row[0][:2],['_11 = no_retag copy ((*_1).0: &bool);','_3 = copy (*_11);'])
     require(row[1][0],'_4 = copy (_2.0: i16);')
-    require(row[2][:2],['_6 = copy (_2.1: i64);','_5 = Gt(copy _6, const 0_i64);'])
-    require('::checked_sub(move _8, move _6)' in row[3][-1],True)
+    require(row[2][0],'_6 = copy (_2.1: i64);')
+    positive, = re.findall(r'_5 = (Gt|Ge)\(copy _6, const 0_i64\);',row[2][1])
+    require(row[3][:2],['_12 = no_retag copy ((*_1).2: &i64);','_8 = copy (*_12);'])
+    op, = re.findall(r'_7 = core::num::<impl i64>::checked_(sub|add)\(move _8, move _6\)',row[3][-1])
     require('((*_1).1: &mut core::option::Option<i64>)' in row[4][0],True)
     require(row[4][1],'(*_13) = move _7;')
     require('::user_session(' in row[6][-1],True)
@@ -284,7 +286,7 @@ def uptime_paths(c):
                            {66:'[.error]',71:'[.error]',70:'[.next]'}),
         operand=project(code,{14:('zero',0,1),16:'one'},{17:'file',18:'live'},14,{15:'[.error]',20:'[]'}),
         initial=project(code,{42:'live'},{45:'clock',46:'absent'},42,{50:'[.openDb]'}),
-        increment=increment,
+        increment=increment,positive='>' if positive=='Gt' else '≥',age='now - stamp' if op=='sub' else 'now + stamp',
         boot=project(row,{0:'live',1:('boot',2,0),2:'positive',7:'active'},{3:'subtract',4:'save',8:'count'}))
 
 
@@ -580,6 +582,9 @@ changes = (
     ('uptimeArg',0,'bb1','bb6','visitBoot false true true false = [.subtract,.save]'),
     ('uptimeArg',1,'2: bb2','3: bb2','visitBoot false true true false = [.subtract,.save]'),
     ('uptimeArg',2,'bb6','bb3','visitBoot false true false false = []'),
+    ('uptimeArg',(2,1),'Gt(','Ge(','observeBoot 100 false (some 60) (true,0) = some 60'),
+    ('uptimeArg',3,'checked_sub','checked_add','observeBoot 100 false none (true,40) = some 60'),
+    ('uptimeArg',3,'bb4','bb6','observeBoot 100 false (some 20) (true,40) = some 60'),
     ('uptimeArg',7,'bb9','bb8','visitBoot true false false false = []'),
     ('uptime',59,'bb61','bb60','uptimeResult true = [.error]'),
     ('uptimeArg',(8,-2),'1_usize','2_usize','increment = 1'),

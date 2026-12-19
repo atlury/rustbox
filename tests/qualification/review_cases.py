@@ -194,6 +194,8 @@ with TemporaryDirectory() as tmp:
                        'uptime 0-attached pass','uptime 1-extra pass','uptime 2-diagnostic-close-first pass',
                        'uptime 2-partial pass','uptime 1-data-nonblock pass','uptime 3-unknown-sink pass',
                        'uptime 0-load-limit pass','uptime 1-load-excess pass','uptime 2-load-replace-fifo pass',
+                       'uptime 0-fifo-last pass','uptime 1-fifo-future pass','uptime 2-fifo-unknown pass',
+                       'uptime 3-fifo-cut pass','uptime 0-fifo-error pass',
                        'uptime 0-live-local-replace-pid pass','uptime 1-live-zone-replace-pid pass',
                        'uptime 2-live-load-replace-pid pass','uptime 3-live-db-replace-pid pass',
                        'uptime 3-named-local-replace-pid pass','uptime 2-named-zone-replace-pid pass',

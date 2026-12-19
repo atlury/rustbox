@@ -2673,8 +2673,13 @@ the requested size. The measure is twice the unread byte count plus
 one for a full buffer. A positive read decreases it even when the buffer
 fills. A successful callback clears the buffer count and spends the extra
 step. A read error stops immediately. EOF succeeds only at a record
-boundary. The caller checks include `pinky` and the direct return of the
-`utmpdump` write result through the callback.
+boundary. For a prefix of successful reads and callbacks Lean checks that
+the byte count equals the number of visits times the record width plus
+the buffered remainder. The trace has at most two events per byte and
+two per visit. EOF succeeds exactly at multiples of the native width.
+A final read failure is an error even at a record boundary. The caller
+checks include `pinky` and the direct return of the `utmpdump` write result
+through the callback.
 
 The reader checks the O_PATH and close-on-exec flags, the stat branch
 and the file type mask on each ABI. It follows the pinned descriptor
@@ -2716,8 +2721,13 @@ inputs, including the timestamp and the result of device metadata lookup.
 For `uptime`, the operand switch selects the source, initial clock and
 visitor mode. Induction over the record list shows that no live record
 can change the initial clock result, even if that result is absent.
-The archive branch checks for a positive boot record and uses checked
-subtraction. The load projection follows file and parse failures before
+A forward scan of a named archive agrees with finding the last positive
+boot timestamp by reverse search, regardless of timestamp order. The
+model assumes the signed 64-bit contract of Rust's `checked_sub`.
+An out-of-range difference clears the previous result. For any signed
+wall sample a positive boot timestamp produces a visible age exactly
+when it does not exceed that sample. The load projection follows file
+and parse failures before
 the scan. The [decimal graph](CoreTools.mir.in) checks the empty
 fraction, one-digit scaling, field boundary and both final arithmetic
 failure branches. The option and information branches have the same
@@ -2815,12 +2825,12 @@ the PID test and increment. Induction counts eligible visits with a separate
 probe reply per record, assuming the count fits in 64 bits. Boot records
 affect elapsed time separately. This model does not decode zone files.
 
-The [77 theorems](UsersPath.lean.in) include preservation of duplicate
+The [81 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 191 individual changes, including incorrect
+the loop. Each target rejects 194 individual changes, including incorrect
 record selection, continuing past each failed report field, swapped
 fields, incorrect divisors, wrong padding, missing line feeds, wrong
 clock IDs, reading a timestamp after failure, accepting another

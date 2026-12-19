@@ -1,7 +1,7 @@
 """Compare live uptime with CLOCK_BOOTTIME and explicit archives with BOOT_TIME."""
 from pathlib import Path
 from contextlib import ExitStack
-import hashlib,os,re,stat,struct,subprocess,time
+import fcntl,hashlib,os,re,stat,struct,subprocess,termios,time
 import boundary,zone_cli
 from standard_cli import fail_call
 
@@ -109,11 +109,59 @@ def check(stage,workspace,files,snapshot,record,env):
                       bad==[1,b'',f'write: Linux errno {n}\n'.encode()])
                 report('data-'+order,ok,(peer,bad))
 
+            archive_cases(cmd,env,db,boot,user,report)
             with ExitStack() as stack:
                 load = boundary.private_proc(stack)/'loadavg'
                 load_cases(load,cmd,env,arch,i,record,snapshot,before)
                 replacement_cases(cmd,env,load,db,boot,user,report)
                 clock_cases(fixture,cmd,env,load,db,boot,full,report)
+
+
+def archive_cases(cmd,env,db,boot,user,report):
+    # Split a BOOT_TIME timestamp. The last positive record wins even when
+    # it is older than the preceding record. A short scan must emit nothing.
+    arm = os.uname().machine=='aarch64'
+    read,split = (63,347) if arm else (0,341)
+    def pending(stream):
+        return int.from_bytes(fcntl.ioctl(stream,termios.FIONREAD,bytes(4)),'little')
+    for label in ('last','future','unknown','cut','error'):
+        start = int(time.time())
+        stamp = {'future':start+86400,'unknown':0}.get(label,start-90000)
+        first = boot(0 if label=='unknown' else start-60)+user+boot(stamp)[:split]
+        tail = boot(stamp)[split:]+boot(-1)+boot(0)+user
+        fault = (lambda:fail_call(read,read_size=1)) if label=='error' else None
+        with boundary.input_fixture(db) as inode, boundary.deadline(cmd) as held:
+            task = held.enter_context(subprocess.Popen([*cmd,db],env=env,preexec_fn=fault,
+                                      stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+            held.callback(task.kill)
+            with db.open('wb',buffering=0) as writer:
+                if writer.write(first)!=len(first):
+                    raise ValueError('short archive fixture write')
+                while pending(writer) or not boundary.waiting(task.pid,str(read)):
+                    if task.poll() is not None:
+                        raise ValueError((task.returncode,task.communicate()))
+                    time.sleep(.001)
+                # The same path in live mode must reject the FIFO independently.
+                peer = subprocess.run(cmd,env=env,capture_output=True,timeout=4)
+                ok = (peer.returncode,peer.stdout,peer.stderr)==(1,b'',b'expected regular login database\n')
+                ok &= not pending(task.stdout) and not pending(task.stderr) and boundary.waiting(task.pid,str(read))
+                if label=='error':
+                    tail = tail[:len(user)-split-1]
+                if label!='cut' and writer.write(tail)!=len(tail):
+                    raise ValueError('short archive fixture completion')
+            out,err = task.communicate(timeout=4)
+            end = int(time.time())
+            ok &= db.is_fifo() and db.stat().st_ino==inode and 0<=end-start<=8
+            got = task.returncode,out,err
+            if label in ('cut','error'):
+                ok &= got==(1,b'',b'truncated utmp record\n' if label=='cut' else b'read: Linux errno 5\n')
+            else:
+                unknown = label in ('future','unknown')
+                prefix,_,load = out.partition(b',  load average: ')
+                ok &= task.returncode==int(unknown) and err==(b"uptime: couldn't get boot time\n" if unknown else b'')
+                ok &= bool(averages.fullmatch(load)) and any(prefix==output(t,-1 if unknown else t-stamp,2)
+                                                       for t in range(start,end+1))
+        report('fifo-'+label,ok,(got,peer.returncode,peer.stdout,peer.stderr))
 
 
 def replacement_cases(cmd,env,load,db,boot,user,report):

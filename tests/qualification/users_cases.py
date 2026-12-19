@@ -62,6 +62,7 @@ def check_uptime(sweep,binaries):
     checks = 'empty stale archive-stale future archive-future archive-negative archive-zero'.split()
     checks += options + ('extra missing directory short read unknown-sink partial '
                          'data-pair data-close-first data-drain-first data-nonblock').split()
+    checks += ['fifo-'+x for x in 'last future unknown cut error'.split()]
     checks += ['load-'+x for x in 'valid split limit excess read fifo short junk joined dot empty overflow tail multiply add scale stat replace replace-fifo'.split()]
     checks += [mode+'-'+source+'-replace-pid' for mode in ('live','named') for source in ('local','zone','load','db')]
     checks += ['clock-'+x for x in 'wall named-wall boot boot-write zero minute day maximum named'.split()]

@@ -685,8 +685,8 @@ def contracts(name,covered):
         parse = (' optionsteps.options optionsteps.priority optionsteps.shortOption '
                  'optionsteps.longOption optionsteps.info')
         wait = 'optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
-        framing = 'userspath.readEnd userspath.records '
-        advance = 'userspath.readProgress userspath.fullRecord'
+        framing = 'userspath.readEnd userspath.scanEnd userspath.records '
+        advance = 'userspath.readProgress userspath.fullRecord userspath.scanPrefix'
         progress = advance+' output.servicedWrite file-results.write_all_sys_bound'
         live = 'userspath.session userspath.filterSession '
         stamp = 'dumppath.layout dumppath.timestamp dumppath.native '
@@ -751,7 +751,8 @@ def contracts(name,covered):
                         report = 'userspath.uptimeDuration userspath.uptimeAverage userspath.uptimeFinish '
                         fields = ('userspath.hms userspath.elapsedFields userspath.loadFields '
                                   'userspath.reportFields userspath.reportLayout ')
-                        for operation,checks in ((label,path),('named session file',scan+'userspath.uptime')):
+                        archive = scan+'userspath.uptime userspath.archiveClock userspath.archiveAge'
+                        for operation,checks in ((label,path),('named session file',archive)):
                             yield ' '.join((*rest,operation)),'Session listings',(
                                 ('open',stamp+clock+load+decimal+bounds+report+fields+checks),
                                 ('pass',zone_pins+load+confined+pinned+clock+live+checks+' output.scheduledReplies'),

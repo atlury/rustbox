@@ -259,7 +259,7 @@ with TemporaryDirectory() as tmp:
         'scan decimalPoint progress outputBound wholeDigit scaleDigit firstTwo truncate').split())
     controls.extend(('whorow',claim) for claim in 'flag selector needsIdle row col trimStep trimEnd trimProgress'.split())
     controls.extend(('userspath',claim) for claim in (
-        'uptimeOrder uptimePins uptimeProbe uptimeCount '
+        'uptimeOrder uptimePins uptimeProbe uptimeCount archiveClock archiveAge scanPrefix scanEnd '
         'report reportNext reportStop reportProgress '
         'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '
         'whoOptions whoQuick whoCount whoSelection whoIdle pinkyIdle countLayout countSelection countProbe countOrder countBound '
