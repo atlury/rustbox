@@ -83,7 +83,7 @@ def record_eof(sweep,binaries):
             expected.extend(('RECORD_EOF 114 0','END '+mode))
         lines = (sweep/f'{arch}-recordeof.log').read_text().splitlines()
         if [line.rstrip() for line in lines if line.strip()]!=expected+['WAVE_PASS']:
-            sys.exit('incomplete terminal EOF evidence '+arch)
+            sys.exit('incomplete recordeof evidence '+arch)
 
 
 def check(sweep,binaries):
