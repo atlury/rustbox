@@ -968,7 +968,7 @@ def fail_stdin_ioctl(request):
     return lambda: fail_call(nr,request)
 
 
-def fail_call(nr,stdin_ioctl=None,*,error=None,read_size=None):
+def fail_call(nr,stdin_ioctl=None,*,error=None,read_size=None,arg1=None):
     import ctypes as c
     import errno
     import struct
@@ -977,6 +977,8 @@ def fail_call(nr,stdin_ioctl=None,*,error=None,read_size=None):
     fields = [(0,nr)]
     if stdin_ioctl is not None:
         fields.extend([(16,0),(24,stdin_ioctl)])
+    if arg1 is not None:
+        fields.append((24,arg1))
     if read_size is not None:
         fields.append((32,read_size))
     filters = []

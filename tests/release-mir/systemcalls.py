@@ -13,6 +13,7 @@ def validate(arch, files, out):
         "primitives::process_more::Parts": "tuple 0",
         "primitives::process_more::Program": "tuple 0",
         "primitives::storage_more::Devices": "named sys dev",
+        "primitives::timeout::ExecReply": "tuple 0",
         "primitives::timeout::Launch": "Command1 Part2",
         "primitives::locking::LockMode": "Shared Exclusive Unlock",
         "primitives::locking::LockOutcome": "Busy Acquired1",
@@ -27,7 +28,7 @@ def validate(arch, files, out):
              "target session usage ticks directory numbered inspect procMeta namespaces namespaceArg "
              "holders holder holderArg openProc features dropAll daemon get set program exec pinBlock "
              "blockName block getBlock blockValue discard allocate zram fsInfo openBlock ids event apply "
-             "applyArg clock wait timeout monitor timespec deadlinePtr capture spawn spawnArg waitAny affinity "
+             "applyArg clock wait timeout monitor timespec deadlinePtr capture spawn spawnArg replyDrop waitAny affinity "
              "setAffinity policy limit setLimit lockOpen attempt acquire realtime utc setTime rtc socket "
              "prepare query queryTcp readTcp send monotonic duration ntp tcp echo endInput ready publish "
              "download downloadArg read write connectNet sendNet readNet").split()

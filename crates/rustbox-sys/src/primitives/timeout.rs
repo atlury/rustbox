@@ -296,8 +296,8 @@ impl Sys {
 }
 
 impl Sys {
-    // The write end closes on exec. Only setup failures write errno, so a real
-    // program exiting 126 or 127 is distinguishable from a failed exec.
+    // The pipe closes on exec or child exit. Publish setup errors in
+    // shared memory so a failed write cannot look like a successful exec.
     pub fn spawn_search(
         &self,
         args: &[alloc::vec::Vec<u8>],
@@ -360,7 +360,21 @@ impl Sys {
              output: Option<(crate::Fd, bool, &mut Option<crate::Fd>)>) -> Result<i32, i32> {
         self.env_change_signals(&[(libc::SIGCHLD, 1)], &[], &[])
             .map_err(|e| e.0)?;
+        use core::sync::atomic::{AtomicI32, Ordering};
         let (rx, tx) = crate::rewrite::pipe()?;
+        // One zero-initialized word per launch, shared only across this
+        // fork. The child loses the mapping on exec or exit.
+        let page = unsafe {
+            libc::mmap(ptr::null_mut(), size_of::<AtomicI32>(), libc::PROT_READ | libc::PROT_WRITE,
+                       libc::MAP_ANONYMOUS | libc::MAP_SHARED, -1, 0)
+        };
+        if page == libc::MAP_FAILED {
+            return Err(errno());
+        }
+        let reply = ExecReply(page.cast());
+        if reply.0.is_null() {
+            return Err(libc::ENOMEM);
+        }
         let pid = fork_child();
         if pid < 0 {
             return Err(errno());
@@ -384,7 +398,7 @@ impl Sys {
                 })
             })();
             let e = result.unwrap_or_else(|e| e);
-            let _ = self.write_fd(tx.0, &e.to_ne_bytes());
+            unsafe { (*reply.0).store(e, Ordering::Release) };
             crate::stream::exit(126)
         }
         let reader = match output {
@@ -395,15 +409,16 @@ impl Sys {
             None => None,
         };
         drop(tx);
-        let mut buf = [0; 4];
         let error = loop {
-            match self.read_fd(rx.0, &mut buf) {
-                Ok(0) => return Ok(pid),
-                Ok(4) => break i32::from_ne_bytes(buf),
+            match self.read_fd(rx.0, &mut [0]) {
+                Ok(0) => break unsafe { (*reply.0).load(Ordering::Acquire) },
                 Err(libc::EINTR) => continue,
                 _ => break libc::EIO,
             }
         };
+        if error == 0 {
+            return Ok(pid);
+        }
         // Exec may have succeeded despite a failed status read. Close
         // the undrained pipe before waiting for a blocked writer.
         if let Some(reader) = reader {
@@ -428,5 +443,13 @@ impl Sys {
             };
             (pid, o)
         }))
+    }
+}
+
+struct ExecReply(*mut core::sync::atomic::AtomicI32);
+
+impl Drop for ExecReply {
+    fn drop(&mut self) {
+        unsafe { libc::munmap(self.0.cast(), size_of::<core::sync::atomic::AtomicI32>()) };
     }
 }

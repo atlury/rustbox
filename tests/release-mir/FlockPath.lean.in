@@ -5,7 +5,7 @@ inductive Op where
   | create | ready | named | inherited | lock | pin | stat | proc | reopen
   | drop | reject | fail | conflict | pause | clock | retry
   | attempt | measured | unknown | committed | check | output | exec | fork
-  | closeOutput | closeReader
+  | closeOutput | closeReader | reserve | publish | exit | load
   | release | resolve | launch | pipe | closeWrite | readReply | reap | status | signal
   deriving DecidableEq
 abbrev Trace := List Op
@@ -27,10 +27,14 @@ def report (verbose measured failed empty direct : Bool) : Trace := @report@
 def busy (timed fault : Bool) : Trace := @busy@
 def returned (direct : Bool) : Trace := @returned@
 def cleanup (failed : Bool) : Trace := @cleanup@
+def reserve (failed nullPtr forkErr : Bool) : Trace := @reserve@
+def shared : Bool := @shared@
+def publish : Trace := @publish@
+def consume (zero : Bool) : Trace := @consume@
 def launch (pipeErr forkErr error : Bool) : Trace := @launch@
 def reply (intr : Bool) : Trace := @reply@
-def captured (ok eof intr : Bool) : Trace := @captured@
-def shortReply : Trace := @shortReply@
+def captured (ok zero intr : Bool) : Trace := @captured@
+def unexpectedData : Trace := @unexpectedData@
 def collect (ok intr : Bool) : Trace := @collect@
 def signalBase : Nat := @base@
 def child (launchErr waitErr missing exited : Bool) : Trace := @child@
@@ -89,6 +93,19 @@ theorem releaseBeforeReport (direct failed : Bool) :
     cleanup failed = (if failed then [.fail,.release] else [.ready]) := by
   cases direct <;> cases failed <;> decide
 
+theorem reserveReply (failed nullPtr forkErr : Bool) :
+    reserve failed nullPtr forkErr = if failed then [.reserve,.fail] else
+      if nullPtr then [.reserve,.drop,.fail] else
+      [.reserve,.fork] ++ (if forkErr then [.drop,.fail] else [.ready]) := by
+  cases failed <;> cases nullPtr <;> cases forkErr <;> decide
+
+-- A successful exec leaves the zero-initialized slot alone. On failure
+-- the child publishes errno before exit, independently of pipe writes.
+theorem launchError (zero : Bool) :
+    shared ∧ publish = [.publish,.exit] ∧
+    consume zero = if zero then [.load,.ready] else [.load,.reap,.fail] := by
+  cases zero <;> decide
+
 theorem launchResult (p f e : Bool) :
     launch p f e = if p then [.pipe,.fail] else if f then [.pipe,.fork,.fail] else
       [.pipe,.fork,.closeWrite,.readReply] ++ (if e then [.reap,.fail] else [.ready]) := by
@@ -99,12 +116,12 @@ theorem interruptions (ok intr : Bool) :
     collect ok intr = [.reap,if ok then .status else if intr then .retry else .fail] := by
   cases ok <;> cases intr <;> decide
 
-theorem captureOrder (ok eof intr : Bool) :
-    captured ok eof intr = [.closeOutput,.closeWrite,.readReply] ++
-      (if ok && eof then [.ready] else if !ok && intr then [.retry]
+theorem captureOrder (ok zero intr : Bool) :
+    captured ok zero intr = [.closeOutput,.closeWrite,.readReply] ++
+      (if ok && zero then [.ready] else if !ok && intr then [.retry]
        else [.closeReader,.reap,.fail]) ∧
-    shortReply = [.readReply,.closeReader,.reap,.fail] := by
-  cases ok <;> cases eof <;> cases intr <;> decide
+    unexpectedData = [.readReply,.closeReader,.reap,.fail] := by
+  cases ok <;> cases zero <;> cases intr <;> decide
 
 theorem waitResult (e w m exited : Bool) :
     signalBase = 128 ∧ child e w m exited = if e then [.launch,.fail] else

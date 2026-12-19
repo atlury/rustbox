@@ -27,14 +27,20 @@ def capture(sweep,binaries):
         expected = []
         for mode in ('full','compact'):
             expected.append('BEGIN '+mode)
-            for name in ('watch','ldd','curl','wget',*wrappers,'m4'):
+            for name in ('watch','ldd','curl','wget','flock','xargs','find','time','run-parts',*wrappers,'m4'):
                 digest = binaries[arch,mode,'m4' if name=='m4' else 'rustbox-primitives']
                 expected.append(f'CAPTURE {arch} {mode} {name} {digest}')
             for i in range(4):
                 expected.extend(f'EFFECT watch {i}-{case} pass' for case in ('direct','direct-ok','shell','shell-ok'))
                 expected.extend(f'EFFECT {name} {i} pass' for name in ('ldd','curl','wget'))
-            expected.extend(['EFFECT m4 capture pass','EFFECT m4 capture-ok pass',
-                             'CAPTURE_OPERATIONS 30 0','END '+mode])
+            expected.extend(['EFFECT m4 capture pass','EFFECT m4 capture-ok pass'])
+            for i in range(4):
+                names = ('watch','flock','xargs','find')
+                if i in (0,2):
+                    names += ('time','run-parts')
+                for label in ('missing','write','memory','126','127'):
+                    expected.extend(f'EFFECT {name} {i}-{label} pass' for name in names)
+            expected.extend(['CAPTURE_OPERATIONS 130 0','END '+mode])
         actual = (sweep/f'{arch}-capture.log').read_text().splitlines()
         if [line.rstrip() for line in actual if line.strip()]!=expected+['WAVE_PASS']:
             sys.exit(f'incomplete capture evidence {arch}')

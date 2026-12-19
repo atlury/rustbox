@@ -162,6 +162,13 @@ theorem spawn (pid : Int) (h : 0 ≤ pid) : pid = 0 ∨ pid > 0 := by omega
 theorem spawnArg (merge : Bool) :
     2 ∈ (if merge then [1,2] else [1] : List Nat) ↔ merge := by cases merge <;> decide
 
+-- Linux rounds the four-byte anonymous mapping and munmap range to one page.
+theorem replyDrop (page : Nat) (h : 4 ≤ page) : (4 + page - 1) / page = 1 := by
+  apply Nat.div_eq_of_lt_le
+  · omega
+  · simp
+    omega
+
 theorem waitAny (s : Nat) : s/256%256 < 256 := by omega
 
 theorem affinity (n : Nat) (h : n < 131072) : 2*n < 2^18 := by omega

@@ -280,7 +280,7 @@ def resolver_inputs(name):
             if name==entry:
                 yield operation,'Resolver inputs',(
                     ('open',files+' identity.table'+local),('open',files),
-                    ('open',files+' '+errors+child),('open','hostid.resolverFiles'+child))
+                    ('open',files+' '+errors+child+(' flockpath.reserveReply flockpath.launchError' if child else '')),('open','hostid.resolverFiles'+child))
 
 
 def reversal(name):
@@ -652,6 +652,17 @@ def contracts(name,covered):
                         ('open','compose.archivePaths compressionjob.exclusiveCommit compressionjob.links compressionjob.checkedIdentity'),
                         ('open','compressionjob.preserve compressionjob.durableBeforeUnlink'),
                         ('open','compressionjob.retire compressionjob.bounded'))
+        for cmd in ('watch','flock','xargs','find','time','run-parts'):
+            prefixes = ('','rustbox-primitives ') if cmd in ('time','run-parts') else (
+                '','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env ')
+            for prefix in prefixes:
+                entry,_,operation = (prefix+cmd+' launch error reporting').partition(' ')
+                if entry==name:
+                    yield operation,'Launch error reporting',(
+                        ('open','flockpath.launchResult flockpath.launchError flockpath.waitResult'),
+                        ('open','flockpath.reserveReply flockpath.launchError'),
+                        ('open','flockpath.reserveReply flockpath.launchError'),
+                        ('open','flockpath.interruptions flockpath.captureOrder'))
         for cmd,op in (('watch','direct output'),('watch','shell output'),('ldd','loader output'),('m4','esyscmd')):
             prefixes = ('',) if cmd=='m4' else ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env ')
             for prefix in prefixes:
@@ -660,7 +671,7 @@ def contracts(name,covered):
                     yield operation,'Captured command output',(
                         ('open','hostid.child flockpath.launchResult'),
                         ('open','flockpath.captureOrder'),
-                        ('open','flockpath.captureOrder hostid.child'),
+                        ('open','flockpath.captureOrder hostid.child flockpath.reserveReply flockpath.launchError'),
                         ('open','flockpath.captureOrder flockpath.interruptions hostid.child'))
         for route in ('flock','rustbox-env flock','rustbox-primitives flock','rustbox-primitives rustbox-env flock'):
             entry,*args = route.split()

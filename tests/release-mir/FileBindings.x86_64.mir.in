@@ -1,5 +1,5 @@
 rustbox_sys inherited fn environment::<impl at crates/rustbox-sys/src/primitives/environment.rs:9:1: 9:9>::inherited_env(_1: &[u8]) -> Option<alloc::vec::Vec<u8>> {
-_3 = const {alloc354: *const *const *const i8}; _2 = copy (*_3); goto -> bb1;
+_3 = const {alloc352: *const *const *const i8}; _2 = copy (*_3); goto -> bb1;
 _5 = copy _2; _4 = core::ptr::const_ptr::<impl *const *const i8>::is_null(move _5) -> [return: bb2, unwind unreachable];
 switchInt(move _4) -> [0: bb4, otherwise: bb3];
 goto -> bb20;
@@ -23,7 +23,7 @@ _0 = Option::<alloc::vec::Vec<u8>>::None; goto -> bb21;
 return;
 
 rustbox_sys visit fn environment::<impl at crates/rustbox-sys/src/primitives/environment.rs:9:1: 9:9>::visit_entries(_1: impl FnMut(&[u8])) -> () {
-_3 = const {alloc354: *const *const *const i8}; _2 = copy (*_3); goto -> bb1;
+_3 = const {alloc352: *const *const *const i8}; _2 = copy (*_3); goto -> bb1;
 _5 = copy _2; _4 = core::ptr::const_ptr::<impl *const *const i8>::is_null(move _5) -> [return: bb2, unwind unreachable];
 switchInt(move _4) -> [0: bb4, otherwise: bb3];
 goto -> bb12;
@@ -96,13 +96,13 @@ _45 = execve(move _46, move _49, move _51) -> [return: bb33, unwind unreachable]
 _53 = errno() -> [return: bb34, unwind unreachable];
 switchInt(copy _53) -> [8: bb35, otherwise: bb47];
 _55 = Box::<[*const i8; 2]>::new_uninit() -> [return: bb36, unwind unreachable];
-_56 = CStr::as_ptr(const Slice { alloc_id: alloc362, meta: 3 }: &CStr) -> [return: bb37, unwind unreachable];
+_56 = CStr::as_ptr(const Slice { alloc_id: alloc360, meta: 3 }: &CStr) -> [return: bb37, unwind unreachable];
 _59 = &_42; _58 = <alloc::ffi::CString as Deref>::deref(move _59) -> [return: bb38, unwind unreachable];
 _57 = CStr::as_ptr(move _58) -> [return: bb39, unwind unreachable];
 _76 = copy (_55.0: core::ptr::Unique<core::mem::MaybeUninit<[*const i8; 2]>>) as *const core::mem::MaybeUninit<[*const i8; 2]> (BoxDerefTransmute); ((((*_76).1: core::mem::ManuallyDrop<[*const i8; 2]>).0: core::mem::MaybeDangling<[*const i8; 2]>).0: [*const i8; 2]) = [copy _56, copy _57]; _54 = alloc::boxed::box_assume_init_into_vec_unsafe::<*const i8, 2>(move _55) -> [return: bb40, unwind unreachable];
 _61 = &mut _54; _63 = &_19; _62 = <alloc::vec::Vec<*const i8> as Index<core::ops::RangeFrom<usize>>>::index(move _63, const core::ops::RangeFrom::<usize> {{ start: 1_usize }}) -> [return: bb41, unwind unreachable];
 _60 = alloc::vec::Vec::<*const i8>::extend_from_slice(move _61, move _62) -> [return: bb42, unwind unreachable];
-_65 = CStr::as_ptr(const Slice { alloc_id: alloc363, meta: 8 }: &CStr) -> [return: bb43, unwind unreachable];
+_65 = CStr::as_ptr(const Slice { alloc_id: alloc361, meta: 8 }: &CStr) -> [return: bb43, unwind unreachable];
 _67 = &_54; _66 = alloc::vec::Vec::<*const i8>::as_ptr(move _67) -> [return: bb44, unwind unreachable];
 _69 = &_24; _68 = alloc::vec::Vec::<*const i8>::as_ptr(move _69) -> [return: bb45, unwind unreachable];
 _64 = execve(move _65, move _66, move _68) -> [return: bb46, unwind unreachable];
@@ -155,7 +155,7 @@ _12 = open64(move _13, const 2686976_i32) -> [return: bb10, unwind unreachable];
 _11 = Redirect::owned(move _12) -> [return: bb11, unwind unreachable];
 _10 = <Result<Redirect, i32> as Try>::branch(move _11) -> [return: bb12, unwind unreachable];
 _16 = discriminant(_10); switchInt(move _16) -> [0: bb13, 1: bb14, otherwise: bb4];
-_18 = move ((_10 as Continue).0: primitives::environment::Redirect); _9 = move _18; _19 = CStr::as_ptr(const Slice { alloc_id: alloc376, meta: 10 }: &CStr) -> [return: bb16, unwind unreachable];
+_18 = move ((_10 as Continue).0: primitives::environment::Redirect); _9 = move _18; _19 = CStr::as_ptr(const Slice { alloc_id: alloc374, meta: 10 }: &CStr) -> [return: bb16, unwind unreachable];
 _17 = copy ((_10 as Break).0: core::result::Result<core::convert::Infallible, i32>); _0 = <Result<Redirect, i32> as FromResidual<Result<Infallible, i32>>>::from_residual(move _17) -> [return: bb15, unwind unreachable];
 goto -> bb52;
 _20 = umask(const 0_u32) -> [return: bb17, unwind unreachable];
@@ -806,7 +806,7 @@ _12 = const b"/" as &[u8] (PointerCoercion(Unsize, Implicit)); _11 = (copy _12,)
 _9 = <Result<D, i32> as Try>::branch(move _10) -> [return: bb8, unwind unreachable];
 _13 = discriminant(_9); switchInt(move _13) -> [0: bb10, 1: bb11, otherwise: bb9];
 unreachable;
-_15 = move ((_9 as Continue).0: D); _16 = <alloc::ffi::CString as From<&CStr>>::from(const Slice { alloc_id: alloc152, meta: 2 }: &CStr) -> [return: bb13, unwind unreachable];
+_15 = move ((_9 as Continue).0: D); _16 = <alloc::ffi::CString as From<&CStr>>::from(const Slice { alloc_id: alloc149, meta: 2 }: &CStr) -> [return: bb13, unwind unreachable];
 _14 = copy ((_9 as Break).0: core::result::Result<core::convert::Infallible, i32>); _0 = <Result<(D, alloc::ffi::CString), i32> as FromResidual<Result<Infallible, i32>>>::from_residual(move _14) -> [return: bb12, unwind unreachable];
 goto -> bb54;
 _8 = (copy _15, move _16); _0 = Result::<(D, alloc::ffi::CString), i32>::Ok(move _8); goto -> bb54;
@@ -1010,7 +1010,7 @@ goto -> bb25;
 return;
 
 rustbox_sys list fn list(_1: i32) -> Result<alloc::vec::Vec<(alloc::vec::Vec<u8>, u8)>, i32> {
-_6 = CStr::as_ptr(const Slice { alloc_id: alloc152, meta: 2 }: &CStr) -> [return: bb1, unwind unreachable];
+_6 = CStr::as_ptr(const Slice { alloc_id: alloc149, meta: 2 }: &CStr) -> [return: bb1, unwind unreachable];
 _5 = openat(move _1, move _6, const 589824_i32) -> [return: bb2, unwind unreachable];
 _4 = opened(move _5) -> [return: bb3, unwind unreachable];
 _3 = <Result<Fd, i32> as Try>::branch(move _4) -> [return: bb4, unwind unreachable];
@@ -1137,7 +1137,7 @@ goto -> bb69;
 return;
 
 rustbox_sys emptyPath fn empty_path() -> *const i8 {
-_1 = Atomic::<usize>::load(const {alloc22: &Atomic<usize>}, const core::sync::atomic::Ordering::Acquire) -> [return: bb1, unwind unreachable];
+_1 = Atomic::<usize>::load(const {alloc19: &Atomic<usize>}, const core::sync::atomic::Ordering::Acquire) -> [return: bb1, unwind unreachable];
 _0 = move _1 as *const i8 (PointerWithExposedProvenance); return;
 
 rustbox_sys attrPath fn attr_path() -> *const i8 {
@@ -1204,7 +1204,7 @@ _53 = mprotect(move _17, const 256_usize, const 1_i32) -> [return: bb56, unwind 
 _52 = Lt(move _53, const 0_i32); switchInt(move _52) -> [0: bb59, otherwise: bb57];
 _54 = failure(const "protect metadata arguments") -> [return: bb58, unwind unreachable];
 _0 = Result::<(), alloc::string::String>::Err(move _54); goto -> bb62;
-_55 = Atomic::<usize>::store(const {alloc22: &Atomic<usize>}, move _16, const core::sync::atomic::Ordering::Release) -> [return: bb60, unwind unreachable];
+_55 = Atomic::<usize>::store(const {alloc19: &Atomic<usize>}, move _16, const core::sync::atomic::Ordering::Release) -> [return: bb60, unwind unreachable];
 _0 = Result::<(), alloc::string::String>::Ok(const ()); goto -> bb62;
 _0 = Result::<(), alloc::string::String>::Err(move _56); goto -> bb63;
 goto -> bb63;
@@ -1519,7 +1519,7 @@ _41 = discriminant(_39); switchInt(move _41) -> [0: bb30, 1: bb43, otherwise: bb
 _42 = copy ((_39 as Ok).0: &paths::Inode); _44 = Inode::metadata(copy _42) -> [return: bb31, unwind unreachable];
 _43 = Result::<libc::stat, i32>::is_ok_and::<{closure@crates/rustbox-sys/src/primitives/listing.rs:83:32: 83:35}>(move _44, const ZeroSized: {closure@crates/rustbox-sys/src/primitives/listing.rs:83:32: 83:35}) -> [return: bb32, unwind unreachable];
 switchInt(move _43) -> [0: bb42, otherwise: bb33];
-_46 = copy (((*_42).0: Fd).0: i32); _47 = CStr::as_ptr(const Slice { alloc_id: alloc505, meta: 3 }: &CStr) -> [return: bb34, unwind unreachable];
+_46 = copy (((*_42).0: Fd).0: i32); _47 = CStr::as_ptr(const Slice { alloc_id: alloc502, meta: 3 }: &CStr) -> [return: bb34, unwind unreachable];
 _45 = openat(move _46, move _47, const 2686976_i32) -> [return: bb35, unwind unreachable];
 _50 = Lt(copy _45, const 0_i32); switchInt(move _50) -> [0: bb38, otherwise: bb36];
 _51 = errno() -> [return: bb37, unwind unreachable];
@@ -1863,7 +1863,7 @@ _14 = Lt(copy _12, const 0_i32); switchInt(move _14) -> [0: bb13, otherwise: bb1
 _15 = BitAnd(copy _12, const 1024_i32); switchInt(copy _15) -> [0: bb16, otherwise: bb14];
 goto -> bb15;
 _0 = Result::<Wipe, i32>::Err(const 22_i32); goto -> bb73;
-_17 = <alloc::ffi::CString as From<&CStr>>::from(const Slice { alloc_id: alloc571, meta: 2 }: &CStr) -> [return: bb17, unwind unreachable];
+_17 = <alloc::ffi::CString as From<&CStr>>::from(const Slice { alloc_id: alloc568, meta: 2 }: &CStr) -> [return: bb17, unwind unreachable];
 _18 = (copy _74, copy _75); _16 = Wipe { _pin: const Option::<Fd>::None, file: const Option::<Fd>::None, parent: const Option::<Fd>::None, leaf: move _17, id: move _18 }; _0 = Result::<Wipe, i32>::Ok(move _16); goto -> bb73;
 _22 = part(copy _1) -> [return: bb19, unwind unreachable];
 _21 = <Result<(Fd, alloc::ffi::CString), i32> as Try>::branch(move _22) -> [return: bb20, unwind unreachable];
@@ -1904,7 +1904,7 @@ _57 = errno() -> [return: bb54, unwind unreachable];
 _0 = Result::<Wipe, i32>::Err(move _57); goto -> bb67;
 _58 = Fd(move _53); switchInt(copy _3) -> [0: bb63, otherwise: bb56];
 switchInt(copy _4) -> [0: bb63, otherwise: bb57];
-_61 = copy (_19.0: i32); _62 = CStr::as_ptr(const Slice { alloc_id: alloc152, meta: 2 }: &CStr) -> [return: bb58, unwind unreachable];
+_61 = copy (_19.0: i32); _62 = CStr::as_ptr(const Slice { alloc_id: alloc149, meta: 2 }: &CStr) -> [return: bb58, unwind unreachable];
 _60 = openat(move _61, move _62, const 589824_i32) -> [return: bb59, unwind unreachable];
 _63 = Lt(copy _60, const 0_i32); switchInt(move _63) -> [0: bb62, otherwise: bb60];
 _64 = errno() -> [return: bb61, unwind unreachable];

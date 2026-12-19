@@ -53,9 +53,9 @@ def extract(c):
     require('waitpid(copy _1, move _5, copy _2)' in c['wait'][1][-1],True)
     require('WEXITSTATUS(move _19)' in child[18][-1] and 'WTERMSIG(move _19)' in child[19][-1],True)
     require('::spawn(' in child[0][-1] and 'reap(move _9, const 0_i32)' in child[4][-1],True)
-    require('pipe()' in spawn[5][-1] and 'fork_child()' in spawn[10][-1],True)
-    require('_46 = move _16;' in spawn[27] and 'drop::<Fd>(move _46)' in spawn[27][-1],True)
-    require('::read_fd(' in spawn[29][-1] and 'reap(move _21, const 0_i32)' in spawn[42][-1],True)
+    require('pipe()' in spawn[5][-1] and 'fork_child()' in spawn[22][-1],True)
+    require('_52 = move _16;' in spawn[36] and 'drop::<Fd>(move _52)' in spawn[36][-1],True)
+    require('::read_fd(' in spawn[38][-1] and 'reap(move _30, const 0_i32)' in spawn[51][-1],True)
     # Capture passes its own pipe reader by reference. Follow that field
     # through the parent arm, including the take and the actual drop.
     cap = c['capture']
@@ -64,22 +64,36 @@ def extract(c):
     require('move _17)' in cap[11][-1] and '_27 = move _6;' in cap[19],True)
     require('(_1.1: &mut core::option::Option<Fd>)' in c['pack'][0][2] and
             c['pack'][0][3]=='_0 = (copy _2, move _3, copy _5);',True)
-    require(').2: &mut core::option::Option<Fd>' in spawn[25][2] and
-            'drop::<Fd>(move _42)' in spawn[25][-1] and 'Some(copy _43)' in spawn[26][0],True)
-    require('(_40 as Some)' in spawn[39][0] and 'take(move _56)' in spawn[39][-1],True)
-    require('drop::<Option<Fd>>(move _58)' in spawn[40][-1],True)
-    capture = {25:'closeOutput',27:'closeWrite',29:'readReply',40:'closeReader',42:'reap'}
+    require(').2: &mut core::option::Option<Fd>' in spawn[34][2] and
+            'drop::<Fd>(move _48)' in spawn[34][-1] and 'Some(copy _49)' in spawn[35][0],True)
+    require('(_46 as Some)' in spawn[48][0] and 'take(move _64)' in spawn[48][-1],True)
+    require('drop::<Option<Fd>>(move _66)' in spawn[49][-1],True)
+    require('size_of::<Atomic<i32>>' in spawn[13][-1] and 'munmap(move _3, move _5)' in c['replyDrop'][2][-1],True)
+    require('::unwrap_or_else::' in spawn[30][-1] and '_42 = ' in spawn[30][-1],True)
+    require('::exit(const 126_i32)' in spawn[32][-1] and 'Err(move _53)' in spawn[54][1],True)
+    require('Eq(move _62, const 0_i32)' in spawn[44][1] and 'const 5_i32' in spawn[40][0],True)
+    require(all('drop(_26)' in spawn[i][-1] for i in (54,59,69)),True)
+    flags = 'const 3_i32, const 33_i32, const -1_i32, const 0_i64' in spawn[14][-1]
+    store = '(_26.0:' in spawn[31][0] and 'store(move _44, move _42,' in spawn[31][-1] and '::Release)' in spawn[31][-1]
+    load = '(_26.0:' in spawn[43][0] and '_53 = Atomic::<i32>::load(move _60,' in spawn[43][-1] and '::Acquire)' in spawn[43][-1]
+    capture = {34:'closeOutput',36:'closeWrite',38:'readReply',49:'closeReader',51:'reap'}
+    stops = {46:'[.ready]',45:'[.retry]',52:'[.fail]'}
     return dict(
         returned=returned(run),
         cleanup=project(run,{162:'failed'},{164:'fail',182:'release'},162,{167:'[.ready]',183:'[]'}),
-        launch=project(spawn,{9:'pipeErr',13:'forkErr',16:1,18:0,30:0,32:('error',4,0),37:0},
-                       {5:'pipe',10:'fork',27:'closeWrite',29:'readReply',42:'reap'},5,
-                       {11:'[.fail]',15:'[.fail]',35:'[.ready]',43:'[.fail]'}),
-        reply=project(spawn,{30:1,33:('intr',4,5),37:0},{29:'readReply',42:'reap'},29,
-                      {38:'[.retry]',43:'[.fail]'}),
-        captured=project(spawn,{18:1,30:('ok',0,1),32:('eof',0,4),33:('intr',4,5),37:1},
-                         capture,18,{35:'[.ready]',38:'[.retry]',43:'[.fail]'}),
-        shortReply=project(spawn,{30:0,32:1,37:1},capture,29,{43:'[.fail]',35:'[.ready]',38:'[.retry]'}),
+        reserve=project(spawn,{15:'failed',20:'nullPtr',23:'forkErr'},
+                        {14:'reserve',22:'fork',69:'drop'},14,{68:'[.fail]',26:'[.ready]'}),
+        shared=str(flags).lower(),
+        publish=project(spawn,{}, {31:'publish'} if store else {},29,{32:'[.exit]'}),
+        consume=project(spawn,{44:'zero',47:0,53:0},{43:'load' if load else 'fail',51:'reap'},43,
+                        {46:'[.ready]',54:'[.fail]'}),
+        launch=project(spawn,{9:'pipeErr',15:0,20:0,23:'forkErr',26:1,28:0,39:0,41:0,44:('error',0,1),47:0},
+                       {5:'pipe',22:'fork',36:'closeWrite',38:'readReply',51:'reap'},5,
+                       {11:'[.fail]',25:'[.fail]',46:'[.ready]',52:'[.fail]'}),
+        reply=project(spawn,{39:1,42:('intr',4,5),47:0},{38:'readReply',51:'reap'},38,
+                      {45:'[.retry]',52:'[.fail]'}),
+        captured=project(spawn,{28:1,39:('ok',0,1),41:0,42:('intr',4,5),44:'zero',47:1},capture,28,stops),
+        unexpectedData=project(spawn,{39:0,41:1,44:1,47:1},capture,38,stops),
         collect=project(c['wait'],{2:'ok',6:('intr',4,5)},{1:'reap',4:'status',8:'fail'},1,{9:'[.retry]'}),
         child=project(child,{2:'launchErr',8:'waitErr',13:'missing',17:'exited'},
                       {0:'launch',4:'reap',5:'fail',10:'fail',15:'fail',18:'status',19:'signal'}),
@@ -117,7 +131,7 @@ def validate(arch,files,out):
     for path,title,keys in [(sys,'Platform',{'pinFile','statRaw','procFd'}),(port,'SystemTools',{'flock'})]:
         extra,_ = group([path],arch,title,len(keys),__name__,keys.__contains__)
         c.update(extra)
-    extra,_ = group([sys],arch,'SystemCalls',3,__name__,{'spawn','wait','capture'}.__contains__)
+    extra,_ = group([sys],arch,'SystemCalls',4,__name__,{'spawn','wait','capture','replyDrop'}.__contains__)
     c.update(extra)
     for _,sig,body in bodies(sys.read_text()):
         if sig.startswith('fn reap('):
@@ -135,18 +149,27 @@ def validate(arch,files,out):
         ('flock',176,'bb177','bb178','returned false = [.fork,.release,.resolve]'),
         ('flock',(177,0),'_100','_101','returned true = [.exec,.release,.resolve]'),
         ('flock',165,'bb180','bb183','cleanup true = [.fail,.release]'),
+        ('spawn',14,'33_i32','34_i32','shared'),
+        ('spawn',15,'bb16','bb18','reserve true false false = [.reserve,.fail]'),
+        ('spawn',20,'bb21','bb22','reserve false true false = [.reserve,.drop,.fail]'),
+        ('spawn',25,'bb69','bb68','reserve false false true = [.reserve,.fork,.drop,.fail]'),
+        ('spawn',30,'bb31','bb32','publish = [.publish,.exit]'),
+        ('spawn',31,'move _42','const 0_i32','publish = [.publish,.exit]'),
+        ('spawn',31,'Release','Relaxed','publish = [.publish,.exit]'),
+        ('spawn',43,'Acquire','Relaxed','consume true = [.load,.ready]'),
+        ('spawn',44,'bb47','bb46','consume false = [.load,.reap,.fail]'),
         ('spawn',9,'bb11','bb10','launch true false false = [.pipe,.fail]'),
-        ('spawn',13,'bb14','bb16','launch false true false = [.pipe,.fork,.fail]'),
-        ('spawn',32,'bb34','bb35','launch false false true = [.pipe,.fork,.closeWrite,.readReply,.reap,.fail]'),
+        ('spawn',23,'bb24','bb26','launch false true false = [.pipe,.fork,.fail]'),
+        ('spawn',44,'bb47','bb46','launch false false true = [.pipe,.fork,.closeWrite,.readReply,.reap,.fail]'),
         ('runAs',2,'bb4','bb5','child false false false true = [.launch,.reap,.status]'),
         ('runAs',8,'bb10','bb9','child false true false true = [.launch,.reap,.fail]'),
-        ('spawn',33,'bb38','bb31','reply true = [.readReply,.retry]'),
-        ('spawn',31,'bb37','bb38','reply false = [.readReply,.reap,.fail]'),
-        ('spawn',37,'1: bb39','1: bb42','captured false false false = [.closeOutput,.closeWrite,.readReply,.closeReader,.reap,.fail]'),
-        ('spawn',39,'bb40','bb41','captured true false false = [.closeOutput,.closeWrite,.readReply,.closeReader,.reap,.fail]'),
-        ('spawn',32,'bb31','bb35','shortReply = [.readReply,.closeReader,.reap,.fail]'),
-        ('spawn',32,'bb35','bb34','captured true true false = [.closeOutput,.closeWrite,.readReply,.ready]'),
-        ('spawn',33,'bb38','bb31','captured false false true = [.closeOutput,.closeWrite,.readReply,.retry]'),
+        ('spawn',42,'bb45','bb40','reply true = [.readReply,.retry]'),
+        ('spawn',40,'bb47','bb45','reply false = [.readReply,.reap,.fail]'),
+        ('spawn',47,'1: bb48','1: bb51','captured false false false = [.closeOutput,.closeWrite,.readReply,.closeReader,.reap,.fail]'),
+        ('spawn',48,'bb49','bb50','captured true false false = [.closeOutput,.closeWrite,.readReply,.closeReader,.reap,.fail]'),
+        ('spawn',41,'bb40','bb43','unexpectedData = [.readReply,.closeReader,.reap,.fail]'),
+        ('spawn',44,'bb46','bb47','captured true true false = [.closeOutput,.closeWrite,.readReply,.ready]'),
+        ('spawn',42,'bb45','bb40','captured false false true = [.closeOutput,.closeWrite,.readReply,.retry]'),
         ('wait',6,'bb9','bb7','collect false true = [.reap,.retry]'),
         ('wait',6,'bb7','bb9','collect false false = [.reap,.fail]'),
         ('runAs',17,'bb19','bb18','child false false false false = [.launch,.reap,.signal]'),
