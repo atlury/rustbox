@@ -377,7 +377,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 1,127 incomplete or misattributed reports.
+to check rejection of 1,153 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -423,7 +423,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The `d5673a45` review checked 589 distinct references and rejected 1,270 incomplete reviews.
+The `9b0f8cb3` review checked 600 distinct references and rejected 1,292 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -455,7 +455,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-With the `524124fa` executables and `d5673a45` review, 896 contracts across 104 names pass all four checks.
+With the `524124fa` executables and `9b0f8cb3` review, 896 contracts across 104 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -500,11 +500,13 @@ for `cp` and `mv`, five [move operations](#move-identity),
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
 124 for [session listings](#session-listings), 52 for [implicit time inputs](#implicit-time-inputs)
 and 52 for [implicit account inputs](#implicit-account-inputs).
-At that revision all four dimensions remained open on each partial row.
-The [uptime review](#uptime) now accepts the race checks for three of
-these operations through four routes. Each still has three open dimensions.
-Of the 284
-incomplete inventories in 31 families, 77 have partial rows and 145 have
+The [uptime review](#uptime) accepts race checks on 12 partial rows
+covering local time input, live counts and named archives through four
+routes. The other 582 partial rows have all four dimensions open.
+Across all reviewed operations, 908 pass the race check and 896 each
+pass correctness, fault handling and deadlock checks.
+
+Of the 284 incomplete inventories in 31 families, 77 have partial rows and 145 have
 no reviewed operations. The remaining 62 names have passing rows and open
 inventories. The session count contracts exclude terminal filtering.
 Historical fixture results remain separate.
