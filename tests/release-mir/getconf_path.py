@@ -11,19 +11,19 @@ def selectors(p):
     # executed. Every accepting leaf must specify a unique complete name.
     found = {}
     def visit(pc,n,slots):
-        if pc in (112,232):
-            require(pc,112 if n==1 else 232)
+        if pc in (105,225):
+            require(pc,105 if n==1 else 225)
             return
         block = ' '.join(p[pc])
-        if pc in (66,67,68,69) or block.startswith('_68 = const '):
+        if pc in (66,67,68,69) or block.startswith('_61 = const '):
             require(all(len(s)==1 for s in slots),True)
             name = bytes(next(iter(s)) for s in slots).decode('ascii')
             require((n,name) in found,False)
             if pc in (66,67,68,69):
                 result = {66:'memory',67:'cpu',68:'long',69:'path'}[pc]
             else:
-                key, = re.findall(r'_68 = const (\d+)_i32;',block)
-                require(block.endswith('goto -> bb231;' if n==1 else 'goto -> bb266;'),True)
+                key, = re.findall(r'_61 = const (\d+)_i32;',block)
+                require(block.endswith('goto -> bb224;' if n==1 else 'goto -> bb259;'),True)
                 result = int(key)
             found[n,name] = result
             return
@@ -60,15 +60,16 @@ def extract(c):
     def contains(code,checks):
         for pc,fragment in checks.items():
             require(fragment in ' '.join(code[pc]),True)
-    contains(p,{66:'zeroed::<sysinfo>',67:'affinity(const 0_i32)',71:'confstr(const 0_i32, move _11, const 256_usize)',
+    contains(p,{66:'zeroed::<sysinfo>',67:'affinity_count()',71:'confstr(const 0_i32, move _11, const 256_usize)',
                 73:'Gt(copy _10, const 256_usize)',76:'Sub(copy _10, const 1_usize)',85:'::from_residual(',
-                88:'::next(',90:'::count_ones(move _35)',92:'_24 = Add(copy _24, move _36)',
-                95:'sysinfo(move _42)',97:'failure(const "getconf")',99:'sysconf(const 30_i32)',
-                100:'Le(copy _44, const 0_i64)',103:'::eq(move _39, const primitives::configuration::promoted[0])',
-                107:'<u128 as From<u64>>',108:'_40.12: u32',109:'Mul(move _50, move _51)',110:'Div(copy _49, move _56)',
-                266:'pin_file(move _294)',269:'Option::<Fd>::Some(copy _74)',276:'(*_85) = const 0_i32',
-                277:'fpathconf(move _88, move _68)',279:'sysconf(move _68)',280:'Ge(move _90, const 0_i64)',
-                283:'errno()',285:'"undefined"',287:'failure(const "getconf")',290:'drop(_2)'})
+                88:'sysinfo(move _35)',90:'failure(const "getconf")',92:'sysconf(const 30_i32)',
+                93:'Le(copy _37, const 0_i64)',96:'::eq(move _32, const primitives::configuration::promoted[0])',
+                100:'<u128 as From<u64>>',101:'_33.12: u32',102:'Mul(move _43, move _44)',103:'Div(copy _42, move _49)',
+                259:'pin_file(move _287)',262:'Option::<Fd>::Some(copy _67)',269:'(*_78) = const 0_i32',
+                270:'fpathconf(move _81, move _61)',272:'sysconf(move _61)',273:'Ge(move _83, const 0_i64)',
+                276:'errno()',278:'"undefined"',280:'failure(const "getconf")',283:'drop(_2)'})
+    contains(c['processors'],{0:'affinity(const 0_i32)',5:'::from_residual(',8:'::next(',
+                              10:'::count_ones(move _12)',12:'_1 = Add(copy _1, move _13)',13:'::Ok(move _1)'})
     contains(a,{0:'const 16_usize',8:'const 131072_usize',10:'Mul(move _15, const 2_usize)',13:'checked(move _6)'})
     contains(c['checked'],{0:'Lt(copy _1, const 0_i64)',1:'failure(const "process policy")',
                            2:'::Err(move _3)',3:'::Ok(move _4)'})
@@ -77,9 +78,9 @@ def extract(c):
                 17:'confine(move _29)',25:'::as_bytes(move _36)',26:'write_fd(const 1_i32, move _35)',
                 29:r'const b"\n"',**{i:'::from_residual(' for i in (5,10,18,23,30)}})
     require('_0 = rustbox_sys::write_fd(const 1_i32, move _39)' in g[29][-1],True)
-    fields = {98:'[.error]',102:'[.error]'}
-    for pc in (105,106):
-        field, = re.findall(r'_47 = copy \(_40\.(\d+): u64\);',p[pc][0])
+    fields = {91:'[.error]',95:'[.error]'}
+    for pc in (98,99):
+        field, = re.findall(r'_40 = copy \(_33\.(\d+): u64\);',p[pc][0])
         fields[pc] = {'2':'[.total]','3':'[.free]'}[field]
     return dict(
         checked=project(c['checked'],{0:'negative'},{},0,{2:'true',3:'false'}),
@@ -88,13 +89,14 @@ def extract(c):
                       stops={5:'[.error]',10:'[.error]',12:'[.done]',18:'[.error]',23:'[.error]',
                              30:'[.error]',29:'[.newline,.forward]'}),
         path=project(p,{72:('empty',0,1),73:'large'},{71:'path'},69,{75:'[.error]',76:'[.prefix]'}),
-        memory=project(p,{96:'failed',100:'invalid',104:'total'},{95:'memory',99:'size'},66,fields),
+        memory=project(p,{89:'failed',93:'invalid',97:'total'},{88:'memory',92:'size'},66,fields),
         affinity=project(a,{5:'failed',7:('small',22,5),8:'room',15:'failed'},{4:'mask'},4,
                          {11:'[.retry]',17:'[.count]',18:'[.error]'}),
-        cpu=project(p,{82:'failed',89:'more'},{67:'cpu'},67,{85:'[.error]',90:'[.add]',91:'[.done]'}),
-        pin=project(p,{267:'failed',276:1},{266:'pin',276:'clear'},266,{273:'[.error]',277:'[.file]',279:'[.system]'}),
-        limit=project(p,{276:'file',280:'valid',284:'failed'},{276:'clear',277:'file',279:'system',283:'errno'},
-                      275,{282:'[.value]',286:'[.undefined]',288:'[.error]'}))
+        cpu=project(p,{82:'failed'},{67:'cpu'},67,{85:'[.error]',87:'[.done]'}),
+        sample=project(c['processors'],{2:'failed',9:'more'},{0:'mask'},0,{5:'[.error]',10:'[.add]',11:'[.done]'}),
+        pin=project(p,{260:'failed',269:1},{259:'pin',269:'clear'},259,{266:'[.error]',270:'[.file]',272:'[.system]'}),
+        limit=project(p,{269:'file',273:'valid',277:'failed'},{269:'clear',270:'file',272:'system',276:'errno'},
+                      268,{275:'[.value]',279:'[.undefined]',281:'[.error]'}))
 
 
 def validate(arch,files,out):
@@ -102,6 +104,8 @@ def validate(arch,files,out):
     c,_ = group(files,arch,'Platform',2,__name__,{'config','pinFile'}.__contains__)
     more,_ = group(files,arch,'SystemCalls',1,__name__,{'affinity'}.__contains__)
     c.update(more)
+    sample,hits = group(files,None,'Affinity',1,__name__)
+    c.update(sample)
     sys, = [p for p in files if p.name.startswith('rustbox_sys-')]
     text = sys.read_text()
     c['checked'], = [instructions(b) for _,sig,b in bodies(text) if sig.startswith('fn checked(_1: i64)')]
@@ -111,22 +115,24 @@ def validate(arch,files,out):
     app, = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn run_getconf(' in p.read_text()]
     c['caller'], = [instructions(b) for _,sig,b in bodies(app.read_text()) if sig.startswith('fn run_getconf(')]
     selectors(c['config'])
-    verify(arch,out,'GetconfPath',c,{},extract,'caller',[
-        ('config',96,'bb97','bb99','memory true false true = [.memory,.error]'),
-        ('config',100,'bb101','bb103','memory false true false = [.memory,.size,.error]'),
-        ('config',104,'bb105','bb106','memory false false true = [.memory,.size,.total]'),
-        ('config',(106,0),'_40.3','_40.2','memory false false false = [.memory,.size,.free]'),
+    verify(arch,out,'GetconfPath',c,hits,extract,'caller',[
+        ('config',89,'bb90','bb92','memory true false true = [.memory,.error]'),
+        ('config',93,'bb94','bb96','memory false true false = [.memory,.size,.error]'),
+        ('config',97,'bb98','bb99','memory false false true = [.memory,.size,.total]'),
+        ('config',(99,0),'_33.3','_33.2','memory false false false = [.memory,.size,.free]'),
         ('checked',0,'bb1','bb3','checked true = true'),
-        ('config',82,'bb85','bb84','cpu true false = [.cpu,.error]'),
+        ('config',82,'bb85','bb84','cpu true = [.cpu,.error]'),
+        ('processors',2,'bb5','bb4','sample true false = [.mask,.error]'),
+        ('processors',9,'bb10','bb11','sample false true = [.mask,.add]'),
         ('affinity',7,'22:','5:','affinity true true true = [.mask,.retry]'),
         ('affinity',8,'bb13','bb9','affinity true true false = [.mask,.error]'),
         ('config',72,'bb74','bb73','path true false = [.path,.error]'),
         ('config',73,'bb74','bb76','path false true = [.path,.error]'),
-        ('config',267,'bb268','bb269','pin true = [.pin,.error]'),
-        ('config',276,'bb277','bb279','pin false = [.pin,.clear,.file]'),
-        ('config',280,'bb283','bb281','limit false false true = [.clear,.system,.errno,.error]'),
-        ('config',284,'bb287','bb285','limit true false true = [.clear,.file,.errno,.error]'),
+        ('config',260,'bb261','bb262','pin true = [.pin,.error]'),
+        ('config',269,'bb270','bb272','pin false = [.pin,.clear,.file]'),
+        ('config',273,'bb276','bb274','limit false false true = [.clear,.system,.errno,.error]'),
+        ('config',277,'bb280','bb278','limit true false true = [.clear,.file,.errno,.error]'),
         ('caller',16,'bb18','bb17','query false false false true false false = [.parse,.info,.query,.error]'),
         ('caller',21,'bb23','bb22','query false false false false true false = [.parse,.info,.query,.confine,.error]'),
         ('caller',28,'bb30','bb29','query false false false false false true = [.parse,.info,.query,.confine,.value,.error]')])
-    return {}
+    return hits

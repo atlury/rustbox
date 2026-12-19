@@ -13,7 +13,8 @@ def path (empty large : Bool) : Trace := @path@
 def memory (failed invalid total : Bool) : Trace := @memory@
 def checked (negative : Bool) : Bool := @checked@
 def affinity (failed small room : Bool) : Trace := @affinity@
-def cpu (failed more : Bool) : Trace := @cpu@
+def cpu (failed : Bool) : Trace := @cpu@
+def sample (failed more : Bool) : Trace := @sample@
 def pin (failed : Bool) : Trace := @pin@
 def limit (file valid failed : Bool) : Trace := @limit@
 
@@ -36,10 +37,11 @@ theorem product (units scale : Nat) (h : units < 2^64) (k : scale < 2^32) :
 
 theorem processors : (∀ x, checked x = x) ∧ (∀ a b c, affinity a b c =
     [.mask,if !a then .count else if b && c then .retry else .error]) ∧
-    (∀ a b, cpu a b = [.cpu,if a then .error else if b then .add else .done]) := by decide
+    (∀ a, cpu a = [.cpu,if a then .error else .done]) ∧
+    (∀ a b, sample a b = [.mask,if a then .error else if b then .add else .done]) := by decide
 
 -- The mask grows from 16 to at most 16384 words. One partial count
--- per consumed word fits in u32, even at the last iteration.
+-- per consumed word fits in 32 bits, even at the last iteration.
 theorem grow (words : Nat) (h : 16 ≤ words) (k : words * 8 < 131072)
     (power : ∃ n : Fin 11, words = 16 * 2^n.val) :
     words < words * 2 ∧ words * 2 ≤ 16384 := by

@@ -566,11 +566,7 @@ pub fn configuration(args: &[&[u8]]) -> Result<String, String> {
         // musl's sysconf can return a count even when the underlying
         // observation failed. Check the kernel result before using it.
         [b"_NPROCESSORS_ONLN" | b"_NPROCESSORS_CONF"] => {
-            let mut count = 0u32;
-            for word in scheduler::affinity(0)? {
-                count += word.count_ones();
-            }
-            return Ok(count.to_string());
+            return Ok(processors::affinity_count()?.to_string());
         }
         [name @ (b"_PHYS_PAGES" | b"_AVPHYS_PAGES")] => {
             // SAFETY: sysinfo consists of integer fields and reserved bytes.

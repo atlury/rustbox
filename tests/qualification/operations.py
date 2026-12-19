@@ -182,7 +182,7 @@ def processor_counts():
                  'processorspath.independent')
     available = ('processorspath.cpuInput processorspath.quotaCount processorspath.hierarchy '
                  'processorspath.positive processorspath.cpuLimit processorspath.rounding '
-                 'processorspath.ancestors processorspath.progress')
+                 'processorspath.ancestors processorspath.progress getconfpath.processors getconfpath.grow getconfpath.count')
     omp = ('processorspath.minimum processorspath.maximumMode processorspath.threads '
            'processorspath.bounds')
     ignore = 'processorspath.digitStep processorspath.saturated'

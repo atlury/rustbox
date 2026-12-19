@@ -30,7 +30,7 @@ def floor : Nat := @floor@
 def pick (all : Bool) := samples[all.toNat]?
 
 def pin (missing statErr regular openErr : Bool) : Trace := @pin@
-def membership (failed absent : Bool) : Trace := @membership@
+def membership (unavailable failed absent : Bool) : Trace := @membership@
 def select (partialLine unified : Bool) : Trace := @select@
 def visit (failed absent root invalid : Bool) : Trace := @visit@
 def ascend (longer slash : Bool) : Trace := @ascend@
@@ -82,7 +82,7 @@ theorem cpuInput : ∀ m s r o, pin m s r o = [.pin] ++ (if m then [.error] else
     [.drop]) := by decide
 
 theorem quotaCount : limits = [65536,4096] ∧
-    (∀ f a, membership f a = [.raw,.read,if f then (if a then .finish else .unknown) else .scan]) ∧
+    (∀ u f a, membership u f a = if u then [.raw,.unknown] else [.raw,.read,if f then (if a then .finish else .unknown) else .scan]) ∧
     ∀ p u, select p u = [if p then .unknown else if u then .walk else .finish] := by decide
 
 theorem hierarchy : (∀ f a r i, visit f a r i = [.read] ++

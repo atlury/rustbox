@@ -5,6 +5,25 @@ import booleans, boundary, standard_cli
 from pathlib import Path
 
 
+def affinity_errors(cmd,index,record,snapshot,before):
+    import errno
+    nr = 123 if os.uname().machine=='aarch64' else 204
+    failure = (1,b'',b'nproc: cannot determine available processor count\n')
+    for label,args,env,error,want in (
+            ('default',[],{},errno.EIO,failure),
+            ('minimum',[],{'OMP_NUM_THREADS':'6'},errno.EIO,failure),
+            ('limit',[],{'OMP_THREAD_LIMIT':'2'},errno.EIO,failure),
+            ('ignore',['--ignore=1'],{},errno.EIO,failure),
+            ('retry',[],{},errno.EINVAL,failure),
+            ('all',['--all'],{},errno.EIO,(0,b'2\n',b'')),
+            ('all-ignore',['--all','--ignore=1'],{},errno.EINVAL,(0,b'1\n',b''))):
+        p = subprocess.run([*cmd,*args],env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=5,
+                           preexec_fn=lambda:standard_cli.fail_call(nr,error=error))
+        got = p.returncode,p.stdout,p.stderr
+        record('nproc',f'{index}-affinity-{label}',got==want and snapshot()==before
+               and os.sched_getaffinity(0)=={0,1},(got,want))
+
+
 def check(stage,workspace,files,snapshot,record):
     if (Path('/sys/devices/system/cpu/present').read_bytes()!=b'0-1\n'
             or os.sched_getaffinity(0)!={0,1}):
@@ -46,6 +65,7 @@ def check(stage,workspace,files,snapshot,record):
                 record('nproc',str(index)+'-'+label,actual==want and before==snapshot()
                        and os.sched_getaffinity(0)=={0,1},(actual,want))
 
+            affinity_errors(cmd,index,record,snapshot,before)
             for label,args,rc,out,err in [
                     ('unavailable',['--all'],1,b'',b'nproc: cannot determine installed processor count\n'),
                     ('no-sysfs',[],0,b'1\n',b'')]:

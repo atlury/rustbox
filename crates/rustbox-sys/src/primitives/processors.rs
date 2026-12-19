@@ -155,8 +155,18 @@ fn hierarchy(path: &[u8], mut cpus: usize) -> usize {
     }
 }
 
+// A worker pool can fall back to one thread. A reported count must
+// come from a successful observation, even when OpenMP sets a minimum.
+pub(super) fn affinity_count() -> Result<usize, alloc::string::String> {
+    let mut count = 0;
+    for word in super::scheduler::affinity(0)? {
+        count += word.count_ones() as usize;
+    }
+    Ok(count)
+}
+
 pub(super) fn quota_count() -> usize {
-    let cpus = crate::workers::available();
+    let Ok(cpus) = affinity_count() else { return 0 };
     let membership = match cpu_input(b"/proc/self/cgroup", 65536) {
         Ok(bytes) => bytes,
         Err(libc::ENOENT) => return cpus,

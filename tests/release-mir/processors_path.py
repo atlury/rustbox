@@ -35,7 +35,8 @@ def extract(c):
         return re.search(r'const (\d+)_usize',l[25][index])[1]
     def mode(key):
         return re.search(r'const (true|false)',c[key][1][-1])[1]
-    require('const b"/proc/self/cgroup"' in q[1][0],True)
+    require('affinity_count()' in q[0][-1] and q[4][0]=='_0 = const 0_usize;',True)
+    require('const b"/proc/self/cgroup"' in q[5][0],True)
     require('const b"/sys/fs/cgroup"' in h[5][-1],True)
     require('const b"/cpu.max"' in h[37][1],True)
     require('Div(move _30, copy _14)' in l[25][1],True)
@@ -85,14 +86,14 @@ def extract(c):
         pin=project(c['cpuInput'],{1:'missing',5:'statErr',9:('regular',32768,0),12:'openErr',13:0,24:1},
                     {0:'pin',3:'error',4:'stat',8:'error',10:'error',11:'openFile',14:'error',
                      15:'read',16:'drop',19:'drop'}),
-        membership=project(q,{2:'failed',4:('absent',2,0)},{0:'raw',1:'read',5:'unknown',6:'finish'},
-                           stops={7:'[.scan]'}),
-        select=project(q,{27:'partialLine',29:'unified'},{28:'unknown',30:'finish',31:'walk'},27),
+        membership=project(q,{1:'unavailable',6:'failed',8:('absent',2,0)},
+                           {0:'raw',5:'read',9:'unknown',10:'finish'},stops={4:'[.unknown]',11:'[.scan]'}),
+        select=project(q,{31:'partialLine',33:'unified'},{32:'unknown',34:'finish',35:'walk'},31),
         visit=project(h,{40:'failed',41:('absent',2,0),48:'root',49:('invalid',0,1)},
                       {39:'read',42:'unknown',44:'parse',45:'combine',51:'finish',52:'truncate'},
                       39,{54:'[.ascend]'}),
         ascend=project(h,{55:'longer',58:'slash'},{56:'pop'},55,{54:'[.next]',36:'[.read]'}),
-        limits='['+number(q,1,'usize')+','+number(h,39,'usize')+']',
+        limits='['+number(q,5,'usize')+','+number(h,39,'usize')+']',
         reduce=method(h,45),
         parse=project(l,{15:('periodZero',0,1),19:'unlimited',23:('quotaZero',0,1)},
                       {16:'unknown',20:'unlimited',24:'unknown',25:'round'},15),
@@ -193,9 +194,10 @@ changes = (
     ('nproc',(21,0),'true','false','flag = true'),
     ('cpuInput',9,'bb10','bb11','pin false false false false = [.pin,.stat,.error,.drop]'),
     ('cpuInput',12,'bb24','bb13','pin false false true true = [.pin,.stat,.openFile,.error,.drop]'),
-    ('quotaCount',4,'bb5','bb6','membership true false = [.raw,.read,.unknown]'),
-    ('quotaCount',27,'bb28','bb29','select true false = [.unknown]'),
-    ('quotaCount',29,'bb31','bb30','select false true = [.walk]'),
+    ('quotaCount',1,'bb3','bb2','membership true false false = [.raw,.unknown]'),
+    ('quotaCount',8,'bb9','bb10','membership false true false = [.raw,.read,.unknown]'),
+    ('quotaCount',31,'bb32','bb33','select true false = [.unknown]'),
+    ('quotaCount',33,'bb35','bb34','select false true = [.walk]'),
     ('hierarchy',41,'bb42','bb48','visit true false true false = [.read,.unknown]'),
     ('hierarchy',48,'bb49','bb51','visit false false false false = [.read,.parse,.combine,.truncate,.ascend]'),
     ('hierarchy',55,'bb56','bb61','ascend true false = [.pop,.next]'),

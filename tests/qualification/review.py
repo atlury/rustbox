@@ -634,9 +634,9 @@ for name,group in sorted(rows.items()):
         fault += ' + echo byte prefixes, lost diagnostics and both SIGPIPE dispositions'
         progress += ' + idle stdin, scheduled sink and EchoDelivery model'
     if name in ('nproc','rustbox-env','rustbox-primitives'):
-        regular.append('916 nproc checks across four routes including options, quotas and delivery')
+        regular.append('944 nproc checks across four routes including options, quotas and delivery')
         race += ' + separate affinity and quota samples before and after blocked nproc writes'
-        fault += ' + invalid nproc options, unavailable CPU data, short writes and lost diagnostics'
+        fault += ' + invalid nproc options, failed affinity queries, unavailable CPU data, short writes and lost diagnostics'
         progress += ' + bounded CPU samples, independent caller and fair ProcessorSample model'
     if name in ('printenv','rustbox-env','rustbox-primitives'):
         regular.append('468 environment, selection, display and delivery checks')

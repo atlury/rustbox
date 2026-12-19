@@ -30,9 +30,6 @@ def main():
 HARNESS = r'''
 extern crate alloc;
 use std::{cell::RefCell, collections::VecDeque};
-mod workers {
-    pub fn available() -> usize { 9 }
-}
 mod processors {
     use super::*;
     mod libc {
@@ -51,6 +48,7 @@ mod processors {
             answer
         })
     }
+    fn affinity_count() -> Result<usize, String> { Ok(9) }
     // FUNCTIONS
 
     pub fn check(membership: Input, files: Vec<(String,Input)>, expected: usize) {
