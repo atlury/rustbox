@@ -3018,6 +3018,29 @@ for signal delivery, diagnostic failures and the operating assumptions.
 Floating-point rounding, kernel scheduling and the complete command
 paths remain outside this projection.
 
+### Timeout signal delivery
+
+The [reader](timeout_path.py) matches the command supervisor and monitor
+against SystemCalls and projects the setup, reporter loop, grace timer,
+signal dispatch and cleanup branches. The [six theorems](TimeoutPath.lean.in)
+require nonblocking setup before monitoring, separate child and group
+targets, and closure of the notification pipe before joining the reporter.
+The signal trace stops at a synchronous diagnostic call. Removing the
+one-byte notification attempt from this prefix must yield the same
+signal calls as quiet mode. The projection checks KILL, CONT and the
+default branch, represented by TERM. The old `07c052d2` graph stopped
+before the first child signal on both targets. Each target rejected 15
+changed paths, including a blocking pipe and a skipped child signal.
+
+Assume reserved standard descriptors, Linux pipe and process group
+semantics, successful signal delivery to live targets and finitely many
+interruptions per write. A one-byte write to the nonblocking pipe can
+succeed or fail without waiting for a reader. The proof concerns the
+monitor's call order. Scheduling, signal coalescing, the contents of
+diagnostics and eventual reporter exit are outside this projection.
+See the [guest checks](../qualification/README.md#timeout-signal-delivery)
+for the controlled wait cycle and tested failure cases.
+
 ### Echo output
 
 The [reader](echo_path.py) checks the echo driver in Operands, the

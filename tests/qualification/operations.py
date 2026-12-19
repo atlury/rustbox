@@ -18,7 +18,7 @@ sys.path.insert(0,str(here.parent/'release-mir'))
 import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import ordertools, topology, cell_path, rev_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path
+import ordertools, topology, cell_path, rev_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -41,7 +41,7 @@ def implementation(arch,messages):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     ordertools.slots(arch,files,work)
-    for reader in (init_usage,ordertools,topology,cell_path,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,logname_path,decimal_path,hexfloat_path,duration_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,ordertools,topology,cell_path,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -652,6 +652,14 @@ def contracts(name,covered):
                         ('open','compose.archivePaths compressionjob.exclusiveCommit compressionjob.links compressionjob.checkedIdentity'),
                         ('open','compressionjob.preserve compressionjob.durableBeforeUnlink'),
                         ('open','compressionjob.retire compressionjob.bounded'))
+        for route in ('timeout','rustbox-env timeout','rustbox-primitives timeout','rustbox-primitives rustbox-env timeout'):
+            entry,*args = route.split()
+            if entry==name:
+                yield ' '.join((*args,'verbose signal delivery')),'Timeout signal delivery',(
+                    ('open','timeoutpath.monitor timeoutpath.escalation'),
+                    ('open','timeoutpath.channel timeoutpath.timeout'),
+                    ('open','timeoutpath.reporter timeoutpath.timeout file-results.write_all_sys_failure'),
+                    ('open','timeoutpath.independent timeoutpath.channel file-results.write_all_sys_bound'))
         for route in ('sleep','rustbox-env sleep','rustbox-primitives sleep','rustbox-primitives rustbox-env sleep'):
             entry,*args = route.split()
             if entry==name:
@@ -1013,7 +1021,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath','whorow',
-                     'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','lognamepath','decimalpath','hexfloatpath','durationpath',
+                     'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

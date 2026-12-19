@@ -201,11 +201,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         kill_after,
         term_signal,
         foreground,
+        verbose,
         |sig| {
-            if verbose {
-                let _ =
-                    sys.write_stderr(&format_verbose_signal(program_name, sig, command, locale));
-            }
+            let _ = sys.write_stderr(&format_verbose_signal(program_name, sig, command, locale));
         },
     ) {
         TimeoutOutcome::ExecFailed(errno) => {

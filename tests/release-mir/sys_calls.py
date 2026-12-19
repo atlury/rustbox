@@ -59,7 +59,7 @@ forward = {
 profiles = {
     "for_attributes": (("AttrOp",), unit, "Attrs", 1),
     "for_terminal": (("i32", "bool"), unit, "Terminal", 1, 2),
-    "for_timeout": (("i32", "i32", "bool"), unit, "Timeout", 1, 2, 3),
+    "for_timeout": (("i32", "i32", "bool", "i32"), unit, "Timeout", 1, 2, 3, 4),
     "for_resolver": (("[i32; 6]",), unit, "Resolver", 1, "false"),
     "for_paths": ((), unit, "Paths"), "for_predicate": ((), unit, "Predicate"),
     "for_volume": (("i32", "u32"), unit, "Volume", 1, 2),
@@ -106,7 +106,7 @@ def lowered(g, n, profile):
         check(len(g[0]) == 1 and call, g)
         return call[1], operands(call[2], n, "move")
     check(len(g[0]) == 2 and g[0][1] == f"_0 = SandboxSpec::<'_>::simple(move _{n+1}) -> [return: bb1, unwind unreachable];", g)
-    variant = re.fullmatch(rf"_{n+1} = ExtraIo::<'_>::(\w+)(?:\((.*)\)| \{{ child: (copy _\d+), monitor: (copy _\d+), group: (copy _\d+) \}})?;", g[0][0])
+    variant = re.fullmatch(rf"_{n+1} = ExtraIo::<'_>::(\w+)(?:\((.*)\)| \{{ child: (copy _\d+), monitor: (copy _\d+), group: (copy _\d+), reporter: (copy _\d+) \}})?;", g[0][0])
     check(variant and (variant[1] == "Timeout") == bool(variant[3]), g)
     fields = ", ".join(variant.groups()[2:]) if variant[3] else variant[2]
     return variant[1], operands(fields, n, "copy")
@@ -184,9 +184,9 @@ def validate(arch, files, out):
             proofs.append("rejects_fd_zero")
         if name == "for_timeout":
             edited = body.replace("child: copy _1, monitor: copy _2", "child: copy _2, monitor: copy _1")
-            dest, args = lowered(instructions(edited), 3, True)
-            source += (f"theorem wrong_monitor : invoke (fun _ args => args) {dumps(dest)} [1,2,3] {plan(args, True)}"
-                       " ≠ [.inl 1, .inl 2, .inl 3] := by decide\n")
+            dest, args = lowered(instructions(edited), 4, True)
+            source += (f"theorem wrong_monitor : invoke (fun _ args => args) {dumps(dest)} [1,2,3,4] {plan(args, True)}"
+                       " ≠ [.inl 1, .inl 2, .inl 3, .inl 4] := by decide\n")
             proofs.append("wrong_monitor")
         if name == "transfer::lseek_end":
             dest, args = lowered(instructions(body.replace("const 2_i32", "const 1_i32")), 2, False)

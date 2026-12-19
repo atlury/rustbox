@@ -67,6 +67,7 @@ impl Sys {
         mut grace: Option<(u64, u32)>,
         sig: i32,
         foreground: bool,
+        verbose: bool,
         mut notify: impl FnMut(i32),
     ) -> TimeoutOutcome {
         use TimeoutOutcome::*;
@@ -157,6 +158,7 @@ impl Sys {
             return ExecFailed(self.execvp(argv[0], argv));
         }
 
+        let mut reporter = 0;
         let mut supervise = || -> Result<TimeoutOutcome, i32> {
             // Only the child owns inherited pipe ends after fork.
             crate::close_extra_fds(&[]).map_err(|_| errno())?;
@@ -164,7 +166,40 @@ impl Sys {
                 unsafe { libc::signal(n, libc::SIG_IGN) };
             }
             let mut end = deadline(interval)?;
-            sandbox::for_timeout(child, me, !foreground).map_err(|_| libc::EPERM)?;
+            if verbose {
+                // The command already has its original descriptors. Only the
+                // monitor uses fd 1 for one-byte, nonblocking notifications.
+                let mut pipe = [-1; 2];
+                if unsafe { libc::pipe2(pipe.as_mut_ptr(), libc::O_CLOEXEC) } < 0 {
+                    return Err(errno());
+                }
+                let (read, write) = (crate::Fd(pipe[0]), crate::Fd(pipe[1]));
+                reporter = fork_child();
+                if reporter == 0 {
+                    drop(write);
+                    unsafe { libc::close(0); libc::close(1); }
+                    if sandbox::for_streams(&[], None).is_err() {
+                        crate::stream::exit(125);
+                    }
+                    let mut byte = 0u8;
+                    loop {
+                        let n = unsafe { libc::read(read.0, (&mut byte as *mut u8).cast(), 1) };
+                        if n == 1 {
+                            notify(i32::from(byte));
+                        } else if n == 0 || errno() != libc::EINTR {
+                            crate::stream::exit(if n == 0 { 0 } else { 125 });
+                        }
+                    }
+                }
+                // Move only the writer out of reach of group-wide SIGKILL.
+                if reporter < 0 || unsafe { libc::setpgid(reporter, reporter) } < 0
+                    || unsafe { libc::fcntl(write.0, libc::F_SETFL, libc::O_NONBLOCK) } < 0
+                    || unsafe { libc::dup2(write.0, 1) } < 0
+                {
+                    return Err(errno());
+                }
+            }
+            sandbox::for_timeout(child, me, !foreground, reporter).map_err(|_| libc::EPERM)?;
             let mut timed_out = false;
             let mut alarm = sig;
             loop {
@@ -226,7 +261,9 @@ impl Sys {
                     end = deadline(Some(delay))?;
                     alarm = libc::SIGKILL;
                 }
-                notify(sent);
+                if verbose {
+                    let _ = crate::write_all(1, &[sent as u8]);
+                }
                 unsafe {
                     libc::kill(child, sent);
                     if !foreground {
@@ -239,7 +276,7 @@ impl Sys {
                 }
             }
         };
-        match supervise() {
+        let outcome = match supervise() {
             Ok(status) => status,
             Err(e) => {
                 // No other thread or handler reaps this child. An unreaped PID cannot be reused.
@@ -249,7 +286,12 @@ impl Sys {
                 }
                 WaitFailed(e)
             }
+        };
+        if reporter > 0 {
+            unsafe { libc::close(1) };
+            let _ = reap(reporter, 0);
         }
+        outcome
     }
 }
 

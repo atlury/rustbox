@@ -44,7 +44,7 @@ enum ExtraIo<'a> {
     Pieces(i32, bool),
     Process(Access),
     Predicate,
-    Timeout { child: i32, monitor: i32, group: bool },
+    Timeout { child: i32, monitor: i32, group: bool, reporter: i32 },
     Sessions,
     Resolver([i32; 6], bool),
     Paths,
@@ -413,8 +413,8 @@ pub(super) fn generator_streams(inputs: &[&Fd], root: Option<&Fd>, sink: Option<
     }
     .apply()
 }
-pub(super) fn for_timeout(child: i32, monitor: i32, group: bool) -> Result<(), String> {
-    SandboxSpec::simple(ExtraIo::Timeout { child, monitor, group })
+pub(super) fn for_timeout(child: i32, monitor: i32, group: bool, reporter: i32) -> Result<(), String> {
+    SandboxSpec::simple(ExtraIo::Timeout { child, monitor, group, reporter })
 }
 pub(super) fn for_resolver(fds: [i32; 6]) -> Result<(), String> {
     SandboxSpec::simple(ExtraIo::Resolver(fds, false))
@@ -950,7 +950,7 @@ fn filter(
                     }
                     None
                 }
-                Some(ExtraIo::Timeout { child, monitor, group }) => {
+                Some(ExtraIo::Timeout { child, monitor, group, reporter }) => {
                     allow_nrs.extend([
                         libc::SYS_clock_gettime as u32,
                         libc::SYS_rt_sigtimedwait as u32,
@@ -958,7 +958,8 @@ fn filter(
                         libc::SYS_rt_sigprocmask as u32,
                     ]);
                     let targets = [child as u32, monitor as u32, (-monitor) as u32];
-                    emit_arg_in(&mut code, libc::SYS_wait4, 16, &targets[..1])?;
+                    let children = [child as u32, reporter as u32];
+                    emit_arg_in(&mut code, libc::SYS_wait4, 16, &children[..if reporter > 0 { 2 } else { 1 }])?;
                     emit_arg_in(&mut code, libc::SYS_kill, 16, &targets[..if group { 3 } else { 2 }])?;
                     None
                 }

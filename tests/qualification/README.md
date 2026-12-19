@@ -1766,31 +1766,44 @@ The four `sleep` routes share this contract for waiting and cancellation.
 
 ### Timeout signal delivery
 
-The [monitor](../../crates/rustbox-sys/src/primitives/timeout.rs) calls
-the [verbose reporter](../../applets/primitives/ports/timeout.rs) before
-sending a signal. If the reader waits for child exit before draining
-stderr, the child can wait for a signal that the monitor cannot send.
+At `07c052d2`, the [monitor](../../crates/rustbox-sys/src/primitives/timeout.rs)
+called the [verbose reporter](../../applets/primitives/ports/timeout.rs)
+before sending a signal. A reader waiting for child exit before draining
+stderr could therefore prevent the monitor from terminating the child.
+In 64 observations the child remained in `do_sys_poll` with the monitor
+in `pipe_write` until the reader drained stderr. Both then made progress.
+Waiting until supervision ended to report lost both messages in all 16
+group escalation cases. Moving the command into its own process group
+instead broke terminal input and session creation.
 
-At `07c052d2`, fill a 4096-byte stderr pipe and start `timeout -v 60`
-with a shell that prints its PID and waits on an empty input pipe with
-a live writer. For escalation, use `-k .05` and have the shell ignore
-TERM before announcing its PID. Test both foreground and process group
-mode. Open a pidfd for the ready child and deliver SIGALRM to the
-monitor. This isolates the same signal branch as timer expiry.
+The [installed checks](timeout_cli.py) fill a 4096-byte stderr pipe,
+start a shell and a descendant, and open pidfds for both after the
+shell announces their PIDs. A live writer holds the shell's input open
+without sending data. Send SIGALRM to the monitor. Require child exit
+before draining stderr, including when the shell ignores TERM and the
+monitor must escalate after 50 ms. In foreground mode the descendant
+must survive. In group mode it must exit. Check exact diagnostics, no
+further stdout, unchanged fixtures and status 124 for TERM, 137 for
+foreground KILL or termination by SIGKILL for group KILL. Separate cases
+exercise a full nonblocking pipe, disconnect, a killed reporter, real
+expiry with preserved status, terminal input and `setsid`.
 
-In all 64 cases across the four installations and four dispatch routes,
-the pidfd remained unreadable for 450 ms. The monitor was in
-`pipe_write` and the child in `do_sys_poll`. After draining stderr,
-require the TERM diagnostic and, for escalation, the KILL diagnostic.
-Check for no further child output, child exit, and monitor status 124
-for TERM, 137 for foreground escalation or termination by SIGKILL for
-group escalation. The observed wait cycle and release establish the
-ordering. The observation interval alone cannot establish a deadlock.
+Each of the four routes runs 14 cases per installation. At `07c052d2`
+96 cases stalled before delivery, 112 controls passed and 16 reporter
+death tests lacked a separate process to kill. The [log checker](timeout_cases.py)
+requires all 224 results and the installed executable hashes.
 
-A trial reporting only after supervision let all 64 children exit
-before the drain. It lost both diagnostics in every group escalation
-because SIGKILL also terminated the monitor. Signal delivery and
-diagnostic handling remain open.
+With `-v` the command retains its original descriptors and process
+group. Only the monitor replaces stdout with a private nonblocking
+pipe. It can notify a separate reporter without waiting for stderr.
+A dead reporter or a full notification pipe can lose a diagnostic.
+Group SIGKILL can terminate the monitor before the reporter writes.
+In that case the reporter relies on pipe EOF and the system reaper.
+Normal completion waits for the reporter and requires eventual stderr
+service or failure. See the [compiled checks](../release-mir/README.md#timeout-signal-delivery).
+Keep all four decisions open for each route. Remaining issues include
+signal floods, setup failures, arbitrary job control and progress with
+a permanently stalled diagnostic consumer.
 
 ### Echo output
 

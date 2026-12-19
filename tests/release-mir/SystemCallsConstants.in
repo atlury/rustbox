@@ -12,9 +12,10 @@ rustbox_sys rsync_daemon::promoted[1] _2 = (); _1 = Paths(move _2); _0 = &_1; re
 rustbox_sys block_value::promoted[0] _1 = const b"--getsz"; _0 = &_1; return;
 rustbox_sys zram_write::promoted[0] _1 = []; _0 = &_1; return;
 rustbox_sys timeout::<impl at crates/rustbox-sys/src/primitives/timeout.rs:59:1: 59:9>::run_with_timeout::{closure#0}::promoted[0] _1 = []; _0 = &_1; return;
-rustbox_sys timeout::<impl at crates/rustbox-sys/src/primitives/timeout.rs:256:1: 256:9>::spawn::promoted[0] _1 = []; _0 = &_1; return;
-rustbox_sys timeout::<impl at crates/rustbox-sys/src/primitives/timeout.rs:256:1: 256:9>::spawn::promoted[1] _1 = []; _0 = &_1; return;
-rustbox_sys timeout::<impl at crates/rustbox-sys/src/primitives/timeout.rs:256:1: 256:9>::spawn::promoted[2] _2 = (const libc::SIGCHLD, const 1_u8); _1 = [move _2]; _0 = &_1; return;
+rustbox_sys timeout::<impl at crates/rustbox-sys/src/primitives/timeout.rs:59:1: 59:9>::run_with_timeout::{closure#0}::promoted[1] _1 = []; _0 = &_1; return;
+rustbox_sys timeout::<impl at crates/rustbox-sys/src/primitives/timeout.rs:298:1: 298:9>::spawn::promoted[0] _1 = []; _0 = &_1; return;
+rustbox_sys timeout::<impl at crates/rustbox-sys/src/primitives/timeout.rs:298:1: 298:9>::spawn::promoted[1] _1 = []; _0 = &_1; return;
+rustbox_sys timeout::<impl at crates/rustbox-sys/src/primitives/timeout.rs:298:1: 298:9>::spawn::promoted[2] _2 = (const libc::SIGCHLD, const 1_u8); _1 = [move _2]; _0 = &_1; return;
 rustbox_sys resolver::<impl at crates/rustbox-sys/src/primitives/resolver.rs:148:1: 148:15>::download::promoted[0] _1 = [const 0_u8]; _0 = &_1; return;
 rustbox_sys resolver::<impl at crates/rustbox-sys/src/primitives/resolver.rs:148:1: 148:15>::download::{closure#2}::promoted[0] _1 = const 0_u8; _0 = &_1; return;
 rustbox_sys resolver::<impl at crates/rustbox-sys/src/primitives/resolver.rs:148:1: 148:15>::download::{closure#2}::promoted[1] _1 = core::ops::RangeInclusive::<usize>::new(const 1_usize, const 4000_usize) -> [return: bb1, unwind unreachable]; _0 = &_1; return;

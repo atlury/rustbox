@@ -2192,7 +2192,7 @@ def error_owners(hits):
         ("rustbox_primitives", "findutils.rs:2716:1: 2716:11>::open"): {2: [0]},
         ("rustbox_primitives", "reports::attr"): {8: [4]},
         ("rustbox_primitives", "filter_input"): {3: [1]},
-        ("rustbox_sys", "timeout.rs:256:1: 256:9>::spawn_search"): {5: [2]},
+        ("rustbox_sys", "timeout.rs:298:1: 298:9>::spawn_search"): {5: [2]},
         ("rustbox_sys", "attributes.rs:271:1: 271:9>::named_read"): {3: [0]},
         ("rustbox_awk", "generated.rs:35:1: 35:15>::flush"): {4: ["arg2"]},
         ("rustbox_awk_syntax", "parse_pattern"): {5: [1], 7: [1], 9: [1]},

@@ -114,6 +114,7 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
 complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev','logname','users','utmpdump'}
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
+    partial.add(tuple((prefix+'timeout verbose signal delivery').split(' ',1)))
     passed.add(tuple((prefix+'sleep wait and cancellation').split(' ',1)))
 for op in ('--help','--version','extra operand','invalid option','standard input','named session file'):
     passed.add(('utmpdump',op))
@@ -203,7 +204,7 @@ if len(race_only)!=12 or not race_only<=partial:
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1774 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=1778 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=900 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -277,6 +278,8 @@ with TemporaryDirectory() as tmp:
     controls.extend(('hexfloatpath',claim) for claim in (
         'parseExtended separator expScan accumulation scaleBound scaleStep invariant leading capacity power '
         'significand normalized shiftBounds nearest exactTail roundedBounds encoding signedBits progress').split())
+    controls.extend(('timeoutpath',claim) for claim in (
+        'monitor escalation channel timeout reporter independent').split())
     controls.extend(('durationpath',claim) for claim in (
         'floatArg scanArg format plainTime fallback sleep localeTime duration watch pause '
         'sumDuration carry sumValue nanosleep finiteService waitError waitLimit saturation ordered '

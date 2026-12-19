@@ -67,7 +67,7 @@ def extract(c):
                       and '0_u8, const 1_u8, move _50' in g[39][-1]
                       and 'const sandbox::DENY' in g[40][0]),
         syscalls=flag(f'({n}_i64, 40_u32), const ({ch}_i64, 48_u32)' in g[20][1]),
-        emit=by_job(c['filter'],393+d,{395+d:'check'},{},{396+d:'[]',401+d:'[]'}),
+        emit=by_job(c['filter'],396+d,{398+d:'check'},{},{399+d:'[]',404+d:'[]'}),
         rule=tail_rule(g),
         copy=project(c['cp'],{20:'owner',126:'failed'},{125:'dropCaps'},20,
                      {130:'[.reject]',132:'[.proceed]'}),
@@ -117,7 +117,7 @@ def validate(arch,files,out):
         ('guard',71,'4_u8','3_u8','tailRule true true true true true = .deny'),
         ('guard',72,'3_u8','2_u8','tailRule true true false false true = .deny'),
         ('guard',74,'1_u8','0_u8','tailRule true true false true false = .deny'),
-        ('filter',393+d,f'3: bb{395+d}',f'3: bb{394+d}','emitGuard 3 = [.check]'),
+        ('filter',396+d,f'3: bb{398+d}',f'3: bb{397+d}','emitGuard 3 = [.check]'),
         ('cp',20,'bb124','bb132','copyCaps false false = [.dropCaps,.proceed]'),
         ('cp',126,'bb127','bb131','copyCaps false true = [.dropCaps,.reject]'),
         ('move',92,'bb93','bb101','moveCaps true false = [.dropCaps,.proceed]'),

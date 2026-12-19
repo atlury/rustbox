@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, primitive_cases, terminal_cases, users_cases, zone_cases, logname_cases, decimal_cases, sleep_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, primitive_cases, terminal_cases, users_cases, zone_cases, logname_cases, decimal_cases, sleep_cases, timeout_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -279,6 +279,7 @@ users_cases.check_uptime(sweep,binaries)
 zone_cases.check(sweep,binaries)
 terminal_cases.check(sweep,binaries)
 sleep_cases.check(sweep,binaries)
+timeout_cases.check(sweep,binaries)
 compression_cases.check(sweep,binaries)
 compression_cases.check_workers(sweep,binaries)
 advertised.collect(sweep,rows)
@@ -580,6 +581,11 @@ for name,group in sorted(rows.items()):
         race += ' + logname readers across loginuid, passwd and session file replacement'
         fault += ' + invalid or oversized UID, pin and read errors, truncated sessions and failed name and newline writes'
         progress += ' + logname rejected all three FIFOs and resumed or failed after output service or disconnect'
+    if name in timeout_cases.entries:
+        regular.append('verbose timeout status, diagnostics, terminal input and session creation')
+        race += ' + foreground and process group signals with a waiting descendant'
+        fault += ' + timeout reporter death, disconnected and full nonblocking stderr'
+        progress += ' + direct and escalated termination before stderr service'
     if name in sleep_cases.entries:
         regular.append('88 sleep checks across four routes including a test signal handler')
         race += ' + independent waits during suspension and blocked diagnostics'

@@ -26,9 +26,9 @@ def extract(code,arch):
                and 'move _161)' in pin[125][-1] and 'Files(copy _1, copy _5, move _13, move _6)' in files[121][2])
     # x86_64 has an extra syscall branch before the file policy.
     d,nr = (0,276) if arch=='aarch64' else (1,316)
-    swap = f'const {nr}_i64, const 48_u32, const 2_u32' in policy[338+d][-1]
-    ordinary = ('promoted[13]' in policy[340+d][1] and
-                f'const {nr}_i64, const 48_u32,' in policy[340+d][-1])
+    swap = f'const {nr}_i64, const 48_u32, const 2_u32' in policy[341+d][-1]
+    ordinary = ('promoted[13]' in policy[343+d][1] and
+                f'const {nr}_i64, const 48_u32,' in policy[343+d][-1])
     same_pin = (all('_34 = const Option::<u64>::None;' in files[k] for k in (8,9)) and
                 '_34 = Option::<u64>::Some(copy _30);' in files[26] and
                 '_54 = const 4_u64;' in files[44] and
@@ -42,20 +42,20 @@ def extract(code,arch):
                 '_126 = no_retag copy (*_46);' in files[64] and 'move _54,' in files[64][-1])
     # Project the flags from the emitted openat filter, including the
     # O_EXCL branch that precedes the descriptor-directory reopen.
-    job = '_888' if d else '_886'
-    create = ('as Files).0: primitives::files::Job)' in policy[692+d][0]
-              and policy[692+d][0].startswith(job+' = ')
-              and '&'+job+';' in policy[698+d][0]
-              and 'PartialEq>::ne' in policy[698+d][-1] and 'promoted[6]' in policy[698+d][-1]
-              and 'ins(const 32_u16, const 0_u8, const 0_u8, const 32_u32)' in policy[700+d][-1]
-              and 'ins(const 21_u16, const 0_u8, const 1_u8,' in policy[701+d][-1]
-              and 'const sandbox::ALLOW]' in policy[702+d][0])
-    reopen = ('&'+job+';' in policy[713+d][0] and
-              'PartialEq>::eq' in policy[713+d][-1] and 'promoted[5]' in policy[713+d][-1]
-              and 'ins(const 32_u16, const 0_u8, const 0_u8, const 32_u32)' in policy[710+d][-1]
-              and 'ins(const 21_u16, const 1_u8, const 0_u8, const 526336_u32)' in policy[711+d][-1]
-              and 'const 21_u16, const 0_u8, const 1_u8' in policy[718+d][-1]
-              and 'const sandbox::ALLOW, const sandbox::DENY]' in policy[719+d][0])
+    job = '_894' if d else '_892'
+    create = ('as Files).0: primitives::files::Job)' in policy[695+d][0]
+              and policy[695+d][0].startswith(job+' = ')
+              and '&'+job+';' in policy[701+d][0]
+              and 'PartialEq>::ne' in policy[701+d][-1] and 'promoted[6]' in policy[701+d][-1]
+              and 'ins(const 32_u16, const 0_u8, const 0_u8, const 32_u32)' in policy[703+d][-1]
+              and 'ins(const 21_u16, const 0_u8, const 1_u8,' in policy[704+d][-1]
+              and 'const sandbox::ALLOW]' in policy[705+d][0])
+    reopen = ('&'+job+';' in policy[716+d][0] and
+              'PartialEq>::eq' in policy[716+d][-1] and 'promoted[5]' in policy[716+d][-1]
+              and 'ins(const 32_u16, const 0_u8, const 0_u8, const 32_u32)' in policy[713+d][-1]
+              and 'ins(const 21_u16, const 1_u8, const 0_u8, const 526336_u32)' in policy[714+d][-1]
+              and 'const 21_u16, const 0_u8, const 1_u8' in policy[721+d][-1]
+              and 'const sandbox::ALLOW, const sandbox::DENY]' in policy[722+d][0])
     def bits(pc):
         return number(files[pc],'u64')
     return dict(
@@ -88,16 +88,16 @@ def extract(code,arch):
                                 57:'same',60:'dir'}, {},50,
                          {64:'some 0',58:'none',61:'some 0',63:'some '+bits(60),
                           62:'some ('+bits(60)+' ||| '+bits(62)+')'}),
-        exclusive=number(policy[701+d],'u32'),
+        exclusive=number(policy[704+d],'u32'),
         create=truth(create),
-        creation=project(policy,{697+d:'readOnly',699+d:'notLink'},{},697+d,
-                         {700+d:'true',705+d:'false'}),
+        creation=project(policy,{700+d:'readOnly',702+d:'notLink'},{},700+d,
+                         {703+d:'true',708+d:'false'}),
         ro=truth(reopen),
-        reopen=project(policy,{712+d:'readOnly',714+d:'moveJob'},{},712+d,
-                       {pc+d:number(policy[pc+d],'i32') for pc in (716,717)}),
+        reopen=project(policy,{715+d:'readOnly',717+d:'moveJob'},{},715+d,
+                       {pc+d:number(policy[pc+d],'i32') for pc in (719,720)}),
         mode=project(policy,{224+d:'narrow',235+d:'swap'},{},224+d,
-                     {234+d:'.copy',338+d:'.swap' if swap else '.invalid',
-                      340+d:'.rename' if ordinary else '.invalid'}))
+                     {234+d:'.copy',341+d:'.swap' if swap else '.invalid',
+                      343+d:'.rename' if ordinary else '.invalid'}))
 
 
 def validate(arch,files,out):
@@ -172,17 +172,17 @@ def validate(arch,files,out):
         ('forFiles',64,'move _54','move _71','samePin'),
         ('forFiles',(8,0),'None','Some(0)','samePin'),
         ('forFiles',(44,-2),'4_u64','0_u64','samePin'),
-        ('filter',697+d,f'bb{705+d}',f'bb{698+d}','creation true true = false'),
-        ('filter',699+d,f'bb{700+d}',f'bb{704+d}','creation false true'),
-        ('filter',700+d,'32_u32','16_u32','checkedCreate'),
-        ('filter',701+d,'524481','524353','exclusiveFlags = 524481'),
-        ('filter',711+d,'526336','526337','checkedOpen'),
-        ('filter',713+d,'promoted[5]','promoted[6]','checkedOpen'),
-        ('filter',714+d,f'bb{715+d}',f'bb{717+d}','reopen false true = 526336'),
-        ('filter',(716+d,0),'526336','526337','reopen false true = 526336'),
-        ('filter',718+d,'1_u8','0_u8','checkedOpen'),
+        ('filter',700+d,f'bb{708+d}',f'bb{701+d}','creation true true = false'),
+        ('filter',702+d,f'bb{703+d}',f'bb{707+d}','creation false true'),
+        ('filter',703+d,'32_u32','16_u32','checkedCreate'),
+        ('filter',704+d,'524481','524353','exclusiveFlags = 524481'),
+        ('filter',714+d,'526336','526337','checkedOpen'),
+        ('filter',716+d,'promoted[5]','promoted[6]','checkedOpen'),
+        ('filter',717+d,f'bb{718+d}',f'bb{720+d}','reopen false true = 526336'),
+        ('filter',(719+d,0),'526336','526337','reopen false true = 526336'),
+        ('filter',721+d,'1_u8','0_u8','checkedOpen'),
         ('filter',224+d,f'bb{235+d}',f'bb{234+d}','mode true true = .swap'),
-        ('filter',235+d,f'bb{338+d}',f'bb{340+d}','mode true true = .swap'),
-        ('filter',338+d,'2_u32','1_u32','mode true true = .swap'),
-        ('filter',(340+d,1),'promoted[13]','promoted[14]','mode true false = .rename'),
+        ('filter',235+d,f'bb{341+d}',f'bb{343+d}','mode true true = .swap'),
+        ('filter',341+d,'2_u32','1_u32','mode true true = .swap'),
+        ('filter',(343+d,1),'promoted[13]','promoted[14]','mode true false = .rename'),
     ))

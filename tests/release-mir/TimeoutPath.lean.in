@@ -1,0 +1,54 @@
+import Std
+namespace Checked
+inductive Op where
+  | pipe | fork | isolate | nonblock | blocking | bind | closeWrite | closeRead | ready
+  | stdin | stdout | confine | read | report | again | done | fail | wrong
+  | deadline | arm | send | queue | child | group | resumeChild | resumeGroup
+  | terminate | reap | join
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def setup (verbose pipeErr forkErr groupErr flagErr dupErr : Bool) : Trace := @setup@
+def worker (failed : Bool) : Trace := @writer@
+def receive (byte eof intr : Bool) : Trace := @read@
+def escalate (present failed : Bool) : Trace := @grace@
+def dispatch (verbose foreground kill cont : Bool) : Trace := @send@
+def finish (failed gone writer : Bool) : Trace := @finish@
+
+-- Only the reporter may wait for diagnostic service. A one-byte attempt
+-- on the nonblocking pipe returns after success, EAGAIN or EPIPE, assuming
+-- finite interruptions. Stop the trace at the first synchronous report.
+def beforeDrain (ops : Trace) : Trace :=
+  (ops.takeWhile (· != .report)).filter (· != .queue)
+
+theorem monitor (v fg k c : Bool) :
+    dispatch v fg k c = (if v then [.queue] else []) ++ [.child] ++
+      (if fg then [] else if k || c then [.group] else [.group,.resumeChild,.resumeGroup]) := by
+  cases v <;> cases fg <;> cases k <;> cases c <;> decide
+
+theorem independent (fg k c : Bool) :
+    beforeDrain (dispatch true fg k c) = dispatch false fg k c := by
+  cases fg <;> cases k <;> cases c <;> decide
+
+theorem channel (p f g n d : Bool) :
+    (setup true p f g n d).getLast? = (if p || f || g || n || d then some .fail else some .ready) ∧
+    setup true false false false false false =
+      [.pipe,.fork,.isolate,.nonblock,.bind,.closeWrite,.closeRead,.ready] ∧
+    setup false p f g n d = [.ready] := by
+  cases p <;> cases f <;> cases g <;> cases n <;> cases d <;> decide
+
+theorem reporter (failed byte eof intr : Bool) :
+    worker failed = [.closeWrite,.stdin,.stdout,.confine,if failed then .fail else .read] ∧
+    receive byte eof intr = [.read] ++ (if byte then [.report,.again] else
+      if eof then [.done] else if intr then [.again] else [.fail]) := by
+  cases failed <;> cases byte <;> cases eof <;> cases intr <;> decide
+
+theorem escalation (present failed : Bool) :
+    escalate present failed = (if present then
+      if failed then [.deadline,.fail] else [.deadline,.arm,.send] else [.send]) := by
+  cases present <;> cases failed <;> decide
+
+theorem timeout (failed gone writer : Bool) :
+    finish failed gone writer = (if failed && !gone then [.terminate,.reap] else []) ++
+      (if writer then [.closeWrite,.join] else []) := by
+  cases failed <;> cases gone <;> cases writer <;> decide

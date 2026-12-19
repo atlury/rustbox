@@ -115,6 +115,12 @@ if sys.argv[2:]==['--mcookie-operations']:
     print('MCOOKIE_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--timeout-operations']:
+    import timeout_cli
+    timeout_cli.check(stage,workspace,files,snapshot,record,env)
+    print('TIMER_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--sleep-operations']:
     import sleep_cli
     sleep_cli.check(stage,workspace,files,snapshot,record,env)
