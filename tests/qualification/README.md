@@ -1768,6 +1768,46 @@ rejected 1,484 deletions, duplications and hash changes. The
 control paths. Concurrent changes to the inherited description, upgrades,
 output failure after a change and command lifetime remain open.
 
+### Named command lifetime
+
+At `fa8ab744`, a failed launch left the parent holding the named lock
+while it wrote to stderr. A reader needing that lock before draining the
+pipe could wait forever. The [guest](flock_cli.py) fills the error pipe,
+observes the blocked write in procfs and tries an independent exclusive
+lock before reading any bytes. It checks the exact diagnostic and status
+after draining, then probes again. Both BSD and OFD locks blocked the
+probe on all four routes in both profiles and architectures. The 128
+failures comprise 96 missing executables across ordinary fork, `-o` and
+`-F`, and 32 cases without enough descriptors for the launch pipe.
+
+* **Correctness.** A missing program reports status 69 with ENOENT.
+  Pipe exhaustion reports 69 with EMFILE. A live shell announces its PID
+  and waits on stdin. Check the PID against the wrapper, then request
+  exit 23 or self-termination with SIGKILL. A waiting parent returns
+  137 for that signal. With `-F` the caller observes the signal directly.
+* **Races.** From successful exclusive acquisition to command return,
+  the peer must remain excluded while the command is live. Verify the
+  child has a descriptor for the inode except with `-o`, where the
+  waiting parent alone retains the lock. Require availability after
+  process exit and during the blocked launch diagnostic. The pass
+  assumes local Linux locks, a stable regular file, a surviving wrapper,
+  normal exec and wait semantics, and a single command that neither
+  changes its lock nor passes its descriptor on to another process.
+* **Faults.** A failed verbose write to `/dev/full` returns 1, reports
+  ENOSPC and leaves no command marker. Verify the lock is free during
+  that diagnostic too. Each case checks unchanged fixture contents.
+* **Deadlocks.** The [compiled checks](../release-mir/README.md#named-command-lifetime)
+  require release before the launch error handler. Command termination,
+  finite interruptions and service or failure of external I/O remain
+  assumptions. The reader can now take the lock before serving stderr.
+
+At `7f889c56`, all 1,056 checks passed twice with identical logs. These
+include 352 lifetime checks and the 704 earlier cases. The reader
+rejected 2,188 omissions, duplications and hash changes. Another 160
+[writer checks](boundary.py) passed across all four routes with both
+lock methods. Only the race decision passes for this scope. Lost startup replies, unexpected wait
+errors and descendants retaining descriptors need further work.
+
 ### Sleep waits
 
 At `a0f71aa8`, [sleep](../../applets/primitives/ports/sleep.rs) blamed
@@ -3321,17 +3361,15 @@ child. Inputs must fit the guest pipe. Each pair has an eight-second limit.
    SIGPIPE so the writer can handle the error.
 4. Hold the first writer and give the peer a separate full pipe with
    O_NONBLOCK. Keep the reader open. Require the peer to exit before
-   unblocking the first writer, except when `flock` first has to acquire
-   the lock. Verify the entire padding and EOF on the nonblocking pipe.
+   unblocking the first writer. Verify the entire padding and EOF on the
+   nonblocking pipe.
 5. Separately allow exactly one byte before a 64 KiB file limit with
    SIGXFSZ ignored. Require the expected first byte and failure status.
    Random identifiers must start with a lowercase hexadecimal digit.
 
-For cases 2 and 3 both waits must coexist before releasing either pipe. For `flock` the
-second caller instead waits in the kernel for the first caller's lock.
-After the first exits, observe the second blocked in write before releasing
-it. This establishes overlap at those waits. It cannot force every internal
-critical section to overlap.
+For cases 2 and 3 both writers must be blocked before releasing either
+pipe. This includes two [failed launches](#named-command-lifetime) using
+the same lock file. The schedule establishes overlap at the writes only.
 
 Full has 334 stderr and 17 stdout boundary pairs. Compact omits
 `objdump` on stderr. Nineteen silent boundaries get separate emitting

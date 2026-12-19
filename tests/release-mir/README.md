@@ -3056,6 +3056,28 @@ These traces assume the modeled syscall results and valid option tags.
 They stop at command dispatch. The [guest checks](../qualification/README.md#lock-timing)
 observe actual lock state and command output.
 
+### Named command lifetime
+
+The [reader](flock_path.py) follows the lock owner through the calls
+to `run_command` and `execvp`. On return, both paths must drop the
+owner before the result handler can report an error. Successful direct
+exec never returns. A failed verbose write follows the cleanup path
+before returning an error to the dispatcher. The separate
+[descriptor check](SystemIO.mir.in) binds the owned descriptor drop
+to `close`.
+
+The [launch and wait projections](FlockPath.lean.in) cover setup pipe
+and fork failures, the parent closing its writer before reading, EOF
+or a four-byte error, interrupted reads and waits, child reaping and
+the signal status offset. They assume Linux descriptor semantics,
+a working child error channel and no competing reaper. They do not
+prove delivery of an error when the child cannot write the reply.
+
+The two return-order witnesses failed on `fa8ab744` on each target.
+At `7f889c56` all 13 theorems passed and each target rejected 46
+changes. The [guest checks](../qualification/README.md#named-command-lifetime)
+observe child death, descriptor inheritance and lock availability.
+
 ### Timeout signal delivery
 
 The [reader](timeout_path.py) matches the command supervisor and monitor
