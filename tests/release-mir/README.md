@@ -3419,7 +3419,7 @@ and predicate fixtures on both targets.
 
 ## Search and expression predicates
 
-The [reader](predicates.py) matches 86 functions, 6,190 blocks and 103
+The [reader](predicates.py) matches 86 functions, 6,196 blocks and 103
 promoted constants. Seventeen graphs have separate x86_64 forms and
 seven signatures use the target's stat type. The reader checks size units,
 nanosecond scales and xargs statuses directly. The [local proofs](Predicates.lean.in)
@@ -3447,11 +3447,19 @@ Already admitted jobs must finish. A later ordinary failure cannot erase
 the reason for stopping.
 
 The [reader](xargs_path.py) projects decisions from five Predicates graphs
-and checks the fatal-return helper. It checks the five normal submission
-sites and the separate malformed-input path. Ten Lean theorems per
-architecture include induction on arbitrary finite child lists, the
-positive worker limit and argument byte accounting including the NUL.
-Fourteen altered paths or values per target each failed a concrete claim.
+and checks the fatal-return helper, the command byte sum and its length
+callback. It checks the five normal submission sites and the separate
+malformed-input path. At `b596d1f0` each architecture passed 11 theorems
+and rejected 17 altered paths or values. The proofs cover finite child
+lists, the positive worker limit and argument bytes including each NUL.
+
+For [empty input](../qualification/README.md#xargs-empty-input), the
+reader follows the command size from the sum to the comparison with the
+configured limit. Lean checks the final decision for arbitrary lists of
+argument lengths. The `eddbc4c5` projection failed both oversized examples,
+including one with an empty argument. It retained the exact fit, `-r`
+and prior-submission cases. The three new changes bypass rejection,
+reject an exact fit or omit the terminator.
 
 Run `python3 tests/release-mir/xargs_cases.py STAGE PACKAGES LOGS PROOFS`
 after the full release check. The guest driver requires each installed

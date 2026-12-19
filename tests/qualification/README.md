@@ -1967,6 +1967,31 @@ the 30 capture cases above and five launch cases on 20 routes. The
   waits and service of external I/O. The checks leave arbitrary child
   behavior and other caller options open in all four dimensions.
 
+### Xargs empty input
+
+With no input items, `xargs` normally runs the base command once. At
+`eddbc4c5` this path skipped the byte limit. The [installed tests](capture_cli.py)
+failed 64 cases across the four installations. At `b596d1f0` all 96 passed
+twice on the direct route and through the three dispatchers. The
+[reader](env_cases.py) also requires all 520 launch and capture cases.
+
+* **Correctness.** Count the bytes of every command argument, including
+  the command name and one NUL terminator per argument. The default
+  `echo` fits in five bytes and prints one newline. Four bytes must fail.
+  The [compiled size check](../release-mir/README.md#xargs-dispatch-and-child-outcomes)
+  assumes representable sums and the iterator and vector contracts.
+* **Races.** The decision uses the owned argument list before submission.
+  The tests use an isolated directory and a stable executable search path.
+  Concurrent changes to command resolution remain open.
+* **Faults.** An over-limit job must exit 1 with a size diagnostic, no
+  stdout and no command effects. Empty, whitespace-only and immediate
+  `-E STOP` input use a command that would create a marker. With `-r`,
+  no job is requested and even a one-byte limit permits a silent exit 0.
+* **Deadlocks.** Rejection and skipping require no child or child wait.
+  Completion assumes finite input, serviced diagnostics and eventual
+  termination of any admitted job. General parsing, prompts, parallel
+  schedules and I/O failure remain outside these four partial reviews.
+
 ### Timeout signal delivery
 
 At `07c052d2`, the [monitor](../../crates/rustbox-sys/src/primitives/timeout.rs)
