@@ -388,7 +388,7 @@ def uuid_parsing(name):
         ('pass',parse+' '+guard),('pass',guard+' output.scheduledReplies'),
         ('pass',guard+' output.portDiagnostic file-results.write_all_sys_failure'),
         ('pass',wait+' uuidpath.refusal'))
-    read = 'revpath.refill revpath.record revpath.boundary uuidpath.lines uuidpath.tokens uuidpath.operands'
+    read = 'revpath.firstEOF revpath.refill revpath.record revpath.boundary uuidpath.lines uuidpath.tokens uuidpath.operands'
     row = ('uuidpath.positions uuidpath.digits uuidpath.selection uuidpath.variants uuidpath.types '
            'uuidpath.layout uuidpath.widths uuidpath.padding')
     clock = 'uuidpath.versions uuidpath.fields uuidpath.bounds uuidpath.epoch uuidpath.splitTime uuidpath.utc'
@@ -400,7 +400,7 @@ def uuid_parsing(name):
             ('pass',guard+' output.scheduledReplies output.booleanIsolation'),
             ('pass',' '.join((parse,guard,read,row,clock,'file-results.reader_read',
                               'file-results.write_all_sys_failure output.portDiagnostic'))),
-            ('pass',wait+' '+read+' revpath.received revpath.consumed uuidpath.positions uuidpath.layout'))
+            ('pass',wait+' '+read+' revpath.afterEOF revpath.received revpath.consumed uuidpath.positions uuidpath.layout'))
 
 
 def column_layout(name):
@@ -419,7 +419,7 @@ def column_layout(name):
             ('pass',logic+' '+output),('pass','output.scheduledReplies '+output),
             ('pass',logic+' '+output+' file-results.write_all_sys_failure'),('pass',wait))
     inputs = 'revpath.inputs columnpath.files catpath.source catpath.descriptor catpath.identityCheck'
-    records = 'revpath.refill revpath.record revpath.boundary columnpath.rows columnpath.fields columnpath.delimiters'
+    records = 'revpath.firstEOF revpath.refill revpath.record revpath.boundary columnpath.rows columnpath.fields columnpath.delimiters'
     budget = 'columnpath.charges columnpath.chargeFits columnpath.admission columnpath.fits columnpath.appended'
     width = 'cellpath.selection cellpath.agreement cellpath.partition columnpath.scanning columnpath.measured columnpath.span'
     grid = ('columnpath.tab columnpath.capacity columnpath.cover columnpath.grid columnpath.position '
@@ -435,7 +435,7 @@ def column_layout(name):
             ('pass',' '.join((settings,inputs,records,budget,send,'output.portDiagnostic',
                               'file-results.reader_read file-results.write_all_sys_failure'))),
             ('pass',wait+' '+grid+' columnpath.scanning columnpath.order columnpath.rows columnpath.fields '
-                    'cellpath.size revpath.received revpath.consumed'))
+                    'cellpath.size revpath.afterEOF revpath.received revpath.consumed'))
 
 
 def reversal(name):
@@ -452,7 +452,7 @@ def reversal(name):
             ('pass',output+' file-results.write_all_sys_failure'),('pass',wait))
     inputs = 'revpath.inputs revpath.operand catpath.source catpath.descriptor catpath.identityCheck'
     cells = 'cellpath.selection cellpath.masks cellpath.next cellpath.agreement cellpath.partition'
-    read = 'revpath.input revpath.refill revpath.record revpath.boundary revpath.reads revpath.operands'
+    read = 'revpath.input revpath.firstEOF revpath.refill revpath.record revpath.boundary revpath.reads revpath.operands'
     result = 'revpath.delimiters revpath.reversal revpath.send output.portStreams'
     for op in ('stdin and -','named file','operand lists and --','LF records','-0','--zero',
                'repeated and abbreviated flags','byte locale','UTF-8 records','malformed UTF-8'):
@@ -461,7 +461,7 @@ def reversal(name):
             ('pass',inputs+' revpath.operands output.scheduledReplies'),
             ('pass',inputs+' '+read+' revpath.send output.portDiagnostic '
                     'file-results.reader_read file-results.write_all_sys_failure'),
-            ('pass',wait+' cellpath.search cellpath.size cellpath.fits revpath.received revpath.consumed '
+            ('pass',wait+' cellpath.search cellpath.size cellpath.fits revpath.afterEOF revpath.received revpath.consumed '
                     'revpath.advance revpath.shorter revpath.readable revpath.allInputs'))
 
 
@@ -1070,10 +1070,10 @@ def contracts(name,covered):
                 bound = wait+' lognamepath.pins lognamepath.regular file-results.read_limited'
                 yield prefix+'audit UID lookup','Audit UID lookup',(
                     ('pass',options+' '+select+' accounts.login accounts.byId lognamepath.account lognamepath.accounts '
-                            'revpath.refill revpath.record revpath.boundary output.returnedWrite'),
+                            'revpath.firstEOF revpath.refill revpath.record revpath.boundary output.returnedWrite'),
                     ('pass',race+' lognamepath.accounts'),
                     ('pass',faults+' lognamepath.account lognamepath.row lognamepath.accounts'),
-                    ('pass',bound+' revpath.received revpath.consumed lognamepath.accounts'))
+                    ('pass',bound+' revpath.afterEOF revpath.received revpath.consumed lognamepath.accounts'))
                 yield prefix+'terminal login fallback','Terminal login fallback',(
                     ('pass',options+' '+select+' contextpath.terminal lognamepath.session lognamepath.loginArg '
                             'lognamepath.first userspath.selectSession output.returnedWrite'),

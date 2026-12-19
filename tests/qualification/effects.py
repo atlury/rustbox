@@ -81,6 +81,12 @@ if sys.argv[2:]==['--hostid-operations']:
     print('HOSTID_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--record-eof']:
+    import records_cli
+    records_cli.check(stage,workspace,snapshot,record,env)
+    print('RECORD_EOF',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--column-operations']:
     import column_cli
     column_cli.check(stage,workspace,snapshot,record,env)

@@ -11,7 +11,7 @@ def validate(arch, files, out):
         "login::Record": "named kind time usec address pid line user host id termination exit",
         "sessions::Row": "named line host suffix",
         "sessions::Who": "named state idle short exit",
-        "records::Records": "named reader buf start end",
+        "records::Records": "named reader buf start end eof",
         "tr::Run": "named byte count",
         "tr::Set": "named runs wildcard size classes equiv",
         "Options": "named flags values operands",

@@ -15,10 +15,15 @@ def extract(c):
     def operation(row):
         op, = re.findall(r'= (Add|Sub|Ne|Eq)\(',row)
         return {'Add':'+','Sub':'-','Ne':'!=','Eq':'=='}[op]
+    def flag(line):
+        value, = re.findall(r'const (true|false)',line)
+        return value
     return dict(
+        initial=flag(c['new'][1][0]),reached=flag(c['record'][13][0]),
+        gate=path(0,{1:'finished'},{0:'clear'},{2:'done',4:'again'},c['record']),
         ended=operation(c['ended'][0][1]),advance=operation(p[93][0]),
-        used=operation(c['record'][25][0]),skip=operation(c['record'][27][0]),
-        atEOF='!' if 'Not(' in c['record'][11][0] else '',
+        used=operation(c['record'][28][0]),skip=operation(c['record'][30][0]),
+        atEOF='!' if 'Not(' in c['record'][14][0] else '',
         args=path(0,{1:1,265:'bad',9:'failed',10:'printed',16:'denied'},
                   {2:'parse',7:'info',14:'env'},{5:'error',11:'error',13:'done',17:'locale',18:'error'}),
         delimiter=path(22,{22:'zero'},{23:'nul',24:'lf'},{25:'files'}),
@@ -29,16 +34,22 @@ def extract(c):
                   {81:'error',67:'file',86:'units',95:'whole'}),
         unit=path(88,{88:'more'},{90:'scan',92:'reverse',93:'advance'},{87:'units',96:'whole'}),
         line=path(96,{99:'ended',106:'failed'},{97:'reverse',100:'append',104:'write'},{77:'read',108:'error'}),
-        frame=path(1,{1:'empty',5:'failed',7:('eof',0,1)},{3:'read'},{8:'error',10:'endInput',14:'search'},c['record']),
-        chunk=path(14,{20:'full',26:'found'},{15:'search',17:'reserve',24:'copy',27:'skip'},
-                   {1:'again',22:'error',29:'line'},c['record']))
+        frame=path(4,{4:'empty',8:'failed',10:('eof',0,1)},{6:'read',13:'remember'},
+                   {11:'error',14:'endInput',17:'search'},c['record']),
+        chunk=path(17,{23:'full',29:'found'},{18:'search',20:'reserve',27:'copy',30:'skip'},
+                   {4:'again',25:'error',32:'line'},c['record']))
 
 
 def validate(arch,files,out):
     app, = [f for f in files if f.name.startswith('rustbox_primitives-') and 'fn console_more::text(' in f.read_text()]
     c,_ = group([app],None,'ConsoleTools',2,__name__,{'textArg','record'}.__contains__)
-    c['ended'], = [instructions(b) for _,sig,b in bodies(app.read_text())
-                   if sig.startswith('fn records::') and '::terminated(' in sig]
+    methods = {sig.split('(')[0].split('::')[-1]:instructions(b)
+               for _,sig,b in bodies(app.read_text()) if sig.startswith('fn records::')}
+    c['ended'],c['new'] = methods['terminated'],methods['new']
+    require(c['new'][1][0].endswith('start: const 0_usize, end: const 0_usize, eof: const false };'),True)
+    require(c['record'][1][0],'_5 = copy ((*_1).4: bool);')
+    require('::Ok(const false)' in c['record'][2][0],True)
+    require(c['record'][13][0],'((*_1).4: bool) = const true;')
     require(c['ended'][0][0], '_2 = copy ((*_1).3: usize);')
     require(c['ended'][0][1], '_0 = Ne(move _2, const 0_usize);')
     changes = (
@@ -63,13 +74,19 @@ def validate(arch,files,out):
         (104,'1_i32','2_i32','bytes = [0,10,1]'),
         (106,'1: bb108','1: bb107','line true true = [.reverse,.append,.write,.error]'))
     record = (
-        ((11,0),'Not(move _18)','copy _18','finalRecord false = true'),
-        ((25,0),'Add','Sub','consume 2 3 false = 5'),
-        ((27,0),'Add','Sub','consume 2 3 true = 6'),
-        (5,'1: bb8','1: bb7','frame true true false = [.read,.error]'),
-        (7,'0: bb10','0: bb12','frame true false true = [.read,.endInput]'),
-        (20,'1: bb22','1: bb21','chunk true false = [.search,.reserve,.error]'),
-        (26,'0: bb28','0: bb27','chunk false false = [.search,.reserve,.copy,.again]'))
+        (1,'bb2','bb3','gate true = [.clear,.done]'),
+        (1,'bb3','bb2','gate false = [.clear,.again]'),
+        ((13,0),'true','false','gate reached = [.clear,.done]'),
+        ((14,0),'Not(move _19)','copy _19','finalRecord false = true'),
+        ((28,0),'Add','Sub','consume 2 3 false = 5'),
+        ((30,0),'Add','Sub','consume 2 3 true = 6'),
+        (8,'1: bb11','1: bb10','frame true true false = [.read,.error]'),
+        (10,'0: bb13','0: bb15','frame true false true = [.read,.remember,.endInput]'),
+        (10,'bb13','bb14','frame true false true = [.read,.remember,.endInput]'),
+        (23,'1: bb25','1: bb24','chunk true false = [.search,.reserve,.error]'),
+        (29,'0: bb31','0: bb30','chunk false false = [.search,.reserve,.copy,.again]'))
     verify(arch,out,'RevPath',c,{},extract,'options',
            [('textArg',*row) for row in changes]+
-           [('record',*row) for row in record]+[('ended',(0,1),'Ne','Eq','terminated 0 = false')])
+           [('record',*row) for row in record]+
+           [('new',(1,0),'false','true','gate initial = [.clear,.again]'),
+            ('ended',(0,1),'Ne','Eq','terminated 0 = false')])

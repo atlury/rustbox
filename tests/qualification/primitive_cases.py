@@ -66,7 +66,28 @@ for order in ('pair','close-first','drain-first','nonblock'):
 hostid_labels.append('prefix')
 
 
+record_names = ('paste paste uniq sort sort shuf fmt cut comm join numfmt paste paste paste nl csplit '
+                'dircolors rev column xxd paste rev uuidparse md5sum cksum b2sum sha1sum sha224sum '
+                'sha256sum sha384sum sha512sum').split()
+
+
+def record_eof(sweep,binaries):
+    for arch in ('aarch64','x86_64'):
+        expected = []
+        for mode in ('full','compact'):
+            digest = binaries[arch,mode,'rustbox-primitives']
+            expected.extend(('BEGIN '+mode,f'RECORDS {arch} {mode} {digest}'))
+            for i,name in enumerate(record_names):
+                count = 2 if name in ('rev','column','xxd','uuidparse') else 4
+                expected.extend(f'EFFECT {name} {i}-{j} pass' for j in range(count))
+            expected.extend(('RECORD_EOF 114 0','END '+mode))
+        lines = (sweep/f'{arch}-recordeof.log').read_text().splitlines()
+        if [line.rstrip() for line in lines if line.strip()]!=expected+['WAVE_PASS']:
+            sys.exit('incomplete terminal EOF evidence '+arch)
+
+
 def check(sweep,binaries):
+    record_eof(sweep,binaries)
     for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels),
                               ('column',96,column_labels),('uuidparse',76,uuidparse_labels),('uuidgen',152,uuidgen_labels),('hostid',256,hostid_labels)]:
         wrapper = {'sum':'rustbox-hash','hostid':'rustbox-env'}.get(name,'rustbox-text')

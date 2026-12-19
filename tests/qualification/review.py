@@ -533,6 +533,10 @@ for name,group in sorted(rows.items()):
         race += ' + a pinned resolver read sees the old file after replacement while a peer rejects the new FIFO'
         fault += ' + resolver file read errors and FIFOs produce diagnostics'
         progress += ' + no FIFO reader and both callers finish after lease release'
+    if name in primitive_cases.record_names or name in ('rustbox-text','rustbox-hash','rustbox-fs','rustbox-primitives'):
+        regular.append('terminal EOF ends the current record reader, including a final fragment')
+        race += ' + terminal input queued after EOF remains available for its next reader'
+        progress += ' + no refill after EOF on the same record reader'
     if name in ('column','rustbox-primitives'):
         regular.append('column checks aligned output, row order, fields, headers and exact 32 MiB fits')
         race += ' + column keeps its pinned operand after replacement while a peer reads the new file'

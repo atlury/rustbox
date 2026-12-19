@@ -4,7 +4,7 @@ namespace Checked
 inductive Event where
   | parse | info | env | error | done | locale | nul | lf | files | stdin | pin | file | openFile
   | read | units | whole | scan | reverse | advance | append | write | endInput | search
-  | reserve | copy | skip | again | line
+  | clear | remember | reserve | copy | skip | again | line
   deriving DecidableEq
 abbrev Trace := List Event
 def args (bad failed printed denied : Bool) : Trace := @args@
@@ -15,6 +15,9 @@ def file (more failed : Bool) : Trace := @file@
 def step (failed more utf : Bool) : Trace := @step@
 def unit (more : Bool) : Trace := @unit@
 def line (ended failed : Bool) : Trace := @line@
+def initial : Bool := @initial@
+def reached : Bool := @reached@
+def gate (finished : Bool) : Trace := @gate@
 def frame (empty failed eof : Bool) : Trace := @frame@
 def chunk (full found : Bool) : Trace := @chunk@
 
@@ -42,8 +45,16 @@ theorem operand : ∀ more failed, file more failed =
 theorem input : ∀ failed more utf, step failed more utf =
     [.read,if failed then .error else if !more then .file else if utf then .units else .whole] := by decide
 
+theorem firstEOF : initial = false ∧ reached = true ∧
+    gate initial = [.clear,.again] ∧ gate reached = [.clear,.done] := by decide
+
+theorem afterEOF (n : Nat) :
+    List.replicate n (gate reached) = List.replicate n [.clear,.done] := by
+  rw [firstEOF.2.2.2]
+
 theorem refill : ∀ empty failed eof, frame empty failed eof =
-    if !empty then [.search] else [.read,if failed then .error else if eof then .endInput else .search] :=
+    if !empty then [.search] else if failed then [.read,.error] else
+      if eof then [.read,.remember,.endInput] else [.read,.search] :=
   by decide
 
 theorem record : ∀ full found, chunk full found =
