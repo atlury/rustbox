@@ -432,7 +432,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The `7f889c56` review checked 642 distinct references and rejected 1,376 incomplete reviews.
+The `2d8387f9` review checked 658 distinct references and rejected 1,408 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -464,7 +464,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-At `7f889c56`, 900 contracts across 105 names pass all four checks.
+At `2d8387f9`, 922 contracts across 105 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -488,15 +488,17 @@ add 52 beyond their direct information requests, including 30 for `who`.
 [Native session dumps](#native-session-dump) add ten beyond the direct
 information requests. [Uptime options](#uptime) add 14 beyond direct help and version.
 [Sleep waits](#sleep-waits) add four contracts for normalized durations.
-Twenty-six names have complete scoped inventories. Five multicall names
+[Hostname](#hostname) adds 22 contracts beyond direct help and version.
+Twenty-seven names have complete scoped inventories. Five multicall names
 account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
 21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering,
 13 record reversal, 15 host identifier, 18 login lookup, 42 session listing,
-six native session dump, 12 uptime option, three sleep wait and five random identifier contracts.
+six native session dump, 12 uptime option, three sleep wait,
+18 hostname and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 606 partial rows on that build cover 11 [map index checks](#map-indices),
+The 643 partial rows on that build cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -511,15 +513,17 @@ for `cp` and `mv`, five [move operations](#move-identity),
 and 52 for [implicit account inputs](#implicit-account-inputs). Four routes
 each cover [timeout delivery](#timeout-signal-delivery), [named lock targets](#named-lock-targets),
 [lock timing](#lock-timing) and [named command lifetime](#named-command-lifetime).
+Another 13 cover [captured output](#captured-command-output), 20 cover
+[launch errors](#launch-error-reporting) and four cover [empty-input xargs](#xargs-empty-input).
 The [uptime review](#uptime) accepts race checks on 12 partial rows
 covering local time input, live counts and named archives through four
 routes. The four named command lifetime rows also pass their race check.
-The other 590 partial rows have all four dimensions open.
-Across all reviewed operations, 916 pass the race check and 900 each
+The other 627 partial rows have all four dimensions open.
+Across all reviewed operations, 938 pass the race check and 922 each
 pass correctness, fault handling and deadlock checks.
 
-Of the 284 incomplete inventories in 31 families, 77 have partial rows and 145 have
-no reviewed operations. The remaining 62 names have passing rows and open
+Of the 283 incomplete inventories in 31 families, 81 have partial rows and 143 have
+no reviewed operations. The remaining 59 names have passing rows and open
 inventories. The session count contracts exclude terminal filtering.
 Historical fixture results remain separate.
 
