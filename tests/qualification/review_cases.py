@@ -88,7 +88,9 @@ with TemporaryDirectory() as tmp:
                       'flock 2-metadata pass','flock 3-reopen pass','flock 1-create pass','flock 2-conflict pass',
                       'flock 0-replace pass','flock 3-lease pass','CLOCK '+arch+' full ',
                       'flock 0-bsd-after pass','flock 1-ofd-release pass','flock 2-bsd-deadline pass',
-                      'flock 3-ofd-timed pass','flock 0-exec pass','flock 1-retry pass'))):
+                      'flock 3-ofd-timed pass','flock 0-exec pass','flock 1-retry pass',
+                      'flock 2-bsd-error-fork pass','flock 3-ofd-error-exec pass','flock 0-bsd-error-pipe pass',
+                      'flock 1-ofd-error-output pass','flock 2-bsd-kill-close pass','flock 3-ofd-exit-exec pass'))):
             log = arch+'-'+suite+'.log'
             for item in sweep.iterdir():
                 if item.name!=log:

@@ -176,6 +176,9 @@ pub fn flock(args: &[&[u8]]) -> Result<(), String> {
     } else {
         sys.run_command(command)
     };
+    // The command has returned or failed to start. Its stderr reader
+    // may need this lock before it can drain a diagnostic.
+    drop(lock);
     stream::exit(
         result.unwrap_or_else(|e| fail(69, &format!("cannot run command (Linux errno {e})"))),
     )

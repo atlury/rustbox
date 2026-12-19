@@ -116,6 +116,9 @@ complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
     partial.add(tuple((prefix+'flock named lock target').split(' ',1)))
     partial.add(tuple((prefix+'flock lock timing').split(' ',1)))
+    lifetime = tuple((prefix+'flock named command lifetime').split(' ',1))
+    partial.add(lifetime)
+    race_only.add(lifetime)
     partial.add(tuple((prefix+'timeout verbose signal delivery').split(' ',1)))
     passed.add(tuple((prefix+'sleep wait and cancellation').split(' ',1)))
 for op in ('--help','--version','extra operand','invalid option','standard input','named session file'):
@@ -201,12 +204,12 @@ partial.update((name,'preserve symlink ownership and times') for name in ('cp','
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
                                     'directory rename on one mount','regular files on mixed mounts',
                                     'directories on mixed mounts','--exchange'))
-if len(race_only)!=12 or not race_only<=partial:
-    sys.exit('missing uptime race reviews')
+if len(race_only)!=16 or not race_only<=partial:
+    sys.exit('missing uptime or lock race reviews')
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1786 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=1790 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=900 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -280,7 +283,7 @@ with TemporaryDirectory() as tmp:
     controls.extend(('hexfloatpath',claim) for claim in (
         'parseExtended separator expScan accumulation scaleBound scaleStep invariant leading capacity power '
         'significand normalized shiftBounds nearest exactTail roundedBounds encoding signedBits progress').split())
-    controls.extend(('flockpath',claim) for claim in 'lockOpen openMode checked identity acquire timing committed delivery contention'.split())
+    controls.extend(('flockpath',claim) for claim in 'lockOpen openMode checked identity acquire timing committed delivery contention releaseBeforeReport launchResult interruptions waitResult'.split())
     controls.extend(('timeoutpath',claim) for claim in (
         'monitor escalation channel timeout reporter independent').split())
     controls.extend(('durationpath',claim) for claim in (

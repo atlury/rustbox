@@ -2,6 +2,21 @@
 import re
 from compose import require
 from launch_path import group, project, verify
+from values import bodies, instructions
+
+
+def returned(run):
+    # A successful direct exec never returns here. The result handler
+    # can write to stderr, so observe the drop before entering it.
+    events = {173:'exec',175:'fork'}
+    stops = {}
+    for pc,block in enumerate(run[170:],170):
+        if 'core::mem::drop::<Lock>' in block[-1]:
+            if block[0]=='_158 = move _100;' and '(move _158)' in block[-1]:
+                events[pc] = 'release'
+        if '::unwrap_or_else::' in block[-1] and '(move _149,' in block[-1]:
+            stops[pc] = '[.resolve]'
+    return project(run,{171:'direct'},events,170,stops)
 
 
 def extract(c):
@@ -28,7 +43,31 @@ def extract(c):
     require('Lock::attempt(' in wait[18][-1] and 'LockOutcome::Acquired(move _24)' in wait[30][0],True)
     require('::ok(move _19)' in wait[14][-1] and '::saturating_sub(move _29, move _26)' in wait[26][-1],True)
     require('elapsed time unavailable' in run[150][-1] and '::write_fd(' in run[160][-1],True)
+    require(run[133][-1].startswith('_100 = ') and run[136][0]=='_123 = &_100;',True)
+    require('Fd(move _35)' in op[40][1] and '_owner: move _44' in op[40][3],True)
+    require('::execvp(' in run[173][-1] and '::run_command(' in run[175][-1],True)
+    require('drop(_100)' in run[182][-1],True)
+    spawn,child = c['spawn'],c['runAs']
+    require('::run_as(move _1, move _3, move _2)' in c['runCommand'][5][-1],True)
+    require('timeout::wait(move _1, move _2)' in c['reap'][0][-1],True)
+    require('waitpid(copy _1, move _5, copy _2)' in c['wait'][1][-1],True)
+    require('WEXITSTATUS(move _18)' in child[18][-1] and 'WTERMSIG(move _18)' in child[19][-1],True)
+    require('::spawn(' in child[0][-1] and 'reap(move _8, const 0_i32)' in child[4][-1],True)
+    require('pipe()' in spawn[5][-1] and 'fork_child()' in spawn[10][-1],True)
+    require('_43 = move _16;' in spawn[24] and 'drop::<Fd>(move _43)' in spawn[24][-1],True)
+    require('::read_fd(' in spawn[26][-1] and 'reap(move _21, const 0_i32)' in spawn[34][-1],True)
     return dict(
+        returned=returned(run),
+        cleanup=project(run,{162:'failed'},{164:'fail',182:'release'},162,{167:'[.ready]',183:'[]'}),
+        launch=project(spawn,{9:'pipeErr',13:'forkErr',16:1,27:0,29:('error',4,0)},
+                       {5:'pipe',10:'fork',24:'closeWrite',26:'readReply',34:'reap'},5,
+                       {11:'[.fail]',15:'[.fail]',32:'[.ready]',36:'[.fail]'}),
+        reply=project(spawn,{27:1,30:('intr',4,5)},{26:'readReply',34:'reap'},26,
+                      {35:'[.retry]',36:'[.fail]'}),
+        collect=project(c['wait'],{2:'ok',6:('intr',4,5)},{1:'reap',4:'status',8:'fail'},1,{9:'[.retry]'}),
+        child=project(child,{2:'launchErr',8:'waitErr',13:'missing',17:'exited'},
+                      {0:'launch',4:'reap',5:'fail',10:'fail',15:'fail',18:'status',19:'signal'}),
+        base=bits(child[20][0]),
         route=project(run,{122:'empty'},{124:'inherited',132:'named'},122,{136:'[.lock]'}),
         access=project(op,{5:'writable',10:'close'},{8:'write',9:'read',11:'closeExec'},5,{12:'[]'}),
         masks='['+','.join(bits(op[pc][0]) for pc in (8,9,11))+']',
@@ -47,7 +86,7 @@ def extract(c):
                        {18:'attempt',24:'clock',27:'measured',29:'unknown',30:'committed'},18,{20:'[.fail]'}),
         report=project(run,{146:1,147:'verbose',149:'measured',162:'failed',168:'empty',171:'direct'},
                        {150:'unknown',151:'measured',160:'output',164:'fail'},146,
-                       {148:'[.conflict]',169:'[.ready]',173:'[.exec]',175:'[.fork]',179:'[]'}),
+                       {148:'[.conflict]',169:'[.ready]',173:'[.exec]',175:'[.fork]',180:'[]'}),
         busy=project(wait,{40:0,42:'timed',46:'fault'},{43:'conflict',44:'clock',48:'fail'},
                      40,{50:'[.check]'}),
         retry=project(wait,{52:'zero',58:('ok',0,1),60:('intr',4,5),69:1,72:'clockErr',77:'expired'},
@@ -62,9 +101,35 @@ def validate(arch,files,out):
     for path,title,keys in [(sys,'Platform',{'pinFile','statRaw','procFd'}),(port,'SystemTools',{'flock'})]:
         extra,_ = group([path],arch,title,len(keys),__name__,keys.__contains__)
         c.update(extra)
+    extra,_ = group([sys],arch,'SystemCalls',2,__name__,{'spawn','wait'}.__contains__)
+    c.update(extra)
+    for _,sig,body in bodies(sys.read_text()):
+        if sig.startswith('fn reap('):
+            c['reap'] = instructions(body)
+        if sig.startswith('fn timeout::<impl '):
+            for key,method in [('runCommand','::run_command('),('runAs','::run_as(')]:
+                if method in sig:
+                    require(key in c,False)
+                    c[key] = instructions(body)
     c['arm'] = arch=='aarch64'
     ready = 'inspect false false true false = [.pin,.stat,.proc,.reopen,.drop,.ready]'
     verify(arch,out,'FlockPath',c,hits,extract,'lockOpen',(
+        ('flock',171,'bb175','bb172','returned false = [.fork,.release,.resolve]'),
+        ('flock',174,'bb177','bb178','returned true = [.exec,.release,.resolve]'),
+        ('flock',176,'bb177','bb178','returned false = [.fork,.release,.resolve]'),
+        ('flock',(177,0),'_100','_101','returned true = [.exec,.release,.resolve]'),
+        ('flock',165,'bb180','bb183','cleanup true = [.fail,.release]'),
+        ('spawn',9,'bb11','bb10','launch true false false = [.pipe,.fail]'),
+        ('spawn',13,'bb14','bb16','launch false true false = [.pipe,.fork,.fail]'),
+        ('spawn',29,'bb31','bb32','launch false false true = [.pipe,.fork,.closeWrite,.readReply,.reap,.fail]'),
+        ('runAs',2,'bb4','bb5','child false false false true = [.launch,.reap,.status]'),
+        ('runAs',8,'bb10','bb9','child false true false true = [.launch,.reap,.fail]'),
+        ('spawn',30,'bb35','bb28','reply true = [.readReply,.retry]'),
+        ('spawn',28,'bb34','bb35','reply false = [.readReply,.reap,.fail]'),
+        ('wait',6,'bb9','bb7','collect false true = [.reap,.retry]'),
+        ('wait',6,'bb7','bb9','collect false false = [.reap,.fail]'),
+        ('runAs',17,'bb19','bb18','child false false false false = [.launch,.reap,.signal]'),
+        ('runAs',(20,0),'128_i32','0_i32','signalBase = 128'),
         ('flock',122,'bb126','bb123','route false = [.named,.lock]'),
         ('lockOpen',5,'bb8','bb9','access true false = [.write]'),
         ('lockOpen',10,'bb11','bb12','access false true = [.read,.closeExec]'),

@@ -996,7 +996,7 @@ return;
 
 rustbox_primitives loader fn loader(_1: &[u8]) -> core::result::Result<core::option::Option<&[u8]>, &str> {
 _4 = const b"/lib64/ld-linux-x86-64.so.2" as &[u8] (PointerCoercion(Unsize, Implicit)); _5 = const b"/lib/ld-musl-x86_64.so.1" as &[u8] (PointerCoercion(Unsize, Implicit)); _2 = copy _4; _3 = copy _5; _6 = const "not a native dynamic executable"; _10 = read_elf(move _1) -> [return: bb1, unwind unreachable];
-_12 = &_6; _11 = {closure@applets/primitives/src/helpers.rs:201:49: 201:52} { invalid: copy _12 }; _9 = core::result::Result::<ElfBytes<'_, AnyEndian>, alloc::string::String>::map_err::<&str, {closure@applets/primitives/src/helpers.rs:201:49: 201:52}>(move _10, move _11) -> [return: bb2, unwind unreachable];
+_12 = &_6; _11 = {closure@applets/primitives/src/helpers.rs:204:49: 204:52} { invalid: copy _12 }; _9 = core::result::Result::<ElfBytes<'_, AnyEndian>, alloc::string::String>::map_err::<&str, {closure@applets/primitives/src/helpers.rs:204:49: 204:52}>(move _10, move _11) -> [return: bb2, unwind unreachable];
 _8 = <core::result::Result<ElfBytes<'_, AnyEndian>, &str> as Try>::branch(move _9) -> [return: bb3, unwind unreachable];
 _13 = discriminant(_8); switchInt(move _13) -> [0: bb5, 1: bb6, otherwise: bb4];
 unreachable;
@@ -1029,7 +1029,7 @@ _39 = &_22; _38 = core::option::Option::<&[u8]>::is_some(move _39) -> [return: b
 switchInt(move _38) -> [0: bb33, otherwise: bb32];
 _0 = core::result::Result::<core::option::Option<&[u8]>, &str>::Err(const "not a native dynamic executable"); goto -> bb77;
 _47 = &_7; _48 = &_36; _46 = ElfBytes::<'_, AnyEndian>::segment_data(move _47, move _48) -> [return: bb34, unwind unreachable];
-_50 = &_6; _49 = {closure@applets/primitives/src/helpers.rs:219:30: 219:33} { invalid: copy _50 }; _45 = core::result::Result::<&[u8], elf::ParseError>::map_err::<&str, {closure@applets/primitives/src/helpers.rs:219:30: 219:33}>(move _46, move _49) -> [return: bb35, unwind unreachable];
+_50 = &_6; _49 = {closure@applets/primitives/src/helpers.rs:222:30: 222:33} { invalid: copy _50 }; _45 = core::result::Result::<&[u8], elf::ParseError>::map_err::<&str, {closure@applets/primitives/src/helpers.rs:222:30: 222:33}>(move _46, move _49) -> [return: bb35, unwind unreachable];
 _44 = <core::result::Result<&[u8], &str> as Try>::branch(move _45) -> [return: bb36, unwind unreachable];
 _51 = discriminant(_44); switchInt(move _51) -> [0: bb37, 1: bb38, otherwise: bb4];
 _53 = copy ((_44 as Continue).0: &[u8]); _43 = core::slice::<impl [u8]>::strip_suffix::<[u8; 1]>(move _53, const helpers::loader::promoted[0]) -> [return: bb40, unwind unreachable];
@@ -1044,7 +1044,7 @@ goto -> bb76;
 _57 = Eq(copy _37, const 2_u32); _23 = BitOr(copy _23, move _57); goto -> bb26;
 _64 = &_7; _63 = ElfBytes::<'_, AnyEndian>::dynamic(move _64) -> [return: bb49, unwind unreachable];
 _0 = core::result::Result::<core::option::Option<&[u8]>, &str>::Err(const "not a native dynamic executable"); goto -> bb79;
-_66 = &_6; _65 = {closure@applets/primitives/src/helpers.rs:229:40: 229:43} { invalid: copy _66 }; _62 = core::result::Result::<core::option::Option<ParsingTable<'_, AnyEndian, Dyn>>, elf::ParseError>::map_err::<&str, {closure@applets/primitives/src/helpers.rs:229:40: 229:43}>(move _63, move _65) -> [return: bb50, unwind unreachable];
+_66 = &_6; _65 = {closure@applets/primitives/src/helpers.rs:232:40: 232:43} { invalid: copy _66 }; _62 = core::result::Result::<core::option::Option<ParsingTable<'_, AnyEndian, Dyn>>, elf::ParseError>::map_err::<&str, {closure@applets/primitives/src/helpers.rs:232:40: 232:43}>(move _63, move _65) -> [return: bb50, unwind unreachable];
 _61 = <core::result::Result<core::option::Option<ParsingTable<'_, AnyEndian, Dyn>>, &str> as Try>::branch(move _62) -> [return: bb51, unwind unreachable];
 _67 = discriminant(_61); switchInt(move _67) -> [0: bb52, 1: bb53, otherwise: bb4];
 _69 = move ((_61 as Continue).0: core::option::Option<elf::parse::ParsingTable<'_, elf::endian::AnyEndian, elf::dynamic::Dyn>>); _60 = core::option::Option::<ParsingTable<'_, AnyEndian, Dyn>>::ok_or::<&str>(move _69, const "not a native dynamic executable") -> [return: bb55, unwind unreachable];
@@ -1055,8 +1055,8 @@ _70 = discriminant(_59); switchInt(move _70) -> [0: bb57, 1: bb58, otherwise: bb
 _72 = move ((_59 as Continue).0: elf::parse::ParsingTable<'_, elf::endian::AnyEndian, elf::dynamic::Dyn>); _58 = move _72; _77 = &_58; _76 = ParsingTable::<'_, AnyEndian, Dyn>::iter(move _77) -> [return: bb60, unwind unreachable];
 _71 = copy ((_59 as Break).0: core::result::Result<core::convert::Infallible, &str>); _0 = <core::result::Result<core::option::Option<&[u8]>, &str> as FromResidual<core::result::Result<Infallible, &str>>>::from_residual(move _71) -> [return: bb59, unwind unreachable];
 goto -> bb74;
-_75 = <ParsingIterator<'_, AnyEndian, Dyn> as Iterator>::take_while::<{closure@applets/primitives/src/helpers.rs:232:21: 232:24}>(move _76, const ZeroSized: {closure@applets/primitives/src/helpers.rs:232:21: 232:24}) -> [return: bb61, unwind unreachable];
-_74 = &mut _75; _73 = <TakeWhile<ParsingIterator<'_, AnyEndian, Dyn>, {closure@applets/primitives/src/helpers.rs:232:21: 232:24}> as Iterator>::any::<{closure@applets/primitives/src/helpers.rs:233:14: 233:17}>(move _74, const ZeroSized: {closure@applets/primitives/src/helpers.rs:233:14: 233:17}) -> [return: bb62, unwind unreachable];
+_75 = <ParsingIterator<'_, AnyEndian, Dyn> as Iterator>::take_while::<{closure@applets/primitives/src/helpers.rs:235:21: 235:24}>(move _76, const ZeroSized: {closure@applets/primitives/src/helpers.rs:235:21: 235:24}) -> [return: bb61, unwind unreachable];
+_74 = &mut _75; _73 = <TakeWhile<ParsingIterator<'_, AnyEndian, Dyn>, {closure@applets/primitives/src/helpers.rs:235:21: 235:24}> as Iterator>::any::<{closure@applets/primitives/src/helpers.rs:236:14: 236:17}>(move _74, const ZeroSized: {closure@applets/primitives/src/helpers.rs:236:14: 236:17}) -> [return: bb62, unwind unreachable];
 switchInt(move _73) -> [0: bb64, otherwise: bb63];
 _78 = discriminant(_22); switchInt(move _78) -> [1: bb66, 0: bb65, otherwise: bb4];
 _0 = core::result::Result::<core::option::Option<&[u8]>, &str>::Ok(const core::option::Option::<&[u8]>::None); goto -> bb75;

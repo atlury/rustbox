@@ -2,7 +2,7 @@
 import errno, fcntl, hashlib, os, resource, subprocess
 from pathlib import Path
 from standard_cli import fail_call
-from boundary import deadline, fifo_readers, pinned, stalled
+from boundary import deadline, drain, fifo_readers, filled, pinned, stalled
 
 
 def error(code):
@@ -37,6 +37,66 @@ def replacement(cmd,env):
             os.replace('held','src')
 
 
+def available(peer,probe):
+    try:
+        probe(peer,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    probe(peer,fcntl.LOCK_UN)
+    return True
+
+
+def lifetime(cmd,env,result):
+    for kind,options,probe in [('bsd',[],fcntl.flock),('ofd',['--fcntl'],fcntl.lockf)]:
+        for label,flags in [('fork',[]),('close',['-o']),('exec',['-F'])]:
+            args = [*cmd,*options,*flags,'src']
+            # A live command must exclude an independent opener. With -o
+            # only the waiting parent retains the lock across exec.
+            for end in ('exit','kill'):
+                script = 'echo $$; read line; '+('exit 23' if end=='exit' else 'kill -9 $$')
+                command = ['/bin/sh','-c',script] if end=='exit' else ['-c',script]
+                with deadline(args) as stack:
+                    peer = stack.enter_context(open('src','r+b'))
+                    task = stack.enter_context(subprocess.Popen([*args,*command],env=env,
+                        stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+                    stack.callback(task.kill)
+                    pid = int(task.stdout.readline())
+                    inherits = any(f.samefile('src') for f in Path(f'/proc/{pid}/fd').iterdir())
+                    during = available(peer,probe)
+                    out,err = task.communicate(b'done\n')
+                    got = pid==task.pid,inherits,during,task.returncode,out,err,available(peer,probe)
+                    status = 23 if end=='exit' else -9 if label=='exec' else 137
+                    want = label=='exec',label!='close',False,status,b'',b'',True
+                    result(kind+'-'+end+'-'+label,got,want)
+
+        for label,flags in [('fork',[]),('close',['-o']),('exec',['-F']),('pipe',[]),('output',['--verbose'])]:
+            # Stop in the error write. The reader must be able to take the
+            # lock before it consumes even the first byte from the pipe.
+            args = [*cmd,*options,*flags,'src']
+            output = label=='output'
+            if output:
+                args += ['/bin/busybox','touch','unexpected']
+            else:
+                args += ['./missing']
+            with deadline(args) as stack:
+                peer = stack.enter_context(open('src','r+b'))
+                reader,writer,pad = filled(stack)
+                stdout = stack.enter_context(open('/dev/full','wb')) if output else subprocess.PIPE
+                limit = (lambda: resource.setrlimit(resource.RLIMIT_NOFILE,(5,5))) if label=='pipe' else None
+                task = stack.enter_context(subprocess.Popen(args,env=env,stdout=stdout,stderr=writer,preexec_fn=limit))
+                stack.callback(task.kill)
+                writer.close()
+                stalled(task,'flock',2)
+                before = available(peer,probe)
+                err = drain(reader,pad)
+                out,_ = task.communicate()
+                got = before,task.returncode,out or b'',err,available(peer,probe)
+                code = errno.EMFILE if limit else errno.ENOENT
+                message = f'flock: cannot run command (Linux errno {code})\n'.encode()
+                want = (True,1,b'',b'write: Linux errno 28\n',True) if output else (True,69,b'',message,True)
+                result(kind+'-error-'+label,got,want)
+
+
 def clocks(cmd,env,fixture,command,result):
     def call(mode,args,fd=None):
         opts = {} if mode is None else dict(executable=fixture)
@@ -66,11 +126,7 @@ def clocks(cmd,env,fixture,command,result):
                 if '-u' in args:
                     assert call(None,flags,target.fileno())==ok
                 got = call(mode,flags+args,target.fileno())
-                try:
-                    probe(peer,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                    held = False
-                except BlockingIOError:
-                    held = True
+                held = not available(peer,probe)
                 result(name+'-'+label,(got,held),(want,'-u' not in args and want[0]==0))
     for label,flags in [('fork',[]),('exec',['-F'])]:
         result(label,call('n',[*flags,'--verbose']),(0,unknown+b'ran\n',b''))
@@ -141,3 +197,4 @@ def check(stage,workspace,files,snapshot,record,env):
                     got = 'waited for lease release',task.communicate()
             result('lease',got,error(errno.EAGAIN))
             clocks(cmd,env,fixture,command,result)
+            lifetime(cmd,env,result)

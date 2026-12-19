@@ -14,7 +14,11 @@ def check(sweep,binaries):
         'symlink range create conflict expiry replace lease').split()
     cases += [name+'-'+case for name in ('bsd','ofd')
               for case in 'lock unlock quiet immediate after release begin end measured deadline timed'.split()]
-    routes(sweep,binaries,'flock','LOCK',176,cases+'fork exec busy zero retry'.split())
+    cases += 'fork exec busy zero retry'.split()
+    for kind in ('bsd','ofd'):
+        cases += [f'{kind}-{end}-{how}' for how in ('fork','close','exec') for end in ('exit','kill')]
+        cases += [kind+'-error-'+how for how in ('fork','close','exec','pipe','output')]
+    routes(sweep,binaries,'flock','LOCK',264,cases)
 
 
 def routes(sweep,binaries,command,tag,count,cases):

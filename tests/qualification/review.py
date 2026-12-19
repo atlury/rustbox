@@ -385,7 +385,7 @@ for name,group in sorted(rows.items()):
         sys.exit('missing timing result')
     if name=='blkid' and 'pair-ambiguous-stderr' not in cases:
         sys.exit('missing ambiguous disk')
-    race = 'partial: concurrent blocked writers' if name!='flock' else 'partial: writer and lock waiter'
+    race = 'partial: concurrent blocked writers'
     sinks = {k.split('-')[-1] for k in pressure}
     if replays:
         sinks.add('stdout')
@@ -480,6 +480,9 @@ for name,group in sorted(rows.items()):
         regular.append('inherited BSD and OFD locks and unlocks checked through a second opener')
         fault += ' + mandatory deadline errors and optional timing failures before and after locking'
         race += ' + contended lock, alias conflict and pathname replacement during kernel wait'
+        race += ' + child descriptor inheritance, exclusion during execution and release before diagnostics'
+        fault += ' + missing executable, exhausted pipe descriptors, failed verbose output and child death'
+        progress += ' + peer acquired while command diagnostic was blocked'
         fault += ' + lock target type, metadata failure, descriptor exhaustion and conflicting lease'
         progress += ' + FIFO rejection, timed conflict and lock acquired after observed retry and peer release'
     if name in ('stty','rustbox-env','rustbox-primitives'):

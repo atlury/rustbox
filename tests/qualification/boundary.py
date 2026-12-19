@@ -176,7 +176,6 @@ def paired(cmd, data, env, fault, emits, order):
     with deadline((cmd,order)) as stack:
         full = stack.enter_context(open('/dev/full','wb'))
         name = cmd[0].name
-        locking = name=='flock' and cmd[1:]!=['--help']
         calls = []
         for broken in ([True,False] if order=='close-first' else [False,True]):
             streams = [None]+[stack.enter_context(tempfile.TemporaryFile()) for _ in range(2)]
@@ -199,12 +198,12 @@ def paired(cmd, data, env, fault, emits, order):
             stack.callback(task.kill)
             if reader:
                 writer.close()
-                if broken and order=='nonblock' and not locking:
+                if broken and order=='nonblock':
                     # A full nonblocking pipe has a live reader but no space.
                     # The failing caller must exit before its peer can resume.
                     task.wait()
                 else:
-                    stalled(task,name,fault,lock=bool(calls) and locking)
+                    stalled(task,name,fault)
             calls.append((task,streams,broken,reader))
 
         if emits and order!='pair':
@@ -218,8 +217,6 @@ def paired(cmd, data, env, fault, emits, order):
                     task.wait()
                     captured = drain(reader,pad)
                 else:
-                    if locking and task!=calls[0][0]:
-                        stalled(task,name,fault)
                     if broken:
                         reader.close()
                     else:

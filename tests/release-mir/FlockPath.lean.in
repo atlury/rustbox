@@ -5,6 +5,7 @@ inductive Op where
   | create | ready | named | inherited | lock | pin | stat | proc | reopen
   | drop | reject | fail | conflict | pause | clock | retry
   | attempt | measured | unknown | committed | check | output | exec | fork
+  | release | resolve | launch | pipe | closeWrite | readReply | reap | status | signal
   deriving DecidableEq
 abbrev Trace := List Op
 
@@ -23,6 +24,13 @@ def begin (specified zero verbose fault : Bool) : Trace := @begin@
 def commit (verbose started fault : Bool) : Trace := @commit@
 def report (verbose measured failed empty direct : Bool) : Trace := @report@
 def busy (timed fault : Bool) : Trace := @busy@
+def returned (direct : Bool) : Trace := @returned@
+def cleanup (failed : Bool) : Trace := @cleanup@
+def launch (pipeErr forkErr error : Bool) : Trace := @launch@
+def reply (intr : Bool) : Trace := @reply@
+def collect (ok intr : Bool) : Trace := @collect@
+def signalBase : Nat := @base@
+def child (launchErr waitErr missing exited : Bool) : Trace := @child@
 def retry (zero ok intr clockErr expired : Bool) : Trace := @retry@
 
 theorem lockOpen (empty failed present : Bool) :
@@ -72,3 +80,23 @@ theorem delivery (verbose measured failed empty direct : Bool) :
 theorem contention (timed fault : Bool) :
     busy timed fault = if timed then [.clock,if fault then .fail else .check] else [.conflict] := by
   cases timed <;> cases fault <;> decide
+
+theorem releaseBeforeReport (direct failed : Bool) :
+    returned direct = [if direct then .exec else .fork,.release,.resolve] ∧
+    cleanup failed = (if failed then [.fail,.release] else [.ready]) := by
+  cases direct <;> cases failed <;> decide
+
+theorem launchResult (p f e : Bool) :
+    launch p f e = if p then [.pipe,.fail] else if f then [.pipe,.fork,.fail] else
+      [.pipe,.fork,.closeWrite,.readReply] ++ (if e then [.reap,.fail] else [.ready]) := by
+  cases p <;> cases f <;> cases e <;> decide
+
+theorem interruptions (ok intr : Bool) :
+    reply intr = (if intr then [.readReply,.retry] else [.readReply,.reap,.fail]) ∧
+    collect ok intr = [.reap,if ok then .status else if intr then .retry else .fail] := by
+  cases ok <;> cases intr <;> decide
+
+theorem waitResult (e w m exited : Bool) :
+    signalBase = 128 ∧ child e w m exited = if e then [.launch,.fail] else
+      [.launch,.reap,if w || m then .fail else if exited then .status else .signal] := by
+  cases e <;> cases w <;> cases m <;> cases exited <;> decide

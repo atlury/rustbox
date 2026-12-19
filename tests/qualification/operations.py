@@ -665,6 +665,11 @@ def contracts(name,covered):
                     ('open','flockpath.committed flockpath.contention'),
                     ('open','flockpath.committed flockpath.delivery flockpath.contention'),
                     ('open','flockpath.timing flockpath.acquire flockpath.contention'))
+                yield ' '.join((*args,'named command lifetime')),'Named command lifetime',(
+                    ('open','flockpath.delivery flockpath.launchResult flockpath.waitResult'),
+                    ('pass','flockpath.openMode flockpath.identity flockpath.releaseBeforeReport flockpath.waitResult'),
+                    ('open','flockpath.launchResult flockpath.releaseBeforeReport flockpath.interruptions'),
+                    ('open','flockpath.releaseBeforeReport flockpath.interruptions file-results.write_all_sys_bound'))
         for route in ('timeout','rustbox-env timeout','rustbox-primitives timeout','rustbox-primitives rustbox-env timeout'):
             entry,*args = route.split()
             if entry==name:
