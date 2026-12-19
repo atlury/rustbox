@@ -7898,6 +7898,23 @@ and unsigned targets, five field selectors and the node name used by
 `ls`. [Lean](Identity.lean.in) proves that each decoded field ends at
 the first zero byte and that the domain field is omitted.
 
+For `hostname`, [the reader](identity.py) extracts both tests for the
+two dash bytes and the startup branches for one and two arguments.
+[Seven theorems](Hostname.lean.in) check the markers, profile selection,
+option routing, read and set paths, output field and a bound of seven
+abstract steps. The bound counts control transfers in the projected
+traces. It assumes the called routines return. The read uses the owned
+node name and appends LF on descriptor 1. A denied operation skips the
+syscall. With a successful confinement step the setter forwards the
+single operand and returns the mapped syscall result.
+
+At `2d8387f9` the checks rejected 18 changed paths per architecture.
+[Startup replay](port_paths.py) distinguishes an empty argument from no
+arguments and checks both marker positions on all four routes. A separate
+452-case replay per architecture found 20 wrong selections on
+`b596d1f0` and zero on the fix. The [guest checks](../qualification/README.md#hostname)
+exercise the permissions, namespace and output assumptions.
+
 For [hostid](https://man7.org/linux/man-pages/man3/gethostid.3.html)
 the file check requires a successful open, sufficient reported size and
 a prefix of nonempty replies totaling four bytes. EOF or an error before

@@ -873,6 +873,48 @@ options, help and version. All 128 cases passed at `1ebb1e7a`.
   from Linux and each output stream. The random source may wait for kernel
   initialization. The source's statistical properties are outside this review.
 
+### Hostname
+
+With zero operands, `hostname` prints the raw Linux UTS name followed by LF.
+One operand requests a change and produces no output on success. An empty
+name and a single dash are operands. The first `--` ends options even
+after an operand. Thus `hostname -- --` sets the two-byte name `--`.
+Before the marker, invalid options fail and information requests take
+precedence over changing a name. Extra operands fail without a change.
+
+At `b596d1f0` the parser accepted `hostname NAME --` but startup dropped
+the caller's permission to set the name. The kernel returned EPERM and
+the old name remained. This affected all 48 trials with `node`, a dash
+and the empty string. At `2d8387f9` these forms use the same startup
+profile as `hostname NAME`. The profile retains only the relevant bit
+from the caller's effective capabilities. An unprivileged setter still
+fails. All 704 other observations were unchanged.
+
+Run [the guest test](hostname_cli.py) with `--hostname-operations` only
+in a disposable Linux UTS namespace. It restores the original name.
+The [reader](env_cases.py) requires 47 cases directly and through each
+of `rustbox-env`, `rustbox-primitives` and both together, with hashes of
+all three entry points. All 752 cases passed twice across the four
+installations. The 24 operation contracts include two direct information
+requests checked by the common replay. The [compiled checks](../release-mir/README.md#system-names-and-host-identifiers)
+cover the startup decision, option routing and the two syscall paths.
+
+* Check status, both streams, the resulting name and the working tree.
+  Use NUL-free bytes including invalid UTF-8 and LF. Require success
+  through 64 bytes and EINVAL at 65. Confinement and injected syscall
+  failures preserve the old name. Failed output may leave a prefix.
+* Assume Linux serializes name replacements and takes one consistent
+  snapshot per successful `uname`. A later change may supersede a setter
+  immediately. Hold a reader at its output write or a rejected setter
+  at its diagnostic. A peer must set and read the new name before the
+  blocked writer resumes or loses its reader. On resumption the first
+  reader still delivers its original snapshot.
+* Assume fixed arguments, environment and namespace membership, enough
+  memory, successful dispatch, fair scheduling, returning kernel calls,
+  finite interruptions and independent output sinks that eventually
+  accept data or fail. The broken-pipe tests ignore SIGPIPE to observe
+  EPIPE. A sink left full indefinitely can still block delivery.
+
 ### Host identifier
 
 The [guest test](standard_cli.py) runs `hostid` directly, through
