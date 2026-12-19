@@ -7889,6 +7889,30 @@ python3 tests/release-mir/installed.py "$arch" target/release-proofs target/comp
 
 The [comparison](installed.py) checks installed binaries against their respective builds. Each compact MIR file and its expanded declarations must match a single pair in the full build. Cargo artifact hashes can differ. For each matching pair every function signature and line must appear exactly once in the full inventory with its check flag set. This check assumes unchanged sources and intact proof outputs. It does not prove compiler lowering.
 
+## Configuration queries
+
+The [reader](getconf_path.py) follows the one- and two-operand switches
+through every tested byte and length. It partitions the byte domain at
+each branch. Each accepting path must identify a single complete spelling
+and the expected service or numeric selector. All length tests compare
+against values through 17, so 18 represents all larger lengths.
+
+[Ten theorems](GetconfPath.lean.in) check the query and output branches,
+the standard path length guard, affinity retries and counting bounds,
+memory result and product bounds, descriptor selection, errno handling
+and finite control traces. The reader checks the Linux field order and
+the two selected RAM fields. The product of the 64-bit count and 32-bit
+unit fits in 128 bits before division by a positive page size. The mask
+bound assumes a valid kernel byte count and at most 64 set bits per
+word. The trace bound treats called routines as returning operations.
+
+At `f72cdecb` each architecture rejected 17 changed paths, including
+accepting a negative mask result, ignoring failed memory observations,
+reading total instead of free RAM and writing after an error. At
+`2d8387f9` the four dynamic keys all reached a nonnegative libc success
+branch even after kernel failure. See [the guest checks](../qualification/README.md#configuration-queries)
+for the actual replies and the limits of the evidence.
+
 ## System names and host identifiers
 
 [Linux uname](https://man7.org/linux/man-pages/man2/uname.2.html) supplies

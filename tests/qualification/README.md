@@ -873,6 +873,52 @@ options, help and version. All 128 cases passed at `1ebb1e7a`.
   from Linux and each output stream. The random source may wait for kernel
   initialization. The source's statistical properties are outside this review.
 
+### Configuration queries
+
+`getconf` accepts a system variable or a path variable plus one path.
+The [guest checks](getconf_cli.py) exercise 17 system names, including
+both page-size spellings, and four path names. Each route also covers
+help, version, invalid options, missing and extra operands and both
+variable-class errors. These 112 contracts include the two direct
+information requests already counted in the shared replay.
+
+At `2d8387f9` a failed `sysinfo` yielded successful page counts, including
+zero on ARM64 and values greater than physical memory on x86_64. A failed
+`sched_getaffinity` produced a successful count of one. Each of the four
+variables failed on all 16 combinations of route and installation.
+At `f72cdecb` all 848 guest cases passed twice, with 784 controls unchanged.
+Run `--getconf-operations` in a disposable two-CPU guest. The
+[reader](env_cases.py) requires 53 results per route and the installed
+command and dispatcher hashes.
+
+* **Correctness.** Return the value and LF, including `undefined` for a
+  negative limit with unchanged zero errno. Check the target musl constants,
+  standard search path, word size and both reduced process limits. Use
+  the calling process's affinity for both musl CPU variables, including
+  under a single-CPU restriction. The count can differ from `nproc --all`.
+  Convert total and free RAM from one Linux sample using its memory unit
+  and the page size. Compare total pages with guest MemTotal. Free memory
+  changes during the test, so check decimal output and its upper bound.
+  The [compiled checks](../release-mir/README.md#configuration-queries)
+  distinguish the two fields.
+* **Races.** Resolve the path once with `O_PATH` and use the resulting
+  descriptor for `fpathconf`. Hold the first successful query in its
+  output write. Replace a symlink with a dangling one. A second query
+  must report ENOENT before the first resumes or loses its reader.
+  Each system result describes its own sample.
+* **Faults.** Force EIO at each dynamic kernel query. Require status 1,
+  empty stdout and the corresponding Linux errno diagnostic. Check
+  confinement failure, missing paths, a full sink, short writes and
+  diagnostic failures. A delivered output prefix can remain. Verify
+  that the fixture tree is unchanged after each case.
+* **Deadlocks.** A FIFO requires no writer. The descriptor closes before
+  output and no caller needs the blocked peer to make progress. The
+  affinity buffer doubles from 128 bytes up to 131,072 bytes on EINVAL.
+  Assume successful startup, stable argument bytes, sufficient memory,
+  the target Linux and musl layouts, returning kernel and libc calls,
+  finite interruptions, fair scheduling and eventual service or failure
+  of independent streams. Broken-pipe cases ignore SIGPIPE.
+
 ### Hostname
 
 With zero operands, `hostname` prints the raw Linux UTS name followed by LF.

@@ -33,6 +33,8 @@ At `dd156b32`, checks for daylight changes across New Year failed on all 52 rout
 
 At `3f90872c`, stopping and continuing a timer caused 80 failures across `sleep`, `free`, `vmstat`, `iostat`, `top` and `tail -f`. At `07c052d2`, all 432 [wait checks](tests/qualification/README.md#sleep-waits) passed twice on the four installations, including 32 with a test signal handler. Both [compiled checks](tests/release-mir/README.md#hexadecimal-fractions) reject the old sleep policy. The four wait and cancellation contracts start with normalized durations. Numeric conversion and the full `sleep` inventory remain open.
 
+At `2d8387f9`, [getconf](tests/qualification/README.md#configuration-queries) reported successful counts after 64 failed memory or CPU queries. At `f72cdecb`, all 848 cases passed twice. The [processor checks](tests/qualification/README.md#processor-counts) still assume a working affinity query. With that query forced to fail, ordinary `nproc` can print one or the OpenMP minimum and exit successfully. This failure remains open.
+
 At `b596d1f0`, [hostname](tests/qualification/README.md#hostname) dropped the permission needed to set a name followed by `--` in 48 cases. At `2d8387f9`, all 752 installed cases passed twice. The startup check rejected the old decision on both architectures. The full candidate review remains open.
 
 At `eddbc4c5`, [empty-input `xargs`](tests/qualification/README.md#xargs-empty-input) admitted an oversized command in 64 cases. At `b596d1f0` all 96 size cases and 520 launch and capture cases passed twice across the four installations. The [compiled checks](tests/release-mir/README.md#xargs-dispatch-and-child-outcomes) reject both old oversized submissions and keep exact fits. The four routes remain open.
