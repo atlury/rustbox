@@ -22,7 +22,7 @@ def validate(arch, files, out):
              "reportArg reportField pinkyLong pinky pinkyArg row who whoCount whoArg hostid record sum checksum "
              "unquote members parse parseArg offsets translation tr counts printCounts wc options info "
              "fsStartup envStartup envArg envSelect table pathPart hostname fs text isFs isText startup "
-             "startArg primitives").split()
+             "startArg primitives defaultValue").split()
     scope = ["<impl at applets/primitives/src/lib.rs:194:1: 194:17>"] + (
              "calendar checksum clocks "
              "console_more dispatch_table draw dump env_startup factor fs fs_startup fullname gpgv "

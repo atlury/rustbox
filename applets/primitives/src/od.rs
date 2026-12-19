@@ -317,7 +317,7 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         ],
         false,
         &[b'A', b'N', b'j', b't', ENDIAN],
-        b"w",
+        &[],
         b"w",
     )?;
     if opt.info(

@@ -41,7 +41,7 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
         ],
         false,
         b"fsw",
-        &[b'D', GROUP],
+        &[(b'D', b"none"), (GROUP, b"separate")],
         &[],
     )?;
     if opt.info(
@@ -69,7 +69,7 @@ pub(super) fn run(args: &[&[u8]]) -> Result<(), String> {
     if counts && all || groups && (counts || unique || repeated || all) {
         return Err("uniq: incompatible group options".into());
     }
-    let mut method: &[u8] = if groups { b"separate" } else { b"none" };
+    let mut method: &[u8] = b"none";
     for &(k, v) in &opt.values {
         if matches!(k, b'f' | b's' | b'w') {
             if v.is_empty() || !v.iter().all(u8::is_ascii_digit) {

@@ -305,7 +305,7 @@ fn limits(sys: &Sys, args: &[&[u8]]) -> Result<(), String> {
     ]) {
         specs.push((key, name));
     }
-    let p = parse_options(args, &specs, true, b"po", KEYS, KEYS)?;
+    let p = parse_options(args, &specs, true, b"po", &[], KEYS)?;
     if p.info(b"prlimit [-p PID] [-o COLUMNS] [--noheadings] [--raw] [--RESOURCE[=SOFT:HARD]] [COMMAND...]\n")?{return Ok(())}
     let value = |key| p.values.iter().rev().find(|x| x.0 == key).map(|x| x.1);
     let pid = number(value(b'p').unwrap_or(b"0"))?;

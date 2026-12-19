@@ -32,7 +32,7 @@ def validate(arch, files, out):
              "fileVersion order prefixKey compareRows comm row joinOutput joinField advance join rightRun leftRun "
              "readRun batch batchUnique merge winner mergeUnique budget runSort sort useScratch scratchRef topo "
              "uniqKey runUniq groupUniq emitUniq").split()
-    return certify(arch, out, files, "ordertools", "OrderTools", "OrderConstants", crates, 58, names, scope=scope)
+    return certify(arch, out, files, "ordertools", "OrderTools", "OrderConstants", crates, 56, names, scope=scope)
 
 
 def slots(arch,files,out):

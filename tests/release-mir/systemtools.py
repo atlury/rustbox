@@ -37,7 +37,7 @@ def validate(arch, files, out):
     variants = ("caps existing scan scanArg digest absolute sync visit visitName visitArg "
                 "loader soname inspect existsFile ldconfig lscpu").split()
     hits = certify(arch, out, files, "systemtools", "SystemTools", "SystemToolsConstants",
-                   crates, 184, names, variants, scope, stat)
+                   crates, 186, names, variants, scope, stat)
     adjust, = [graph(b) for _, s, b in bodies(text) if s.startswith("fn renice::{closure#4}(")]
     if ("::saturating_add(" not in adjust or
         "::clamp(move _4, const -20_i32, const 19_i32)" not in adjust):

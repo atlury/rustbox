@@ -203,6 +203,8 @@ for prefix in ('','rustbox-primitives '):
         passed.add(tuple((prefix+'mcookie '+op).split(' ',1)))
 for prefix in ('','rustbox-text ','rustbox-primitives ','rustbox-primitives rustbox-text '):
     for tool in ('uniq','sort'):
+        mode = 'check mode' if tool=='sort' else 'group method'
+        partial.add(tuple((prefix+tool+' '+mode+' precedence').split(' ',1)))
         passed.add(tuple((prefix+tool+' busy output directory').split(' ',1)))
     for op in ('--help','--version','invalid options','operand count','conflicting delimiters',
                'named files and --','stdin and -','repeated stdin','byte ordering and duplicates',
@@ -253,7 +255,7 @@ if len(race_only)!=16 or not race_only<=partial:
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=2195 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=2203 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=1266 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')

@@ -807,6 +807,10 @@ def contracts(name,covered):
                     continue
                 lock = 'pipeline.flags pipeline.lock pipeline.beforeStage'
                 status = 'diagnosticstatus.runSort' if tool=='sort' else 'output.errorResult'
+                mode = 'check mode' if tool=='sort' else 'group method'
+                parser = 'optionsteps.defaultValue optionsteps.method optionsteps.reset'
+                yield ' '.join((*args,mode+' precedence')),'Bare option defaults',(
+                    ('open',parser),('open',''),('open',parser+' '+status),('open','optionsteps.remaining'))
                 yield ' '.join((*args,'busy output directory')),'Output directory contention',(
                     ('pass',lock+' '+status),('pass',lock+' pipeline.noWait'),
                     ('pass',lock+' '+status+' file-results.write_all_sys_failure'),

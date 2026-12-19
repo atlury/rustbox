@@ -87,6 +87,12 @@ if sys.argv[2:]==['--record-eof']:
     print('RECORD_EOF',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--bare-defaults']:
+    import optional_cli
+    optional_cli.check(stage,workspace,snapshot,record,env)
+    print('BARE_DEFAULTS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--stream-locks']:
     import pipeline
     pipeline.check(stage,workspace,snapshot,record,env)

@@ -58,7 +58,7 @@ def validate(arch, files, out):
              "stream_mb_files stream_range suffix tac unescape").split()
     files = [p for p in files if p.name.startswith("rustbox_primitives-") and "fn cat_show_byte(" in p.read_text()]
     hits = certify(arch, out, files, "textstreams", "TextStreams", "TextStreamsConstants",
-                   crates, 69, names, ["walk"], scope)
+                   crates, 71, names, ["walk"], scope)
     path, = files
     check_cat_bytes(path.read_text())
     return hits

@@ -243,7 +243,7 @@ fn sort(args: &[&[u8]]) -> Result<(), String> {
         ],
         false,
         b"ktSTo",
-        b"c",
+        &[(b'c', b"diagnose-first"), (b'C', b"quiet")],
         &[],
     )?;
     if opt.info(
@@ -255,10 +255,10 @@ fn sort(args: &[&[u8]]) -> Result<(), String> {
     let delim = if opt.flags.contains(&b'z') { 0 } else { b'\n' };
     let mut limit = 4usize << 20;
     let mut dir = b"/tmp".as_slice();
-    let mut check = opt.flags.contains(&b'c') || opt.flags.contains(&b'C');
+    let mut check = false;
     let merge_only = opt.flags.contains(&b'm');
     let mut name = None;
-    let mut quiet = opt.flags.contains(&b'C');
+    let mut quiet = false;
     for &(k, v) in &opt.values {
         match k {
             b'o' => {
@@ -268,7 +268,7 @@ fn sort(args: &[&[u8]]) -> Result<(), String> {
             }
             b'S' => limit = budget(v)?.max(512),
             b'T' => dir = v,
-            b'c' => {
+            b'c' | b'C' => {
                 check = true;
                 quiet = match v {
                     b"quiet" | b"silent" => true,

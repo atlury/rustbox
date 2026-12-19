@@ -119,7 +119,28 @@ def pipelines(sweep,binaries):
             sys.exit('incomplete pipeline evidence '+arch)
 
 
+def defaults(sweep,binaries):
+    cases = {'uniq':'group abbr explicit long short bundle empty invalid',
+             'sort':'long short bundle quiet diagnose explicit empty invalid',
+             'od':'long short','pr':'long short','lscpu':'long short','prlimit':'long short'}
+    for arch in ('aarch64','x86_64'):
+        expected = []
+        for mode in ('full','compact'):
+            expected.append('BEGIN '+mode)
+            digest = binaries[arch,mode,'rustbox-primitives']
+            for name,tags in cases.items():
+                wrapper = {'lscpu':'rustbox-fs','prlimit':'rustbox-env'}.get(name,'rustbox-text')
+                for i,exe in enumerate((name,wrapper,'rustbox-primitives','rustbox-primitives')):
+                    expected.append(f'DEFAULT {arch} {mode} {i} {name} {exe} {digest}')
+                    expected.extend(f'EFFECT {name} {i}-{tag} pass' for tag in tags.split())
+            expected.extend(('BARE_DEFAULTS 96 0','END '+mode))
+        lines = (sweep/f'{arch}-defaults.log').read_text().splitlines()
+        if [line.rstrip() for line in lines if line.strip()]!=expected+['WAVE_PASS']:
+            sys.exit('incomplete defaults evidence '+arch)
+
+
 def check(sweep,binaries):
+    defaults(sweep,binaries)
     pipelines(sweep,binaries)
     record_eof(sweep,binaries)
     for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels),

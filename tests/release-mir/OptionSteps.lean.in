@@ -14,6 +14,9 @@ def classify (endMarker dash starts stop longName : Bool) : List Action := @clas
 def select (exact found second : Bool) : List Action := @select@
 def longStep (k : Nat) (needs attached following : Bool) : List Action := @long@
 def shortStep (ascii known needs attached following : Bool) : List Action := @short@
+def defaultStep (more matchesKey : Bool) : Action := @defaultStep@
+def longMethod (hasDefault optional attached : Bool) : List Action := @longMethod@
+def shortMethod (hasDefault optional : Bool) : List Action := @shortMethod@
 def position (i : Nat) := i + @offset@
 def kind (present help : Bool) : Kind := @kind@
 def unrelated : Kind := @other@
@@ -50,6 +53,21 @@ theorem shortOption : ∀ ascii known needs attached following,
 
 -- An enumerated bundle excludes the leading dash. Where there is
 -- no attached value, advancing past the key lands exactly at the end.
+theorem defaultValue : ∀ more matchesKey, defaultStep more matchesKey =
+    if !more then .next else if matchesKey then .value else .again := by decide
+
+theorem method : (∀ d opt v, longMethod d opt v =
+    if d || (opt && v) then [.save,.flag] else if v then [.unexpected] else [.flag]) ∧
+    (∀ d opt, shortMethod d opt =
+    if opt then [.save,.next] else if d then [.save,.again] else [.again]) := by decide
+
+-- A new bare occurrence resets the method even after an explicit one.
+-- An attached empty string still reaches the caller's value validator.
+theorem reset (previous : List (List Nat)) (fallback : List Nat) (arg : Option (List Nat)) :
+    (previous ++ [arg.getD fallback]).getLast? =
+    some (match arg with | none => fallback | some bytes => bytes) := by
+  cases arg <;> simp
+
 theorem attachedValue (n i : Nat) (entered : i < n-1) (bound : n ≤ 2^63-1) :
     position i ≤ n ∧ position i < 2^64 ∧
     (position i < n ↔ i+1 < n-1) ∧ (¬ position i < n → position i = n) := by

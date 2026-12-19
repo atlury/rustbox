@@ -74,16 +74,22 @@ def extract(c):
     return dict(
         direct=direct(c['direct']),
         classify=action(9,{9:'endMarker',13:'dash',16:'starts',20:'stop',23:'longName'},
-                        {19:'operand',10:'rest',21:'rest'},{6:'next',119:'finish',24:'long',76:'bundle'}),
+                        {19:'operand',10:'rest',21:'rest'},{6:'next',129:'finish',24:'long',81:'bundle'}),
         select=action(33,{33:'exact',38:'(!found)',44:'second'},{34:'exactKey',47:'first'},
                       {48:'value',41:'unknown',45:'ambiguous'}),
-        long=action(49,{49:'needs',53:'(!(attached || following))',59:0,64:'attached',
-                        70:(f'k = {key(70)}',int(key(70)),0),72:(f'k = {key(72)}',int(key(72)),0)},
-                    {54:'save',69:'flag'},{55:'missing',65:'unexpected',119:'finish',6:'next'}),
-        short=action(84,{84:'ascii',88:'known',94:0,99:'needs',100:'attached',106:'(!following)'},
-                     {89:'flag',101:'tail',103:'take',110:'save'},
-                     {91:'bad',81:'again',108:'missing',6:'next'}),
-        offset=number(100),
+        long=action(49,{49:'needs',53:'(!(attached || following))',59:0,64:0,69:'attached',
+                        75:(f'k = {key(75)}',int(key(75)),0),77:(f'k = {key(77)}',int(key(77)),0)},
+                    {54:'save',74:'flag'},{55:'missing',70:'unexpected',129:'finish',6:'next'}),
+        short=action(89,{89:'ascii',93:'known',99:0,104:'needs',105:'attached',111:'(!following)',118:0},
+                     {94:'flag',106:'tail',108:'take',115:'save'},
+                     {96:'bad',86:'again',113:'missing',6:'next'}),
+        defaultStep=project(c['defaultValue'],{3:'more',5:'matchesKey'},{},3,
+                            {6:'.next',7:'.value',2:'.again'}),
+        longMethod=action(59,{59:'hasDefault',64:'optional',65:'attached',69:'attached'},
+                          {61:'save',66:'save'},{74:'flag',70:'unexpected'}),
+        shortMethod=action(99,{99:'optional',104:0,118:'hasDefault'},
+                           {101:'save',119:'save'},{86:'again',6:'next'}),
+        offset=number(105),
         kind=project(info,{2:'present',4:('help',63,254)},{},2,{3:'.none',5:'.version',6:'.help'}),
         other=project(info,{2:1,4:0},{},2,{3:'.none',5:'.version',6:'.help'}),
         send=project(info,{9:'denied',16:'failed'},{14:'send'},7,{12:'[.error]',18:'[.error]',17:'[.finish]'}),
@@ -93,8 +99,8 @@ def extract(c):
 
 
 def constants(text,sys):
-    for i in (0,1):
-        require(constant(text,f'options::promoted[{i}]','&[u8; 0]'),[['_1 = [];','_0 = &_1;','return;']])
+    for i,ty in enumerate(('&[u8; 0]','&[(u8, &[u8]); 0]')):
+        require(constant(text,f'options::promoted[{i}]',ty),[['_1 = [];','_0 = &_1;','return;']])
     for i in (1,2):
         require(constant(text,f'parse_options::promoted[{i}]',f'&&[u8; {i}]'),
                 [[f'_1 = const b"{"-"*i}";','_0 = &_1;','return;']])
@@ -118,10 +124,14 @@ def validate(arch,files,out,messages):
     app, = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn run_path_part(' in p.read_text()]
     sys, = [p for p in files if p.name.startswith('rustbox_sys-')]
     constants(app.read_text(),sys.read_text())
-    c,hits = group([app],None,'ConsoleTools',3,__name__,{'options','info','pathPart'}.__contains__)
+    c,hits = group([app],None,'ConsoleTools',4,__name__,{'options','info','pathPart','defaultValue'}.__contains__)
     hits = {site:(reader,'pathEntry' if name=='pathPart' else name)
             for site,(reader,name) in hits.items()}
     group([app],None,'OptionSteps',6,__name__)
+    for pc,expr in ((58,'option_default(copy _5, move _82)'),(60,'::unwrap_or(copy _38, move _84)'),
+                    (61,'_87 = (move _88, copy _89)'),(117,'option_default(copy _5, copy _115)'),
+                    (119,'_155 = (copy _115, copy _152)')):
+        require(expr in ' '.join(c['options'][pc]),True)
     info = c['info']
     require(info[5],['_2 = const rustbox_sys::VERSION;','goto -> bb7;'])
     require(info[6],['goto -> bb7;'])
@@ -150,14 +160,22 @@ def validate(arch,files,out,messages):
         ('direct',8,'1: bb10','1: bb9','entry false true true = [.info,.error]'),
         ('direct',9,'bb12','bb13','entry false false true = [.info,.finish]'),
         ('options',9,'0: bb12','0: bb10','classify false true true false false = [.operand,.next]'),
-        ('options',20,'0: bb115','0: bb21','classify false false false false false = [.operand,.next]'),
+        ('options',20,'0: bb125','0: bb21','classify false false false false false = [.operand,.next]'),
         ('options',44,'0: bb47','0: bb45','select false true false = [.first,.value]'),
         ('options',49,'0: bb58','0: bb50','longStep 122 false false false = [.flag,.next]'),
-        ('options',64,'0: bb67','0: bb65','longStep 63 false false true = [.flag,.finish]'),
-        ('options',72,'254:','255:','longStep 254 false false false = [.flag,.finish]'),
-        ('options',88,'0: bb90','0: bb89','shortStep true false false false false = [.bad]'),
-        ('options',100,'0: bb103','0: bb101','shortStep true true true false false = [.flag,.take,.missing]'),
-        ('options',(100,1),'2_usize','1_usize','position 1 = 3'),
+        ('options',69,'0: bb72','0: bb70','longStep 63 false false true = [.flag,.finish]'),
+        ('options',77,'254:','255:','longStep 254 false false false = [.flag,.finish]'),
+        ('options',93,'0: bb95','0: bb94','shortStep true false false false false = [.bad]'),
+        ('options',105,'0: bb108','0: bb106','shortStep true true true false false = [.flag,.take,.missing]'),
+        ('options',(105,1),'2_usize','1_usize','position 1 = 3'),
+        ('defaultValue',3,'bb6','bb5','defaultStep false true = .next'),
+        ('defaultValue',5,'bb7','bb8','defaultStep true true = .value'),
+        ('defaultValue',5,'bb8','bb7','defaultStep true false = .again'),
+        ('options',59,'bb60','bb63','longMethod true false false = [.save,.flag]'),
+        ('options',64,'bb65','bb68','longMethod false true true = [.save,.flag]'),
+        ('options',65,'bb73','bb66','longMethod false true false = [.flag]'),
+        ('options',99,'bb100','bb103','shortMethod false true = [.save,.next]'),
+        ('options',118,'bb119','bb121','shortMethod true false = [.save,.again]'),
         ('info',4,'63: bb6','63: bb5','kind true true = .help'),
         ('info',4,'254: bb5','254: bb6','kind true false = .version'),
         ('info',14,'1_i32','2_i32','descriptor = 1'),

@@ -82,7 +82,7 @@ pub fn lscpu(args: &[&[u8]]) -> Result<(), String> {
         ],
         false,
         b"s",
-        b"peC",
+        &[],
         b"peC",
     )?;
     if p.info(b"lscpu [-s ROOT] [-x] [-p[=COLUMNS]|-e[=COLUMNS]|-C[=COLUMNS]] [-abc] [-JB]\n")? {

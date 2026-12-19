@@ -480,7 +480,7 @@ pub fn run(args: &[&[u8]]) -> Result<()> {
         ],
         false,
         b"\x01\x02DhlNowW",
-        b"einsS",
+        &[],
         b"einsS",
     )?;
     if opt.info(

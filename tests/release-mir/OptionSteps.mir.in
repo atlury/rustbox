@@ -1,11 +1,11 @@
 rustbox_primitives wrapper fn options(_1: &[&[u8]], _2: &[(u8, &[u8])], _3: bool, _4: &[u8]) -> core::result::Result<Options<'_>, alloc::string::String> {
-_5 = const options::promoted[1] as &[u8] (PointerCoercion(Unsize, Implicit)); _6 = const options::promoted[0] as &[u8] (PointerCoercion(Unsize, Implicit)); _0 = parse_options(move _1, move _2, move _3, move _4, move _5, move _6) -> [return: bb1, unwind unreachable];
+_5 = const options::promoted[1] as &[(u8, &[u8])] (PointerCoercion(Unsize, Implicit)); _6 = const options::promoted[0] as &[u8] (PointerCoercion(Unsize, Implicit)); _0 = parse_options(move _1, move _2, move _3, move _4, move _5, move _6) -> [return: bb1, unwind unreachable];
 return;
 
-rustbox_primitives helper0 fn parse_options::{closure#0}(_1: &mut {closure@applets/primitives/src/lib.rs:132:44: 132:48}, _2: &u8) -> bool {
+rustbox_primitives helper0 fn parse_options::{closure#0}(_1: &mut {closure@applets/primitives/src/lib.rs:128:44: 128:48}, _2: &u8) -> bool {
 _3 = copy (*_2); _0 = Eq(copy _3, const 61_u8); return;
 
-rustbox_primitives helper1 fn parse_options::{closure#1}(_1: &mut {closure@applets/primitives/src/lib.rs:139:25: 139:36}, _2: &&(u8, &[u8])) -> bool {
+rustbox_primitives helper1 fn parse_options::{closure#1}(_1: &mut {closure@applets/primitives/src/lib.rs:135:25: 135:36}, _2: &&(u8, &[u8])) -> bool {
 _6 = no_retag copy (*_2); // DBG: _3 = &((*_6).1: &[u8]); _7 = no_retag copy ((*_6).1: &[u8]); _4 = core::slice::<impl [u8]>::is_empty(move _7) -> [return: bb1, unwind unreachable];
 switchInt(move _4) -> [0: bb2, otherwise: bb5];
 _8 = no_retag copy ((*_1).0: &[u8]); _5 = core::slice::<impl [u8]>::is_empty(move _8) -> [return: bb3, unwind unreachable];
@@ -14,13 +14,13 @@ _9 = no_retag copy ((*_6).1: &[u8]); _10 = no_retag copy ((*_1).0: &[u8]); _0 = 
 _0 = const false; goto -> bb6;
 return;
 
-rustbox_primitives helper2 fn parse_options::{closure#2}(_1: &mut {closure@applets/primitives/src/lib.rs:140:69: 140:80}, _2: &&(u8, &[u8])) -> bool {
+rustbox_primitives helper2 fn parse_options::{closure#2}(_1: &mut {closure@applets/primitives/src/lib.rs:136:69: 136:80}, _2: &&(u8, &[u8])) -> bool {
 _4 = no_retag copy (*_2); _3 = &((*_4).1: &[u8]); _5 = no_retag copy ((*_1).0: &&[u8]); _0 = <&[u8] as PartialEq>::eq(move _3, move _5) -> [return: bb1, unwind unreachable];
 return;
 
-rustbox_primitives helper3 fn parse_options::{closure#3}(_1: {closure@applets/primitives/src/lib.rs:153:34: 153:36}) -> core::option::Option<&[u8]> {
+rustbox_primitives helper3 fn parse_options::{closure#3}(_1: {closure@applets/primitives/src/lib.rs:149:34: 149:36}) -> core::option::Option<&[u8]> {
 _2 = no_retag copy (_1.0: &mut core::iter::Copied<core::slice::Iter<'_, &[u8]>>); _0 = <Copied<core::slice::Iter<'_, &[u8]>> as Iterator>::next(move _2) -> [return: bb1, unwind unreachable];
 return;
 
-rustbox_primitives helper4 fn parse_options::{closure#4}(_1: &mut {closure@applets/primitives/src/lib.rs:169:57: 169:70}, _2: &(u8, &[u8])) -> bool {
+rustbox_primitives helper4 fn parse_options::{closure#4}(_1: &mut {closure@applets/primitives/src/lib.rs:167:57: 167:70}, _2: &(u8, &[u8])) -> bool {
 _3 = copy ((*_2).0: u8); _5 = no_retag copy ((*_1).0: &u8); _4 = copy (*_5); _0 = Eq(copy _3, move _4); return;

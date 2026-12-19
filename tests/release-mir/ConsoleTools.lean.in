@@ -223,3 +223,6 @@ theorem startArg (step hw flag s w : Bool) (h : ¬hw) :
 
 theorem primitives (args : List Nat) :
     (args.drop 1).length = args.length - 1 := by simp
+
+theorem defaultValue (k : Nat) (v : List Nat) (rest : List (Nat × List Nat)) :
+    ((k,v)::rest).find? (fun p => p.1 == k) = some (k,v) := by simp

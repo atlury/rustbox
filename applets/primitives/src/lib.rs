@@ -108,14 +108,10 @@ fn parse_options<'a>(
     specs: &[OptionSpec],
     stop_at_operand: bool,
     takes_value: &[u8],
-    optional_value: &[u8],
+    defaults: &[OptionSpec],
     optional_short: &[u8],
 ) -> Result<Options<'a>, String> {
-    let mut parsed = Options {
-        flags: Vec::new(),
-        values: Vec::new(),
-        operands: Vec::new(),
-    };
+    let mut parsed = Options { flags: Vec::new(), values: Vec::new(), operands: Vec::new() };
     let mut args = args.iter().copied();
     while let Some(arg) = args.next() {
         if arg == b"--" {
@@ -153,7 +149,9 @@ fn parse_options<'a>(
                         .or_else(|| args.next())
                         .ok_or("missing option argument")?,
                 ));
-            } else if optional_value.contains(&key) {
+            } else if let Some(default) = option_default(defaults, key) {
+                parsed.values.push((key, value.unwrap_or(default)));
+            } else if optional_short.contains(&key) {
                 if let Some(value) = value {
                     parsed.values.push((key, value));
                 }
@@ -185,12 +183,14 @@ fn parse_options<'a>(
                     ));
                     break;
                 }
+                if let Some(default) = option_default(defaults, key) {
+                    parsed.values.push((key, default));
+                }
             }
         }
     }
     Ok(parsed)
 }
-
 impl Options<'_> {
     fn info(&self, usage: &[u8]) -> Result<bool, String> {
         let bytes: &[u8] = match self.flags.last() {
@@ -701,6 +701,16 @@ pub fn primitives(argv: &[&[u8]]) -> Result<(), String> {
         _ if is_encode_applet(name) => encode(argv),
         _ => env(argv),
     }
+}
+
+// A bare method is a choice in its own right, even after an explicit value.
+fn option_default(defaults: &[OptionSpec], key: u8) -> Option<&'static [u8]> {
+    for &(flag, value) in defaults {
+        if flag == key {
+            return Some(value);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
