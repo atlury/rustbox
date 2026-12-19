@@ -804,6 +804,33 @@ cases and passed eight complete-line controls. Both runs at `ed2301d8`
 matched on all 456 cases. This checks one shared input boundary.
 Other operations remain subject to their own reviews.
 
+### Bare option defaults
+
+Each occurrence of a grouping method or sort check mode contributes a
+value in argument order. Only an omitted value selects a default. An
+explicit empty value is invalid, as is a bad earlier method followed
+by a good one.
+
+* In `uniq`, bare `--group` selects `separate` and bare
+  `--all-repeated` or `-D` selects `none`. Repeating a flag resets a
+  previous method. A short bundle still processes later flags.
+* In `sort`, `-c` or bare `--check` selects `diagnose-first`.
+  `-C`, `--check=quiet` and `--check=silent` suppress the disorder
+  diagnostic. Both modes return 1 for disorder. Rustbox uses the last
+  valid setting consistently with its ordered options. GNU sort rejects
+  mixed quiet and diagnostic requests. The independent expectations use
+  the final request and check stderr separately from status.
+
+Run `--bare-defaults` in the [guest](optional_cli.py). Each installation
+exercises all four routes for both commands. The other direct callers
+of the optional argument parser are `od`, `pr`, `lscpu` and `prlimit`.
+Check both long and short forms for each, including output formatting,
+mutually exclusive CPU lists and duplicate limit rejection. All cases
+check status, output, diagnostics and unchanged workspace state.
+The [parser checks](../release-mir/README.md#bare-option-defaults) cover
+individual decisions. All eight operation rows stay open pending the
+remaining command behavior and failure cases.
+
 ### Output directory contention
 
 A named output in `uniq` or `sort -o` requires an exclusive lock on

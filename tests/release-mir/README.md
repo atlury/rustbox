@@ -3776,6 +3776,25 @@ At `1ff601f7` the next call would reenter the refill path in both
 the new branch covers both cases. This preserves the read model's
 assumption that a reader stops at the first EOF.
 
+## Bare option defaults
+
+The [parser projection](option_steps.py) checks the lookup in
+[ConsoleTools](ConsoleTools.mir.in) and the transitions for both long
+and short options. The [claims](OptionSteps.lean.in) distinguish a match,
+a missed entry and an exhausted table. An option with a default appends
+a value even when bare. Its short form resumes the bundle. Options that
+consume the rest of a bundle still stop there. The last appended value
+overrides any previous list, including when an explicit value is empty.
+
+The caller tables are checked in [OrderConstants](OrderConstants.in),
+[SystemToolsConstants](SystemToolsConstants.in) and
+[TextStreamsConstants](TextStreamsConstants.in). Connect the tables
+to the parser arguments and the last stored value to the caller's
+selection by inspection. Both targets checked 19 parser claims and
+rejected 25 changed paths. The previous long and short paths both
+missed the append. See the [guest cases](../qualification/README.md#bare-option-defaults)
+for the behavior of all six direct callers.
+
 ## Output directory contention
 
 The [reader](stream_lock.py) checks the two `sorted` callers in
