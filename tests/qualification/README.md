@@ -377,7 +377,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 981 incomplete or misattributed reports.
+to check rejection of 991 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -423,7 +423,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 555 distinct references on this candidate give 1,202 incomplete reviews.
+The 563 distinct references on this candidate give 1,218 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -1029,7 +1029,7 @@ produce 05:30 and 18:00 respectively at the same instant.
 ### Uptime
 
 Run [the installed cases](uptime_cli.py) with `--uptime-operations` on
-each profile and ABI. The [reader](users_cases.py) requires 44 installed
+each profile and ABI. The [reader](users_cases.py) requires 52 installed
 cases and nine cases with controlled clocks on each of four routes.
 It checks the installed executable digests separately from the test
 binary digest.
@@ -1059,7 +1059,7 @@ Check exact lines at zero, just before and at one day, and at the maximum
 signed second. Include fractional seconds, local offsets crossing midnight,
 truncated load fractions and the largest accepted load. Check the database
 identity and bytes, load contents and workspace after each case. At
-`21ff8548` all 704 installed and 144 controlled checks passed.
+`21ff8548` all 832 installed and 144 controlled checks passed.
 
 **Load input.** A successful report must contain all three averages.
 In a private guest mount, inject read and metadata errors, use a FIFO,
@@ -1069,6 +1069,12 @@ input and workspace. At `d1ce4fc8` a writer observed 16 FIFO readers
 and 128 other cases returned false success. At `32d951c4` all 144 passed
 and 112 controls stayed correct. A write lease holds the first reader
 after pinning while another reads the new file. Check both triples.
+Repeat with a replacement FIFO. The peer must refuse it without
+connecting to the writer while the original reader finishes normally.
+Check the two integer overflow stages, scaling overflow and a malformed
+suffix after multiple 8 KiB reads. With three valid leading fields, a
+sparse 128 MiB input succeeds. One extra byte must cause EFBIG before
+any report. Check the prefix, size, inode and change time of both files.
 Assume stable procfs links, finite reads and release of the lease.
 
 Accept nonnegative decimal fields separated by ASCII whitespace. A

@@ -1,5 +1,6 @@
 """Session listing from deployed users MIR and the record visitor closures."""
 import ast,json,re
+import load_path
 from compose import require
 from launch_path import group, project, verify
 
@@ -321,6 +322,7 @@ def validate(arch,files,out):
     hits.update(probes)
     core = [p for p in files if p.name.startswith('rustbox_primitive_core-')]
     load,_ = group(core,None,'CoreTools',1,__name__,{'loadavg'}.__contains__)
+    load_path.validate(arch,load,out)
     boot,bindings = group(files,arch,'FileBindings',1,__name__,{'boottime'}.__contains__)
     hits.update(bindings)
     code.update(boot)

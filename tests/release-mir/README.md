@@ -2689,6 +2689,18 @@ write failure taking precedence over a missing duration. These checks
 assume the digit loop supplies the stated values, standard option and
 iterator semantics and returning clock calls.
 
+The [load parser projection](load_path.py) cuts the space, integer,
+fraction and output loops at their back edges. Its [eight theorems](LoadPath.lean.in)
+cover the consuming branches, decimal point, required digits, three
+output slots, both checked arithmetic stages and truncation after
+two places. A successful digit step advances the cursor and count by
+one. The count starts at zero for each run and stays below the signed
+32-bit limit because `read_contents` caps the slice at 128 MiB.
+The claims assume the standard byte predicates, valid slice lengths
+and checked arithmetic semantics. They cover individual steps. The
+composition over arbitrary complete inputs is still open. Both targets
+reject 26 altered paths.
+
 The wall fields reconstruct the Euclidean second of day for every signed
 local timestamp, including negative values. Their bounds justify the
 narrowing casts in `hms_utc`. For every nonnegative elapsed duration

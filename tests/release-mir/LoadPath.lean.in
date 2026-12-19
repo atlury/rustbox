@@ -1,0 +1,78 @@
+import Std
+
+namespace Checked
+def slots : Nat := @slots@
+def field (i : Nat) : Bool := @field@
+def nextSlot (i : Nat) := i + @nextSlot@
+def spaces (more space : Bool) : Nat := @spaces@
+def integer (more digit : Bool) : Bool := @integer@
+def required (empty : Bool) : Bool := @required@
+def point (more : Bool) (byte : Nat) : Nat := @point@
+def decimals (more digit : Bool) : Bool := @decimals@
+def wholeNext (i count : Nat) := (i + @wholeStep@, count + @wholeCount@)
+def fracNext (i count : Nat) := (i + @fracStep@, count + @fracCount@)
+def max32 : Nat := 4294967295
+def appendDigit (value byte : Nat) : Option Nat :=
+  let product := value * @tens@
+  let total := product + (byte - @zero@)
+  @whole@
+def pushDigit (count value byte : Nat) : Nat := @fraction@
+def pad (count value : Nat) : Option Nat := @pad@
+def combine (whole frac : Nat) : Option Nat :=
+  let product := whole * @scale@
+  let total := product + frac
+  @combine@
+
+theorem scan : ∀ more test,
+    spaces more test = (if more && test then 1 else 0) ∧
+    integer more test = (more && test) ∧ decimals more test = (more && test) ∧
+    required test = !test := by decide
+
+theorem decimalPoint (more : Bool) (byte : Nat) :
+    point more byte = if more ∧ byte = 46 then 1 else 0 := by
+  cases more <;> simp [point]
+
+-- Count starts at zero for each run. 128 MiB is the read_contents bound.
+theorem progress (i count size : Nat) (hc : count ≤ i) (hi : i < size)
+    (limit : size ≤ 134217728) :
+    let next := wholeNext i count
+    next = (i+1,count+1) ∧ fracNext i count = next ∧ next.2 ≤ next.1 ∧ next.2 < 2147483648 ∧
+    next.1 ≤ size ∧ size - next.1 < size - i ∧
+    i + spaces true true = next.1 ∧ i + point true 46 = next.1 := by
+  simp [wholeNext, fracNext, spaces, point]
+  omega
+
+theorem outputBound (i : Nat) :
+    field i = decide (i < 3) ∧ nextSlot i = i+1 ∧
+    (field i → nextSlot i ≤ 3 ∧ slots - nextSlot i < slots - i) := by
+  by_cases h : i < 3 <;> simp [field, nextSlot, slots, h]
+  omega
+
+private theorem checked (n k tail : Nat) :
+    (if n*k > max32 then none else if n*k+tail > max32 then none else some (n*k+tail)) =
+    if k*n+tail ≤ max32 then some (k*n+tail) else none := by
+  rw [Nat.mul_comm n]
+  by_cases ok : k*n+tail ≤ max32
+  · simp [ok, show ¬ k*n > max32 by omega, show ¬ k*n+tail > max32 by omega]
+  · simp [ok, show k*n+tail > max32 by omega]
+
+theorem wholeDigit (n digit : Nat) :
+    appendDigit n (48 + digit) =
+    if 10*n + digit ≤ max32 then some (10*n + digit) else none := by
+  simp only [appendDigit, Nat.add_sub_cancel_left]
+  exact checked n 10 digit
+
+theorem scaleDigit (n frac : Nat) :
+    combine n frac = if 100*n + frac ≤ max32 then some (100*n + frac) else none :=
+  checked n 100 frac
+
+theorem firstTwo (a b : Nat) (ha : a < 10) (hb : b < 10) :
+    let one := pushDigit 0 0 (48+a)
+    let two := pushDigit 1 one (48+b)
+    pad 0 0 = none ∧ pad 1 one = some (10*a) ∧ two = 10*a+b ∧ two < 100 := by
+  simp [pushDigit, pad, Nat.mul_comm]
+  omega
+
+theorem truncate (count value byte : Nat) (h : 2 ≤ count) :
+    pushDigit count value byte = value ∧ pad count value = some value := by
+  simp [pushDigit, pad, Nat.not_lt.mpr h, show count ≠ 0 by omega, show count ≠ 1 by omega]

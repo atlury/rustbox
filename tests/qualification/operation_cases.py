@@ -235,6 +235,8 @@ with TemporaryDirectory() as tmp:
     controls.extend(('terminalpath',claim) for claim in (
         'console bytes clearCLI resetCLI resetFinish isolation stopped bound atomicSize rawState setTerm').split())
     controls.extend(('zonepath',claim) for claim in ('accountInputs','configBytes'))
+    controls.extend(('loadpath',claim) for claim in (
+        'scan decimalPoint progress outputBound wholeDigit scaleDigit firstTwo truncate').split())
     controls.extend(('userspath',claim) for claim in (
         'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '
         'uptimeOptions uptimeWall wallTime clock cvResult boottime uptimeSource bootSeconds showElapsed badElapsed uptimeDuration '

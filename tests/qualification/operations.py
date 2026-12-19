@@ -720,15 +720,18 @@ def contracts(name,covered):
                                  'userspath.wallTime userspath.clock userspath.cvResult userspath.boottime '
                                  'userspath.bootSeconds userspath.showElapsed userspath.badElapsed ')
                         load = ('hostid.resolverFiles userspath.loadInput userspath.decimalEnd '
-                                'userspath.delimiterBound userspath.overflow ')
+                                'userspath.delimiterBound userspath.overflow file-results.read_limited ')
+                        decimal = ('loadpath.scan loadpath.decimalPoint loadpath.wholeDigit '
+                                   'loadpath.firstTwo loadpath.truncate loadpath.scaleDigit ')
+                        bounds = 'loadpath.progress loadpath.outputBound '
                         report = 'userspath.uptimeDuration userspath.uptimeAverage userspath.uptimeFinish '
                         fields = ('userspath.hms userspath.elapsedFields userspath.loadFields '
                                   'userspath.reportFields userspath.reportLayout ')
                         for operation,checks in ((label,path),('named session file',scan+'userspath.uptime')):
                             yield ' '.join((*rest,operation)),'Session listings',(
-                                ('open',stamp+clock+load+report+fields+checks),('open',zone+load+pinned+'output.scheduledReplies'),
-                                ('open',zone+clock+load+confined+report+checks+' file-results.write_all_sys_failure'),
-                                ('open',zone+load+confined+report+progress))
+                                ('open',stamp+clock+load+decimal+bounds+report+fields+checks),('open',zone+load+pinned+'output.scheduledReplies'),
+                                ('open',zone+clock+load+decimal+confined+report+checks+' file-results.write_all_sys_failure'),
+                                ('open',zone+load+bounds+confined+report+progress))
                         continue
                     metadata = zone+'zonepath.accountInputs '
                     if applet=='who':
@@ -947,7 +950,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath',
-                     'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','zonepath','dumppath','lognamepath','decimalpath','hexfloatpath','durationpath',
+                     'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','lognamepath','decimalpath','hexfloatpath','durationpath',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()
