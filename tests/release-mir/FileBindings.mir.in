@@ -1,5 +1,5 @@
 rustbox_sys inherited fn environment::<impl at crates/rustbox-sys/src/primitives/environment.rs:9:1: 9:9>::inherited_env(_1: &[u8]) -> Option<alloc::vec::Vec<u8>> {
-_3 = const {alloc351: *const *const *const u8}; _2 = copy (*_3); goto -> bb1;
+_3 = const {alloc354: *const *const *const u8}; _2 = copy (*_3); goto -> bb1;
 _5 = copy _2; _4 = core::ptr::const_ptr::<impl *const *const u8>::is_null(move _5) -> [return: bb2, unwind unreachable];
 switchInt(move _4) -> [0: bb4, otherwise: bb3];
 goto -> bb20;
@@ -23,7 +23,7 @@ _0 = Option::<alloc::vec::Vec<u8>>::None; goto -> bb21;
 return;
 
 rustbox_sys visit fn environment::<impl at crates/rustbox-sys/src/primitives/environment.rs:9:1: 9:9>::visit_entries(_1: impl FnMut(&[u8])) -> () {
-_3 = const {alloc351: *const *const *const u8}; _2 = copy (*_3); goto -> bb1;
+_3 = const {alloc354: *const *const *const u8}; _2 = copy (*_3); goto -> bb1;
 _5 = copy _2; _4 = core::ptr::const_ptr::<impl *const *const u8>::is_null(move _5) -> [return: bb2, unwind unreachable];
 switchInt(move _4) -> [0: bb4, otherwise: bb3];
 goto -> bb12;
@@ -140,13 +140,13 @@ _45 = execve(move _46, move _49, move _51) -> [return: bb33, unwind unreachable]
 _53 = errno() -> [return: bb34, unwind unreachable];
 switchInt(copy _53) -> [8: bb35, otherwise: bb47];
 _55 = Box::<[*const u8; 2]>::new_uninit() -> [return: bb36, unwind unreachable];
-_56 = CStr::as_ptr(const Slice { alloc_id: alloc359, meta: 3 }: &CStr) -> [return: bb37, unwind unreachable];
+_56 = CStr::as_ptr(const Slice { alloc_id: alloc362, meta: 3 }: &CStr) -> [return: bb37, unwind unreachable];
 _59 = &_42; _58 = <alloc::ffi::CString as Deref>::deref(move _59) -> [return: bb38, unwind unreachable];
 _57 = CStr::as_ptr(move _58) -> [return: bb39, unwind unreachable];
 _76 = copy (_55.0: core::ptr::Unique<core::mem::MaybeUninit<[*const u8; 2]>>) as *const core::mem::MaybeUninit<[*const u8; 2]> (BoxDerefTransmute); ((((*_76).1: core::mem::ManuallyDrop<[*const u8; 2]>).0: core::mem::MaybeDangling<[*const u8; 2]>).0: [*const u8; 2]) = [copy _56, copy _57]; _54 = alloc::boxed::box_assume_init_into_vec_unsafe::<*const u8, 2>(move _55) -> [return: bb40, unwind unreachable];
 _61 = &mut _54; _63 = &_19; _62 = <alloc::vec::Vec<*const u8> as Index<core::ops::RangeFrom<usize>>>::index(move _63, const core::ops::RangeFrom::<usize> {{ start: 1_usize }}) -> [return: bb41, unwind unreachable];
 _60 = alloc::vec::Vec::<*const u8>::extend_from_slice(move _61, move _62) -> [return: bb42, unwind unreachable];
-_65 = CStr::as_ptr(const Slice { alloc_id: alloc360, meta: 8 }: &CStr) -> [return: bb43, unwind unreachable];
+_65 = CStr::as_ptr(const Slice { alloc_id: alloc363, meta: 8 }: &CStr) -> [return: bb43, unwind unreachable];
 _67 = &_54; _66 = alloc::vec::Vec::<*const u8>::as_ptr(move _67) -> [return: bb44, unwind unreachable];
 _69 = &_24; _68 = alloc::vec::Vec::<*const u8>::as_ptr(move _69) -> [return: bb45, unwind unreachable];
 _64 = execve(move _65, move _66, move _68) -> [return: bb46, unwind unreachable];
@@ -289,8 +289,8 @@ return;
 
 rustbox_sys input fn environment::<impl at crates/rustbox-sys/src/primitives/environment.rs:232:1: 232:14>::input(_1: bool, _2: i32) -> Result<Redirect, i32> {
 switchInt(copy _1) -> [0: bb2, otherwise: bb1];
-_3 = const Slice { alloc_id: alloc371, meta: 9 }: &CStr; goto -> bb3;
-_3 = const Slice { alloc_id: alloc372, meta: 10 }: &CStr; goto -> bb3;
+_3 = const Slice { alloc_id: alloc374, meta: 9 }: &CStr; goto -> bb3;
+_3 = const Slice { alloc_id: alloc375, meta: 10 }: &CStr; goto -> bb3;
 _5 = CStr::as_ptr(move _3) -> [return: bb4, unwind unreachable];
 _6 = BitOr(copy _2, const 524288_i32); _4 = open64(move _5, move _6) -> [return: bb5, unwind unreachable];
 _0 = Redirect::owned(move _4) -> [return: bb6, unwind unreachable];
@@ -310,7 +310,7 @@ _12 = open64(move _13, const 2637824_i32) -> [return: bb10, unwind unreachable];
 _11 = Redirect::owned(move _12) -> [return: bb11, unwind unreachable];
 _10 = <Result<Redirect, i32> as Try>::branch(move _11) -> [return: bb12, unwind unreachable];
 _16 = discriminant(_10); switchInt(move _16) -> [0: bb13, 1: bb14, otherwise: bb4];
-_18 = move ((_10 as Continue).0: primitives::environment::Redirect); _9 = move _18; _19 = CStr::as_ptr(const Slice { alloc_id: alloc374, meta: 10 }: &CStr) -> [return: bb16, unwind unreachable];
+_18 = move ((_10 as Continue).0: primitives::environment::Redirect); _9 = move _18; _19 = CStr::as_ptr(const Slice { alloc_id: alloc376, meta: 10 }: &CStr) -> [return: bb16, unwind unreachable];
 _17 = copy ((_10 as Break).0: core::result::Result<core::convert::Infallible, i32>); _0 = <Result<Redirect, i32> as FromResidual<Result<Infallible, i32>>>::from_residual(move _17) -> [return: bb15, unwind unreachable];
 goto -> bb52;
 _20 = umask(const 0_u32) -> [return: bb17, unwind unreachable];

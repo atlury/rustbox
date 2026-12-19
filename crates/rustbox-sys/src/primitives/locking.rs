@@ -31,13 +31,25 @@ impl Lock {
         if close {
             flags |= libc::O_CLOEXEC;
         }
-        // A directory can be locked read-only but cannot be opened with O_CREAT.
-        let mut fd = unsafe { libc::open(name.as_ptr(), flags | libc::O_CREAT, 0o666u32) };
-        if fd < 0 && matches!(errno(), libc::EISDIR | libc::EROFS) {
-            fd = unsafe { libc::open(name.as_ptr(), flags) };
-        }
+        // Never open a FIFO for data while waiting to start a timed lock.
+        // Exclusive creation cannot connect to an existing special file.
+        let create = flags | libc::O_CREAT | libc::O_EXCL;
+        let mut fd = unsafe { libc::open(name.as_ptr(), create, 0o666u32) };
         if fd < 0 {
-            return Err(errno());
+            let e = errno();
+            if !matches!(e, libc::EEXIST | libc::EISDIR | libc::EROFS) {
+                return Err(e);
+            }
+            let pin = crate::stream::pin_file(path)?;
+            let kind = crate::stat_raw(pin.0)?.st_mode & libc::S_IFMT;
+            if !matches!(kind, libc::S_IFREG | libc::S_IFDIR) {
+                return Err(libc::EINVAL);
+            }
+            let proc = crate::proc_fd_cstr(pin.0);
+            fd = unsafe { libc::open(proc.as_ptr(), flags | libc::O_NONBLOCK) };
+            if fd < 0 {
+                return Err(errno());
+            }
         }
         Ok(Self {
             fd,

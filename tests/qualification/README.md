@@ -1683,6 +1683,51 @@ Full conversion semantics, allocation failure, extreme precision,
 competing timers, interrupted commands and general progress are outside
 this evidence.
 
+### Named lock targets
+
+At `81afc9a9`, [flock](../../crates/rustbox-sys/src/primitives/locking.rs)
+opened a pathname for data before starting the acquisition clock. A FIFO
+without a writer could stall even `-n` or `-w .05`. In the [guest test](flock_cli.py)
+a nonblocking writer connected in 64 cases across the four installations
+and four dispatch routes. The writer releases a blocking open. The
+read-write range lock could connect to the FIFO by itself. The reader
+connection is the failure in all four modes. Separately, a conflicting
+write lease signalled its owner in 16 cases. Each command waited for
+the lease release and then ran despite the nonblocking request.
+
+The named target contract permits a new regular file, an existing regular
+file or a directory with suitable access. A symlink may resolve to an
+existing supported target. Deliberately reject devices and dangling links
+even when another implementation could lock a device or create the
+missing referent. The old build ran the command on `/dev/null` in 16
+cases and created the missing referent in 16 others. Inherited descriptor
+mode has a separate contract.
+
+* **Correctness.** Create exclusively or inspect a metadata-only pin.
+  Reopen the selected object through procfs. Check ordinary, shared and
+  byte-range cases, command output and status, and unchanged fixtures.
+* **Races.** Use a hard link and a symlink for immediate and timed
+  conflicts. Observe a kernel lock wait before renaming the file and
+  installing a FIFO at the old name. A second open description must be
+  excluded from the original inode while the command runs and must be
+  able to acquire it after exit.
+* **Faults.** Require status 66, no command output and the specific
+  open error on failed metadata, descriptor exhaustion during reopen,
+  invalid targets and a conflicting lease. The two new failure paths
+  account for 32 checks with different setup on the old build.
+* **Deadlocks.** The metadata-only pin cannot establish a FIFO data
+  connection. Reopening uses nonblocking mode. Assume a local filesystem,
+  a functioning procfs, eventual kernel service and fair scheduling.
+  The timeout bounds contention after opening. An untimed wait still
+  needs its peer to release the lock.
+
+The [reader](env_cases.py) requires 17 cases on each of four routes
+per installation, including eight preserved controls per route.
+See the [compiled checks](../release-mir/README.md#named-lock-targets).
+All four decisions remain open. Clock failure after acquisition, owner
+death, descriptor inheritance, arbitrary lock conversions, remote
+filesystems and the complete command lifecycle need further evidence.
+
 ### Sleep waits
 
 At `a0f71aa8`, [sleep](../../applets/primitives/ports/sleep.rs) blamed
@@ -1793,7 +1838,7 @@ Each of the four routes runs 14 cases per installation. At `07c052d2`
 death tests lacked a separate process to kill. At `81afc9a9` all 224
 cases passed twice with identical logs. All 64 original observations
 also showed child exit before the drain with the expected diagnostics.
-The [log checker](timeout_cases.py) requires every result and the installed
+The [log checker](env_cases.py) requires every result and the installed
 executable hashes. It rejected 512 single omissions, duplicate records
 and substitutions of a binary hash.
 

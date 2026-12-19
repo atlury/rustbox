@@ -1,6 +1,6 @@
 """Summarize the installed sweep per applet. No test count closes a contract."""
 import csv, shlex
-import advertised, primitive_cases, terminal_cases, users_cases, zone_cases, logname_cases, decimal_cases, sleep_cases, timeout_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
+import advertised, primitive_cases, terminal_cases, users_cases, zone_cases, logname_cases, decimal_cases, sleep_cases, env_cases, hexfloat_cases, echo_cases, compression_cases, nproc_cases, printenv_cases, context_cases, radix_cases, lexical, standard_cli
 from pathlib import Path
 import sys
 from installed_names import inventory, positive, suites
@@ -279,7 +279,7 @@ users_cases.check_uptime(sweep,binaries)
 zone_cases.check(sweep,binaries)
 terminal_cases.check(sweep,binaries)
 sleep_cases.check(sweep,binaries)
-timeout_cases.check(sweep,binaries)
+env_cases.check(sweep,binaries)
 compression_cases.check(sweep,binaries)
 compression_cases.check_workers(sweep,binaries)
 advertised.collect(sweep,rows)
@@ -475,9 +475,11 @@ for name,group in sorted(rows.items()):
         regular.append('9 branch input checks')
     if name in decimal_cases.entries:
         regular.append('complete decimal fields after leading zeros and large exponents')
-    if name in ('flock','rustbox-env','rustbox-primitives'):
-        race += ' + contended decimal lock wait with a separate file description'
-        progress += ' + lock acquired after an observed retry and peer release'
+    if name in ('flock',*env_cases.wrappers):
+        regular.append('named locks on new and existing files, directories, links and byte ranges')
+        race += ' + contended lock, alias conflict and pathname replacement during kernel wait'
+        fault += ' + lock target type, metadata failure, descriptor exhaustion and conflicting lease'
+        progress += ' + FIFO rejection, timed conflict and lock acquired after observed retry and peer release'
     if name in ('stty','rustbox-env','rustbox-primitives'):
         regular.append('30 stty settings across all 36 state bytes and ordered window and speed queries')
         race += ' + later changes survive blocked stty output or diagnostics'
@@ -581,7 +583,7 @@ for name,group in sorted(rows.items()):
         race += ' + logname readers across loginuid, passwd and session file replacement'
         fault += ' + invalid or oversized UID, pin and read errors, truncated sessions and failed name and newline writes'
         progress += ' + logname rejected all three FIFOs and resumed or failed after output service or disconnect'
-    if name in timeout_cases.entries:
+    if name in ('timeout',*env_cases.wrappers):
         regular.append('verbose timeout status, diagnostics, terminal input and session creation')
         race += ' + foreground and process group signals with a waiting descendant'
         fault += ' + timeout reporter death, disconnected and full nonblocking stderr'

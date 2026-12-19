@@ -1,0 +1,47 @@
+import Std
+namespace Checked
+inductive Op where
+  | write | read | closeExec
+  | create | ready | named | inherited | lock | pin | stat | proc | reopen
+  | drop | reject | fail | conflict | pause | clock | retry
+  deriving DecidableEq
+abbrev Trace := List Op
+
+def route (empty : Bool) : Trace := @route@
+def access (writable close : Bool) : Trace := @access@
+def masks : List Nat := @masks@
+def creation : Nat := @create@
+def pinFlags : Nat := @pin@
+def reopenFlags : Nat := @reopen@
+def samePin : Bool := @same@
+def fallbacks : List Nat := @existing@
+def accepted : List Nat := @allowed@
+def choose (failed present : Bool) : Trace := @choose@
+def inspect (pinErr statErr regular openErr : Bool) : Trace := @inspect@
+def retry (zero ok intr clockErr expired : Bool) : Trace := @retry@
+
+theorem lockOpen (empty failed present : Bool) :
+    route empty = [if empty then .inherited else .named,.lock] ∧
+    creation = 192 ∧ fallbacks = [17,21,30] ∧
+    choose failed present = [.create, if !failed then .ready else if present then .pin else .fail] := by
+  cases empty <;> cases failed <;> cases present <;> decide
+
+theorem openMode (w c : Bool) : masks = [2,0,524288] ∧
+    access w c = [if w then .write else .read] ++ (if c then [.closeExec] else []) := by
+  cases w <;> cases c <;> decide
+
+theorem identity : pinFlags = 2621440 ∧ samePin ∧ accepted = [32768,16384] ∧
+    reopenFlags = 2048 := by decide
+
+theorem checked (p s valid r : Bool) :
+    inspect p s valid r =
+      if p then [.pin,.fail] else if s then [.pin,.stat,.fail,.drop] else
+      if !valid then [.pin,.stat,.reject,.drop] else [.pin,.stat,.proc,.reopen] ++
+        (if r then [.fail,.drop] else [.drop,.ready]) := by
+  cases p <;> cases s <;> cases valid <;> cases r <;> decide
+
+theorem acquire (zero ok intr fault expired : Bool) :
+    retry zero ok intr fault expired = if zero then [.conflict] else
+      if !(ok || intr) then [.pause,.fail] else
+      [.pause,.clock,if fault then .fail else if expired then .conflict else .retry] := by
+  cases zero <;> cases ok <;> cases intr <;> cases fault <;> cases expired <;> decide

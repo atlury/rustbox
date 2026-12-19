@@ -129,7 +129,7 @@ goto -> bb17;
 return;
 
 rustbox_sys pager fn terminal::<impl at crates/rustbox-sys/src/primitives/terminal.rs:119:1: 119:14>::pager(_1: &[Operand]) -> Result<Terminal, alloc::string::String> {
-_3 = CStr::as_ptr(const Slice { alloc_id: alloc371, meta: 9 }: &CStr) -> [return: bb1, unwind unreachable];
+_3 = CStr::as_ptr(const Slice { alloc_id: alloc374, meta: 9 }: &CStr) -> [return: bb1, unwind unreachable];
 _2 = open64(move _3, const 524544_i32) -> [return: bb2, unwind unreachable];
 _4 = Lt(copy _2, const 0_i32); switchInt(move _4) -> [0: bb5, otherwise: bb3];
 _5 = failure(const "open controlling terminal") -> [return: bb4, unwind unreachable];
@@ -275,7 +275,7 @@ goto -> bb152;
 _12 = Option::<Result<alloc::ffi::CString, alloc::string::String>>::transpose(move _13) -> [return: bb8, unwind unreachable];
 _11 = <Result<Option<alloc::ffi::CString>, alloc::string::String> as Try>::branch(move _12) -> [return: bb9, unwind unreachable];
 _14 = discriminant(_11); switchInt(move _14) -> [0: bb10, 1: bb11, otherwise: bb3];
-_16 = move ((_11 as Continue).0: core::option::Option<alloc::ffi::CString>); _10 = move _16; _18 = CStr::as_ptr(const Slice { alloc_id: alloc359, meta: 3 }: &CStr) -> [return: bb13, unwind unreachable];
+_16 = move ((_11 as Continue).0: core::option::Option<alloc::ffi::CString>); _10 = move _16; _18 = CStr::as_ptr(const Slice { alloc_id: alloc362, meta: 3 }: &CStr) -> [return: bb13, unwind unreachable];
 _15 = move ((_11 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <Result<i32, alloc::string::String> as FromResidual<Result<Infallible, alloc::string::String>>>::from_residual(move _15) -> [return: bb12, unwind unreachable];
 goto -> bb151;
 _19 = null::<u8>() -> [return: bb14, unwind unreachable];
@@ -353,7 +353,7 @@ _111 = copy (_94.0: i32); _110 = libc::close(move _111) -> [return: bb85, unwind
 _114 = &_58; _113 = Terminal::fd(move _114) -> [return: bb86, unwind unreachable];
 _112 = login_tty(move _113) -> [return: bb87, unwind unreachable];
 switchInt(copy _112) -> [0: bb88, otherwise: bb92];
-_116 = CStr::as_ptr(const Slice { alloc_id: alloc360, meta: 8 }: &CStr) -> [return: bb89, unwind unreachable];
+_116 = CStr::as_ptr(const Slice { alloc_id: alloc363, meta: 8 }: &CStr) -> [return: bb89, unwind unreachable];
 _119 = &_17; _118 = copy _119 as &[*const u8] (PointerCoercion(Unsize, Implicit)); _117 = core::slice::<impl [*const u8]>::as_ptr(move _118) -> [return: bb90, unwind unreachable];
 _115 = execv(move _116, move _117) -> [return: bb91, unwind unreachable];
 goto -> bb93;

@@ -77,22 +77,28 @@ with TemporaryDirectory() as tmp:
             check(root,'incomplete processor evidence '+arch)
         for item in root.iterdir():
             item.unlink()
-        log = arch+'-timeout.log'
-        for item in sweep.iterdir():
-            if item.name!=log:
-                (root/item.name).symlink_to(item)
-        source = (sweep/log).read_text()
-        for marker in ('TIMER '+arch+' full timeout ','TIMER '+arch+' compact rustbox-env ',
-                       'TIMER '+arch+' compact rustbox-primitives ','timeout 0-group-grace-drain pass',
-                       'timeout 1-foreground-grace-drain pass','timeout 2-group-kill-drain pass',
-                       'timeout 3-foreground-grace-disconnect pass','timeout 0-group-grace-nonblock pass',
-                       'timeout 1-writer pass','timeout 2-expiry pass','timeout 3-session pass','timeout 0-tty pass'):
-            if marker not in source:
-                sys.exit('missing timeout marker '+marker)
-            (root/log).write_text(source.replace(marker,marker+'X',1))
-            check(root,'incomplete timeout evidence '+arch)
-        for item in root.iterdir():
-            item.unlink()
+        for suite,markers in (
+            ('timeout',('TIMER '+arch+' full timeout ','TIMER '+arch+' compact rustbox-env ',
+                        'TIMER '+arch+' compact rustbox-primitives ','timeout 0-group-grace-drain pass',
+                        'timeout 1-foreground-grace-drain pass','timeout 2-group-kill-drain pass',
+                        'timeout 3-foreground-grace-disconnect pass','timeout 0-group-grace-nonblock pass',
+                        'timeout 1-writer pass','timeout 2-expiry pass','timeout 3-session pass','timeout 0-tty pass')),
+            ('flock',('LOCK '+arch+' full flock ','LOCK '+arch+' compact rustbox-env ',
+                      'LOCK '+arch+' compact rustbox-primitives ','flock 0-nonblock pass','flock 1-timed pass',
+                      'flock 2-metadata pass','flock 3-reopen pass','flock 1-create pass','flock 2-conflict pass',
+                      'flock 0-replace pass','flock 3-lease pass'))):
+            log = arch+'-'+suite+'.log'
+            for item in sweep.iterdir():
+                if item.name!=log:
+                    (root/item.name).symlink_to(item)
+            source = (sweep/log).read_text()
+            for marker in markers:
+                if marker not in source:
+                    sys.exit('missing '+suite+' marker '+marker)
+                (root/log).write_text(source.replace(marker,marker+'X',1))
+                check(root,'incomplete '+suite+' evidence '+arch)
+            for item in root.iterdir():
+                item.unlink()
         log = arch+'-sleep.log'
         for item in sweep.iterdir():
             if item.name!=log:

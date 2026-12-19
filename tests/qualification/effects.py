@@ -115,6 +115,12 @@ if sys.argv[2:]==['--mcookie-operations']:
     print('MCOOKIE_OPERATIONS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--flock-operations']:
+    import flock_cli
+    flock_cli.check(stage,workspace,files,snapshot,record,env)
+    print('LOCK_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--timeout-operations']:
     import timeout_cli
     timeout_cli.check(stage,workspace,files,snapshot,record,env)
