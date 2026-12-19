@@ -804,6 +804,39 @@ cases and passed eight complete-line controls. Both runs at `ed2301d8`
 matched on all 456 cases. This checks one shared input boundary.
 Other operations remain subject to their own reviews.
 
+### Output directory contention
+
+A named output in `uniq` or `sort -o` requires an exclusive lock on
+the parent directory. A busy directory causes an immediate error even
+for different filenames. Retry after the holder exits. Waiting could
+deadlock an ordinary pipeline such as
+`uniq source first | sort -o last -` when the downstream reader locks
+the directory first. The upstream command owns a pipe writer until it
+exits even when it writes its data to a file.
+
+Run `--stream-locks` in the [guest](pipeline.py) on both profiles and
+architectures. Check both commands in both positions directly, via
+`rustbox-text`, via `rustbox-primitives` and via both dispatchers.
+
+* **Correctness.** Require the busy-directory diagnostic, exit 1 for
+  `uniq` or 2 for `sort`, and exact filtered bytes on a subsequent retry.
+  The reader sees empty input and commits an empty output successfully.
+  Check each exit separately. The last status alone can hide failure.
+* **Races.** Wait until the reader holds the directory lock and is in
+  a read on fd 0. Hand the only remaining pipe writer to the peer.
+  The peer must acquire the exclusive lock or fail before staging.
+* **Faults.** On refusal preserve the source and upstream destination,
+  including inode, data, mode, owner and modification time. Require no
+  temporary entry. Recheck the reader's output after retry.
+* **Deadlocks.** Detect a blocking exclusive `flock` while the reader
+  awaits input, then terminate that writer to release the reader. With
+  nonblocking acquisition only interrupted calls retry. Assume Linux
+  advisory locking by cooperating commands, stable paths, fair scheduling,
+  finite interruptions and eventual service of diagnostics and storage.
+
+These eight contracts cover contention before staging. Other operations
+of both commands remain open. See the [compiled checks](../release-mir/README.md#output-directory-contention).
+
 ### Comparing records
 
 Run `--comm-operations` in the [guest](comm_cli.py). The [reader](primitive_cases.py)

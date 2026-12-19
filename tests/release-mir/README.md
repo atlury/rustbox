@@ -3776,6 +3776,23 @@ At `1ff601f7` the next call would reenter the refill path in both
 the new branch covers both cases. This preserves the read model's
 assumption that a reader stops at the first EOF.
 
+## Output directory contention
+
+The [reader](stream_lock.py) checks the two `sorted` callers in
+[Platform](Platform.mir.in), follows the mode through `locked_dir` and
+`lock_directory` to `flock`, and projects both error exits before
+`prepare_output`. The [five claims](Pipeline.lean.in) require exclusive
+nonblocking acquisition, retry only on interruption, and propagation of
+a busy lock before staging. Under Linux lock semantics the contending
+writer needs no event from the reader to report failure. After finitely
+many interruptions one further call suffices. The [guest checks](../qualification/README.md#output-directory-contention)
+supply the pipe schedule and inspect both destinations.
+
+Both targets rejected ten changed paths each, including the original
+blocking flag at either caller. The [publication checks](compose.py)
+still exercise 256 combinations through rename and cleanup. Downloads
+and image updates keep their previous blocking policy.
+
 ## Comparing records
 
 The [reader](comm_path.py) projects `comm` from [OrderTools](OrderTools.mir.in)
