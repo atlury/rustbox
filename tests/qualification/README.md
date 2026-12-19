@@ -2226,7 +2226,7 @@ samples the present CPU list before confinement. On these musl targets
 both previous sysconf queries reflected process affinity. Keeping the
 available and installed samples separate lets the [command](../../applets/primitives/ports/nproc.rs)
 select the right one. All 32 failures now pass. The
-[guest](nproc_cli.py) runs 916 checks per installation. The
+[guest](nproc_cli.py) now runs 944 checks per installation. The
 [review](nproc_cases.py) requires their exact sequence, provider hashes,
 and completion for both profiles on each architecture.
 
@@ -2240,6 +2240,22 @@ including those 320 failures. This includes the original 352 cases,
 seven checks per route for changed or damaged quotas, and 134 per
 route for arguments and delivery. Both profiles on ARM64 and x86_64
 used the same verified executables as the direct sweep.
+
+At `f72cdecb`, `nproc` used the worker pool's fallback of one when
+`sched_getaffinity` failed. With an OpenMP minimum of six it printed six.
+Both answers looked valid and returned status 0. At `85a9252b`, `nproc`
+and `getconf` share the checked affinity query. A failed observation
+leaves the available count unknown before the quota walk starts.
+An ordinary query returns 1 with empty stdout and
+`nproc: cannot determine available processor count` followed by LF.
+The installed count still comes from the independent present CPU list.
+
+Force EIO on the default query, with each OpenMP bound and with
+`--ignore=1`. Force persistent EINVAL to exhaust mask growth. With
+`--all`, require two CPUs under EIO and one after `--ignore=1` under
+persistent EINVAL. Check both streams, status, the parent's affinity and
+the unchanged working tree. Across four routes and four installations,
+all 80 false successes and 32 controls passed twice on the fix.
 
 The scoped review covers ten operations for each of `nproc`,
 `rustbox-env nproc`, `rustbox-primitives nproc` and
@@ -2351,8 +2367,9 @@ sample selection, interval arithmetic and output decisions. They assume
 a readable, stable sysfs with working descriptor reopening via procfs,
 sufficient memory and normal kernel reads. The quota checks assume a
 stable unified mount at `/sys/fs/cgroup` with membership paths relative
-to that root, no embedded line breaks and visible ancestors. They assume
-a working affinity query, finite inputs, sufficient memory, the C
+to that root, no embedded line breaks and visible ancestors. Assume each
+affinity call returns a valid mask and byte count or a Linux error,
+finite inputs, sufficient memory, the C
 locale and independently owned streams. The four decisions pass
 within these assumptions. Legacy controllers, nonstandard mounts,
 hidden ancestors, migration, hotplug and changes during sampling are

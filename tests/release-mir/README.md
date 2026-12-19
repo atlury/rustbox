@@ -2489,11 +2489,20 @@ after each step yields the same stored value as clipping the exact result.
 Excluding that amount from a representable count gives the same output
 as excluding an unbounded integer, including the floor at one.
 
-Each target rejects 72 isolated changes. These include using raw
+At `85a9252b` each target rejects 73 isolated changes. These include using raw
 affinity in place of the quota sample, stopping before the parent,
 rounding down, using the minimum as a replacement count, accepting
 an invalid list suffix, swapping samples and reporting success when
 the requested count is unavailable.
+
+The [affinity reader](getconf_path.py) checks the shared
+[compiled count](Affinity.mir.in) and the scheduler query used by both
+`nproc` and `getconf`. Only EINVAL with room to double the mask retries.
+An error reaches the caller before the word loop. The quota projection
+checks that a failed sample yields the unavailable sentinel without
+reading cgroup membership. On both targets the previous `f72cdecb`
+graph failed that condition. The shared checks reject 19 changed paths
+per architecture, including replacing a mask error with success.
 
 ### Environment output
 
