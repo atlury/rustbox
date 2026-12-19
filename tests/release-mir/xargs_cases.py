@@ -128,8 +128,8 @@ def verify(log):
     # Cases count successful starts. An exec error starts no command.
     expected = {
         "missing":"(0,launchError true)", "denied":"(0,launchError false)",
-        "empty":"((tailJobs false false false false).count .submit,0)",
-        "skip":"((tailJobs false false true false).count .submit,0)",
+        "empty":"((tailJobs false false false false false).count .submit,0)",
+        "skip":"((tailJobs false false true false false).count .submit,0)",
         "nul":"serial 0 [.exit 0,.exit 0,.exit 0]", "signal":"serial 0 [.signal,.exit 0]",
         "exit-parallel":"drain none 0 [.exit 255,.exit 7]",
         "signal-parallel":"drain none 0 [.signal,.exit 7]",

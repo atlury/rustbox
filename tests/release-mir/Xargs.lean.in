@@ -30,7 +30,10 @@ def spawn (failed serial : Bool) : Trace := @spawn@
 def sizeStep (over strict byCount byLine line fatal tooBig : Bool) : Trace := @size@
 def admit (used bytes limit : Nat) :=
   (sizeStep false false false false false false (decide (used + bytes + @nul@ > limit))).contains .append
-def tailJobs (items ran skip fatal : Bool) : Trace := @tail@
+def tailJobs (items ran skip fatal over : Bool) : Trace := @tail@
+def emptyJobs (lengths : List Nat) (limit : Nat) : Trace :=
+  let used := (lengths.map (· + @baseNul@)).sum
+  tailJobs false false false false (decide (used > limit))
 def malformed (text items strict : Bool) : Trace := @malformed@
 def fatalEdges : List Trace := @edges@
 
@@ -68,11 +71,21 @@ theorem submit : (∀ l b f r, capacity l b f r =
     (∀ f s, spawn f s = if f then [.spawn,.report,.stop] else
       [.spawn,.register] ++ (if s then [.wait] else [])) ∧
     (∀ m, launchError m = if m then 127 else 126) := by decide +kernel
-theorem xargs : (∀ i r s f, tailJobs i r s f =
-    if i || !(r || s) then [.submit, if f then .stop else .drain] else [.drain]) ∧
+theorem xargs : (∀ i r s f over, tailJobs i r s f over =
+    if !i && (r || s) then [.drain] else if !i && over then [.report,.stop]
+    else [.submit, if f then .stop else .drain]) ∧
     (∀ t i x, malformed t i x =
       (if t && i && !x then [.submit] else []) ++ [.report,.stop]) ∧
     fatalEdges = List.replicate 5 [.stop] := by decide +kernel
+
+theorem emptyBudget (lengths : List Nat) (limit : Nat) :
+    emptyJobs lengths limit =
+      if limit < lengths.sum + lengths.length then [.report,.stop] else [.submit,.drain] := by
+  have h : (lengths.map (· + 1)).sum = lengths.sum + lengths.length := by
+    induction lengths with
+    | nil => rfl
+    | cons n ns ih => simp only [List.map_cons, List.sum_cons, List.length_cons, ih]; omega
+  simp [emptyJobs, tailJobs, h, gt_iff_lt]
 
 theorem serialStatus (xs : List Child) (p : Nat) :
     serial p xs = (min xs.length ((xs.takeWhile (fun x => (abortCode x).isNone)).length + 1),expected p xs) := by

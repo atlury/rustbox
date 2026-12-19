@@ -475,6 +475,9 @@ for name,group in sorted(rows.items()):
         regular.append('9 branch input checks')
     if name in decimal_cases.entries:
         regular.append('complete decimal fields after leading zeros and large exponents')
+    if name in ('xargs',*env_cases.wrappers):
+        regular.append('xargs command byte limit with no input items')
+        fault += ' + rejected oversized empty-input commands before launch'
     if name in ('watch','flock','xargs','find','time','run-parts',*env_cases.wrappers):
         regular.append('missing commands and child exits 126 and 127')
         fault += ' + failed exec status write and shared memory allocation'

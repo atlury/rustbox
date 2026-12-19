@@ -40,7 +40,10 @@ def capture(sweep,binaries):
                     names += ('time','run-parts')
                 for label in ('missing','write','memory','126','127'):
                     expected.extend(f'EFFECT {name} {i}-{label} pass' for name in names)
-            expected.extend(['CAPTURE_OPERATIONS 130 0','END '+mode])
+            for i in range(4):
+                expected.extend(f'EFFECT xargs {i}-{label} pass'
+                                for label in ('empty','space','eof','skip','exact','short'))
+            expected.extend(['CAPTURE_OPERATIONS 154 0','END '+mode])
         actual = (sweep/f'{arch}-capture.log').read_text().splitlines()
         if [line.rstrip() for line in actual if line.strip()]!=expected+['WAVE_PASS']:
             sys.exit(f'incomplete capture evidence {arch}')

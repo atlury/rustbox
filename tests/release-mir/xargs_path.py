@@ -13,7 +13,7 @@ def extract(c):
         return n
     require(o[5][0],f"(*_4) = const {number(o,5)}_i32;")
     require("::None;" in o[7][0],True)
-    require("status: const 0_i32" in x[134][0],True)
+    require("status: const 0_i32" in x[134][1],True)
     require("::swap_remove(move _24, move _21)" in r[12][-1],True)
     require("::get_or_insert(move _11, move _9)" in f[6][-1],True)
     require("::unwrap_or(move _12, move _13)" in f[3][-1],True)
@@ -30,14 +30,23 @@ def extract(c):
     require(x[259][1:3],["_328 = Add(move _329, copy _300);","_327 = Gt(move _328, copy _162);"])
     require(x[264][1],"_259 = Add(copy _259, copy _300);")
     terminator, = re.findall(r"_300 = Add\(move _301, const (\d+)_usize\);",x[232][0])
+    require('_162 = core::option::Option::<usize>::unwrap_or(move _9,' in x[121][-1],True)
+    require(x[134][2],"_172 = &_131;")
+    require(x[135][-1].startswith("_170 = xargs_cmd_bytes(move _171)"),True)
+    require(x[286][0],"_359 = Gt(copy _170, copy _162);")
+    require("emit_stderr(" in x[287][-1] and x[288][0]=="_0 = const 1_i32;",True)
+    require("::iter(move _1)" in c["bytes"][0][-1] and ">::map::<usize," in c["bytes"][1][-1]
+            and ">::sum::<usize>(move _2)" in c["bytes"][2][-1],True)
+    require("::len(move _2)" in c["length"][0][-1],True)
+    baseNul, = re.findall(r"_0 = Add\(move _3, const (\d+)_usize\);",c["length"][1][0])
     def sites(name):
         return [pc for pc,b in enumerate(x) if "XargsRunner::"+name+"(" in b[-1]]
     calls = sites("submit")
-    require(calls,[189,220,252,267,279,287])
-    require(sites("finish"),[197,292])
-    require(sites("finish_with_fatal"),[150,171,186,191,226,246,254,261,269,281,289])
+    require(calls,[189,220,252,267,279,290])
+    require(sites("finish"),[197,295])
+    require(sites("finish_with_fatal"),[150,171,186,191,226,246,254,261,269,281,292])
     labels = {**dict.fromkeys(calls,"submit"),**dict.fromkeys(sites("finish"),"drain"),
-              **dict.fromkeys(sites("finish_with_fatal"),"stop"),225:"report"}
+              **dict.fromkeys(sites("finish_with_fatal"),"stop"),225:"report",287:"report",288:"stop"}
     transfers = []
     for pc in calls:
         if pc==220:  # malformed input takes precedence over the partial submission
@@ -73,7 +82,8 @@ def extract(c):
                          {15:"wait",18:"stop"},12,{20:"[.again]",23:"[.pass]"}),
         spawn=project(s,{58:"failed",63:("serial",1,0)},
                       {57:"spawn",62:"register",64:"wait",77:"report",82:"stop"},57),
-        tail=project(x,{277:"items",280:"fatal",284:"ran",285:"skip",288:"fatal"},labels,277),
+        baseNul=baseNul,
+        tail=project(x,{277:"items",280:"fatal",284:"ran",285:"skip",286:"over",291:"fatal"},labels,277),
         malformed=project(x,{216:"text",217:"items",218:"strict"},labels,213),
         edges="["+",".join(transfers)+"]")
 
@@ -86,6 +96,8 @@ def validate(arch,files,out):
     names = {"outcome","reap","finish","submit","xargs"}
     c,hits = group(paths,arch,"Predicates",len(names),__name__,names.__contains__)
     c["fatal"], = [instructions(b) for _,sig,b in bodies(paths[0].read_text()) if ">::finish_with_fatal(" in sig]
+    for key,fn in (("bytes","xargs_cmd_bytes("),("length","xargs_cmd_bytes::{closure#0}(")):
+        c[key], = [instructions(b) for _,sig,b in bodies(paths[0].read_text()) if sig.startswith("fn "+fn)]
     verify(arch,out,"Xargs",c,hits,extract,"outcome",(
         ("outcome",(5,0),"123_i32","0_i32","serial 0 [.exit 7,.exit 0] = (2,123)"),
         ("outcome",(16,0),"124_i32","123_i32","serial 0 [.exit 255,.exit 0] = (1,124)"),
@@ -99,6 +111,9 @@ def validate(arch,files,out):
         ("xargs",(232,0),"1_usize","0_usize","admit 7 1 8 = false"),
         ("xargs",238,"bb239","bb249","sizeStep true true true false false false false = [.report,.stop]"),
         ("xargs",259,"bb260","bb263","sizeStep false false false false false false true = [.report,.stop]"),
-        ("xargs",285,"bb292","bb286","tailJobs false false true false = [.drain]"),
+        ("xargs",285,"bb295","bb286","tailJobs false false true false true = [.drain]"),
+        ("xargs",286,"bb287","bb289","emptyJobs [4] 4 = [.report,.stop]"),
+        ("xargs",286,"bb289","bb287","emptyJobs [4] 5 = [.submit,.drain]"),
+        ("length",(1,0),"1_usize","0_usize","emptyJobs [4,0] 5 = [.report,.stop]"),
         ("xargs",268,"bb269","bb271","fatalEdges = List.replicate 5 [.stop]"),
     ))

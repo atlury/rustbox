@@ -3381,6 +3381,10 @@ pub fn run_xargs_applet(prog: &[u8], args: &[&[u8]], sys: &mut Sys) -> i32 {
         }
     }
     if !ran_any && !no_run_empty {
+        if base_bytes > char_limit {
+            emit_stderr(sys, b"xargs: argument list too long\n");
+            return 1;
+        }
         if let Some(fatal) = runner.submit(sys, &cmd) {
             return runner.finish_with_fatal(sys, fatal);
         }

@@ -86,3 +86,14 @@ def check(stage,workspace,snapshot,record,env):
                     reason = suffix if e else b'exit status '+label.encode()
                     run(prefix,'run-parts',key,[folder],
                         (1,b'',b'run-parts: '+folder.encode()+b'/job: '+reason+b'\n'),inject=hook)
+
+        cmd = ['/bin/sh','-c','echo launched >ran']
+        size = sum(len(a)+1 for a in cmd)
+        for i,prefix in enumerate(routes):
+            for label,flags,data in [('empty',[],b''),('space',[],b'  \n'),('eof',['-E','STOP'],b'STOP\n')]:
+                run(prefix,'xargs',f'{i}-{label}',[f'-s{size-1}',*flags,*cmd],
+                    (1,b'',b'xargs: argument list too long\n'),data,None)
+                Path('ran').unlink(missing_ok=True)
+            run(prefix,'xargs',f'{i}-skip',['-r','-s1',*cmd],(0,b'',b''),inject=None)
+            run(prefix,'xargs',f'{i}-exact',['-s5'],(0,b'\n',b''),inject=None)
+            run(prefix,'xargs',f'{i}-short',['-s4'],(1,b'',b'xargs: argument list too long\n'),inject=None)
