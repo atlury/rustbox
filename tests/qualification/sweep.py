@@ -74,7 +74,7 @@ def invoke(script,*args):
 
 
 def supplemental(arch,suite):
-    clocks = suite in ('users','uptime')
+    clocks = suite in ('users','uptime','zones')
     if clocks and not (out/'clock'/arch).exists():
         import clock_link
         for mode in profiles:

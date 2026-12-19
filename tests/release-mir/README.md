@@ -2635,8 +2635,19 @@ reader. That reader checks the type on the same descriptor it reopens.
 Missing inputs, failed metadata and special files cannot reach that open.
 These checks assume the kernel resolves names relative to the pinned root.
 
-Both architectures check [15 theorems](ZonePath.lean.in) and reject
-45 mutations. These include admitting a FIFO, accepting failed metadata,
+For TZif, a successful transition read appends one timestamp per iteration,
+for both 32-bit and 64-bit inputs. The index slice has one byte per
+transition. The projection checks failure on a short slice or an overflowing
+end offset. For ordered transitions the partition point is the number of
+timestamps at or before the query. A nonzero position selects the preceding
+index within the slice. Position zero selects type zero. A parsed footer
+takes precedence at and beyond the final transition, including the entire
+timeline if the transition table is empty. These proofs assume successful
+allocation, Rust iterator and slice semantics, and correctly decoded
+timestamps and footer rules.
+
+Both architectures check [22 theorems](ZonePath.lean.in) and reject
+61 mutations. These include admitting a FIFO, accepting failed metadata,
 switching the two modes, losing either buffer release, bypassing
 individual field checks and substituting the offset bound at a transition.
 The check assumes

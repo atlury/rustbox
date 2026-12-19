@@ -3,7 +3,7 @@ namespace Checked
 
 inductive Event where
   | take | useBytes | release
-  | zone | resolve | add
+  | zone | resolve | add | wide | narrow | indices | copy | push | next
   | stat | error | check | openFile | zoneRoot | pin | read | env | localFile | decode | utc
   deriving DecidableEq
 
@@ -27,7 +27,70 @@ def localTime : List Event := @local@
 def rooted (failed present badStat regular : Bool) : List Event := @rooted@
 def file (outside noDir failed missing : Bool) : List Event := @file@
 
+def step (more wide failed : Bool) : List Event := @step@
+def indices (overflow short : Bool) : List Event := @indices@
+
+-- None selects the footer. The partition point is the length of the
+-- elapsed prefix when the transition table is ordered.
+def inTail (now : Int) (last : Option Int) : Bool :=
+  last.all fun t => decide (now @last@ t)
+def position (now : Int) (times : List Int) :=
+  (times.takeWhile fun t => decide (t @past@ now)).length
+def previous : Nat := @back@
+def choice (footer : Bool) (now : Int) (last : Option Int) (pos : Nat)
+    (index : Nat → Nat) : Option Nat := @select@
+
 theorem localClock : localTime = [.zone,.resolve,.add] := by decide
+theorem transitionRead : ∀ more wide failed, step more wide failed =
+    if more then [if wide then .wide else .narrow] ++
+      (if failed then [.error] else [.push,.next]) else [.indices] := by decide
+
+theorem indexRead : ∀ overflow short, indices overflow short =
+    [.add, if overflow || short then .error else .copy] := by decide
+
+-- One successful step per element of 0..timecnt, then one byte per index.
+theorem matchingLengths (wide : Bool) (start count stop : Nat) (endOk : start + count = stop) :
+    ((List.replicate count (step true wide false)).flatten.count .push) = stop - start := by
+  subst stop
+  induction count with
+  | zero => simp
+  | succ n ih =>
+    simp only [Nat.add_sub_cancel_left] at ih
+    rw [List.replicate_succ, List.flatten_cons, List.count_append, ih]
+    cases wide <;> simp [transitionRead,Nat.add_comm]
+
+theorem noTransitions (now : Int) (footer : Bool) (index : Nat → Nat) :
+    choice footer now none (position now []) index = if footer then none else some 0 := by
+  cases footer <;> rfl
+
+theorem zoneSelection (footer : Bool) (now last : Int) (pos : Nat) (index : Nat → Nat) :
+    choice footer now (some last) pos index =
+    if footer ∧ last ≤ now then none else
+    if pos = 0 then some 0 else some (index (pos - 1)) := by
+  cases footer <;> by_cases h : last ≤ now <;> simp [choice,inTail,previous,h]
+
+theorem transitionPoint (now : Int) (past future : List Int)
+    (left : ∀ t ∈ past, t ≤ now) (right : ∀ t ∈ future, now < t) :
+    position now (past ++ future) = past.length := by
+  induction past with
+  | nil =>
+    cases future with
+    | nil => rfl
+    | cons t ts =>
+      have future := right t (by simp)
+      have h : ¬ t ≤ now := by omega
+      simp [position,h]
+  | cons t ts ih =>
+    have tail := ih (fun x h => left x (by simp [h]))
+    simpa [position,left t (by simp)] using congrArg Nat.succ tail
+
+theorem tableBound (now : Int) (times : List Int) (count : Nat)
+    (matched : times.length = count) (used : position now times ≠ 0) :
+    position now times - previous < count := by
+  have h : position now times ≤ times.length := (List.takeWhile_prefix _).length_le
+  unfold previous
+  omega
+
 theorem rootedReader : ∀ failed present badStat regular, rooted failed present badStat regular =
     if failed then [.pin,.error] else if !present then [.pin] else
     [.pin,.stat,if badStat || !regular then .error else .openFile] := by decide

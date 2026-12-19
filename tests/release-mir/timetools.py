@@ -35,4 +35,4 @@ def validate(arch, files, out):
              "offset zoneTag tokens trailing debugRel debugBad debugFinal dateTime datePredicate relative "
              "localeName localeLoad localeIndex localeData localeText localeTable localeField flush push "
              "extend repeatByte padNumber padText zoneFmt resolution width adjust dateFmt runDate").split()
-    return certify(arch, out, files, "timetools", "TimeTools", "TimeConstants", crates, 75, names, ("runDate",), scope)
+    return certify(arch, out, files, "timetools", "TimeTools", "TimeConstants", crates, 74, names, ("runDate",), scope)

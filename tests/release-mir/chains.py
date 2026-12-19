@@ -3437,7 +3437,11 @@ def validate(arch, files, out, checked, pool=None):
     # their two captures and the lifetime of each selected timezone buffer.
     if {name for owner,name in checked.values() if owner=='zone_path'} != {'inputKind','dateZone','regularInput','configBytes'}:
         raise ValueError("missing timezone input contracts")
-    required = Counter(function=1890, closure=1221+2*extra, arithmetic=94+extra,
+    # A single type lookup replaces three map closures and a DST search.
+    if sum('::resolve_ref::{closure#' in sig and kind=='chain_closure'
+           for (_, _, sig), (kind, _) in hits.items()) != 1:
+        raise ValueError("missing TZif type lookup")
+    required = Counter(function=1890, closure=1218+2*extra, arithmetic=94+extra,
                        branching=1001, paths=4556, callbacks=478+extra, cleanup=98, captures=176,
                        scalar=383, indices=681, indexed=303)
     required.update({"#try Option": 71, "#try Result": 232})

@@ -9,6 +9,51 @@ def zone(offset):
     return b'TZif'+bytes(16)+struct.pack('>6IiBB',0,0,0,0,1,4,offset,0,0)+b'TST\0'
 
 
+def first_dst():
+    # RFC 9636 §3.2. Type zero is daylight time here. A search for the
+    # first standard type would select the post-transition offset instead.
+    return (b'TZif'+bytes(16)+struct.pack('>6IiBiBBiBB',0,0,0,1,2,8,
+            2147483647,1,-10800,1,0,7200,0,4)+b'DST\0STD\0')
+
+
+def tzif_cases():
+    # A v2 file with no transitions uses the footer for every timestamp.
+    block = b'TZif2'+zone(7200)[5:]
+    yield 'first',first_dst(),3
+    yield 'footer',block*2+b'\nTST6\n',6
+    yield 'no-footer',block*2+b'\n\n',-2
+
+
+def check_zone(name,cmd,local,fixture,hours):
+    def run(args,env,**kw):
+        p = subprocess.run(args,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=5,**kw)
+        return p.returncode,p.stdout,p.stderr
+    start = int(time.time())
+    if name=='touch':
+        path = Path('stamp')
+        got = run([*cmd[:-4],'-t','200001010000',path],local)
+        try:
+            ok = got==(0,b'',b'') and path.read_bytes()==b'' and path.stat().st_mtime_ns==(946684800+3600*hours)*10**9
+            return ok,(got,path.stat().st_mtime_ns if path.exists() else None)
+        finally:
+            path.unlink(missing_ok=True)
+    if name in ('cal','ncal'):
+        # The test clock is one second before January 2000 UTC.
+        want = run([*cmd[:-2],str(12 if hours>0 else 1),str(1999 if hours>0 else 2000)],dict(local,TZ='UTC0'))
+        got = run(cmd[:-2],dict(local,TEST_CLOCK='0'),executable=fixture)
+    else:
+        got = run(cmd,local)
+        if name=='uptime':
+            end = int(time.time())
+            stamps = tuple(time.strftime(' %H:%M:%S  up ',time.gmtime(t-3600*hours)).encode() for t in range(start,end+1))
+            return 0<=end-start<=5 and got[0]==0 and not got[2] and got[1].startswith(stamps),got
+        if name=='date':
+            want = 0,time.strftime('%H:%M\n',time.gmtime(946684800-3600*hours)).encode(),b''
+        else:
+            want = run(cmd,dict(local,TZ=f'TST{hours}'))
+    return got==want and got[0]==0 and not got[2],(got,want)
+
+
 def session():
     arm = os.uname().machine=='aarch64'
     row = bytearray(400 if arm else 384)
@@ -24,6 +69,8 @@ def check(stage,workspace,files,snapshot,record,env):
     local = {k:v for k,v in env.items() if k!='TZ'}
     db = Path('/var/run/utmp')
     db.parent.mkdir(parents=True,exist_ok=True)
+    fixture = Path('/clock-'+stage.parts[1])
+    print('CLOCK',os.uname().machine,stage.parts[1],hashlib.sha256(fixture.read_bytes()).hexdigest())
     with workspace(), boundary.input_fixture(tz) as inode, boundary.input_fixture(db,session()) as user:
         files()
         os.utime('src',(946684800,946684800))
@@ -67,6 +114,12 @@ def check(stage,workspace,files,snapshot,record,env):
                         else:
                             ok = (result.returncode,result.stdout,result.stderr)==(0,p.stdout,b'')
                         report(label,ok and db.stat().st_ino==user and db.read_bytes()==session(),result)
+                    for label,data,hours in tzif_cases():
+                        with boundary.input_fixture(tz,data) as current:
+                            ok,detail = check_zone(name,cmd,local,fixture,hours)
+                            ok &= tz.stat().st_ino==current and tz.read_bytes()==data
+                        report(label,ok and tz.is_fifo() and tz.stat().st_ino==inode and
+                               db.stat().st_ino==user and db.read_bytes()==session(),detail)
                     if name!='date':
                         continue
                     for label,spec,want in [
@@ -80,6 +133,17 @@ def check(stage,workspace,files,snapshot,record,env):
                         result = subprocess.run([*cmd[:-1],'+%Y-%m-%d_%H:%M:%S'],env=dict(env,TZ=spec),
                                                 stdin=subprocess.DEVNULL,capture_output=True,timeout=5)
                         report(label,(result.returncode,result.stdout,result.stderr)==(0,want+b'\n',b''),result)
+                    named = Path('/usr/share/zoneinfo/Review')
+                    named.parent.mkdir(parents=True,exist_ok=True)
+                    with boundary.input_fixture(named,first_dst()) as key:
+                        for label,delta in [('before',-1),('at',0),('after',1)]:
+                            t = 2147483647+delta
+                            stamp = time.gmtime(t+(-10800 if delta<0 else 7200))
+                            want = time.strftime('%Y-%m-%d_%H:%M:%S\n',stamp).encode()
+                            result = subprocess.run([*cmd[:-2],f'@{t}','+%Y-%m-%d_%H:%M:%S'],
+                                         env=dict(env,TZ=':Review'),capture_output=True,timeout=5)
+                            ok = (result.returncode,result.stdout,result.stderr)==(0,want,b'')
+                            report(label,ok and named.stat().st_ino==key and named.read_bytes()==first_dst(),(result,want))
                     locale = Path('/usr/lib/locale/locale-archive')
                     locale.parent.mkdir(parents=True,exist_ok=True)
                     with boundary.input_fixture(locale) as key:

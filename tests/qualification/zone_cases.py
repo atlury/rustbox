@@ -1,5 +1,5 @@
 """Require the installed routes that consult local time without TZ."""
-import sys
+import hashlib,sys
 
 groups = {'env':'who uptime pinky find date', 'fs':'stat ls dir vdir du touch',
           'text':'pr', '':'cal ncal'}
@@ -12,6 +12,10 @@ def check(sweep,binaries):
         for mode in ('full','compact'):
             expected.append('BEGIN '+mode)
             digest = binaries[arch,mode,'rustbox-primitives']
+            fixture = sweep/'clock'/arch/mode/'rustbox-primitives'
+            if not fixture.is_file() or (variant := hashlib.sha256(fixture.read_bytes()).hexdigest())==digest:
+                sys.exit(f'incomplete zones evidence {arch}')
+            expected.append(f'CLOCK {arch} {mode} {variant}')
             for group,commands in groups.items():
                 for name in commands.split():
                     entries = [name,'rustbox-primitives']
@@ -19,10 +23,10 @@ def check(sweep,binaries):
                         entries.extend(['rustbox-'+group,'rustbox-primitives'])
                     for i,entry in enumerate(entries):
                         expected.append(f'ZONES {arch} {mode} {name} {i} {entry} {digest}')
-                        expected.extend(f'EFFECT {name} {i}-{key} pass' for key in ('localtime','hour','minute','second'))
+                        expected.extend(f'EFFECT {name} {i}-{key} pass' for key in ('localtime','hour','minute','second','first','footer','no-footer'))
                         if name=='date':
-                            expected.extend(f'EFFECT date {i}-{key} pass' for key in ('east','west','rules','dst','start','end','seconds','locale','batch','replace'))
-            expected.extend(['ZONES_OPERATIONS 248 0','END '+mode])
+                            expected.extend(f'EFFECT date {i}-{key} pass' for key in ('east','west','rules','dst','start','end','seconds','before','at','after','locale','batch','replace'))
+            expected.extend(['ZONES_OPERATIONS 416 0','END '+mode])
         lines = (sweep/f'{arch}-zones.log').read_text().splitlines()
         if [s.rstrip() for s in lines if s.strip()]!=expected+['WAVE_PASS']:
             sys.exit(f'incomplete zones evidence {arch}')

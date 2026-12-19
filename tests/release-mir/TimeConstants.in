@@ -24,7 +24,6 @@ rustbox_primitive_core tz_datetime::<impl at engines/primitive-core/src/tz_datet
 rustbox_primitive_core tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:463:1: 463:12>::from_env_or_zoneinfo::promoted[4] _1 = const b"Universal"; _0 = &_1; return;
 rustbox_primitive_core tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:463:1: 463:12>::from_env_or_zoneinfo::promoted[5] _1 = const b"UTC0"; _0 = &_1; return;
 rustbox_primitive_core tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:463:1: 463:12>::from_env_or_zoneinfo::promoted[6] _1 = const b"UTC"; _0 = &_1; return;
-rustbox_primitive_core tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:463:1: 463:12>::resolve_ref::promoted[0] _1 = const 0_i64; _0 = &_1; return;
 rustbox_primitive_core load_tz_rule::promoted[0] _1 = const b"TZif"; _0 = &_1; return;
 rustbox_primitive_core split_tokens::promoted[0] _1 = const 58_u8; _0 = &_1; return;
 rustbox_primitive_core push_final_debug::promoted[0] _1 = const b"UTC"; _0 = &_1; return;

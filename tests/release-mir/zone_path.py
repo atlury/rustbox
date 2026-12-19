@@ -4,6 +4,44 @@ from compose import require
 from launch_path import group, project, verify
 
 
+def tzif(c):
+    block = c['tzifBlock']
+    require(block[60][0],'_69 = core::ops::Range::<usize> { start: const 0_usize, end: copy _39 };')
+    require('::next(move _72)' in block[62][-1],True)
+    require('be_i64(move _81)' in block[67][-1] and 'be_i32(move _87)' in block[74][-1],True)
+    require('Vec::<i64>::push(move _92, move _84)' in block[81][-1],True)
+    require(block[82],['goto -> bb62;'])
+    require('::checked_add(move _95, move _39)' in block[65][-1],True)
+    require(block[85][1],'_98 = Gt(copy _97, copy _5);')
+    require(block[89][0],'_101 = core::ops::Range::<usize> { start: move _174, end: copy _97 };')
+    require('::to_vec(move _100)' in block[90][-1],True)
+    require(block[152][:2],['_178 = move _67;','_179 = move _99;'])
+    path = c['resolve']
+    require('_14 = discriminant(' in path[2][-2] and 'as Tzif).3:' in path[2][-2],True)
+    require('::last(move _18)' in path[9][-1],True)
+    require(path[10][0],'_20 = &_2;')
+    require('::is_none_or::' in path[10][-1] and '(move _17, move _19)' in path[10][-1],True)
+    require('PosixTz::resolve_ref(move _15, copy _2)' in path[12][-1],True)
+    require(path[16][0],'_24 = &_2;')
+    require('_21 = ' in path[16][-1] and '::partition_point::' in path[16][-1],True)
+    require('switchInt(copy _21)' in path[17][-1],True)
+    require('::index(move _11, move _28)' in path[19][-1],True)
+    require('::from(move _26)' in path[20][-1] and '::get::<usize>(move _30, move _25)' in path[23][-1],True)
+    require(c['zoneType'][1][0],'_0 = (move _3, move _4, copy _5);')
+    first, = re.findall(r'_25 = const (\d+)_usize;',path[18][0])
+    back, = re.findall(r'_28 = Sub\(copy _21, const (\d+)_usize\);',path[19][0])
+    last, = re.findall(r'_0 = (Ge|Gt)\(move _4, copy _3\);',c['footerTest'][0][-2])
+    past, = re.findall(r'_0 = (Le|Lt)\(copy _3, move _4\);',c['pastTest'][0][-2])
+    return dict(last='≥' if last=='Ge' else '>',past='≤' if past=='Le' else '<',back=back,
+        step=project(block,{63:'more',64:'wide',69:'failed',76:'failed'},
+                     {67:'wide',74:'narrow',81:'push'},62,
+                     {65:'[.indices]',71:'[.error]',78:'[.error]',82:'[.next]'}),
+        indices=project(block,{84:'overflow',85:'short'},{65:'add',90:'copy'},65,
+                        {86:'[.error]',88:'[.error]',91:'[]'}),
+        select=project(path,{2:'footer',11:'inTail now last',17:('pos = 0',0,1)},{},2,
+                       {12:'none',18:'some '+first,19:'some (index (pos - previous))'}))
+
+
 def extract(c):
     def mode(name):
         call = c[name][0][-1]
@@ -58,7 +96,7 @@ def extract(c):
     def constant(pc,i):
         n, = re.findall(r'const (\d+)_i32',hms[pc][i])
         return n
-    return dict(stdLimit=limit('posix',9),dstLimit=limit('posix',26),ruleLimit=limit('slash',4),
+    return dict(**tzif(c),stdLimit=limit('posix',9),dstLimit=limit('posix',26),ruleLimit=limit('slash',4),
         local=project(clock,{},{0:'zone',1:'resolve',3:'add'}),
         rooted=project(root,{2:'failed',4:'present',10:'badStat',11:('regular',32768,0)},
                        {0:'pin',5:'error',8:'stat',12:'error',15:'error',16:'openFile'}),
@@ -88,11 +126,12 @@ account_sites = (('pinky',35),('pinky',115),('who',120),('who',126),
 def validate(arch,files,out):
     files = [p for p in files if p.name.startswith(('rustbox_sys-','rustbox_primitive_core-')) or
              p.name.startswith('rustbox_primitives-') and 'fn load_current_tz(' in p.read_text()]
-    code,hits = group(files,None,'ZonePath',8,__name__)
+    code,hits = group(files,None,'ZonePath',11,__name__)
+    hits = {k:v for k,v in hits.items() if v[1] not in ('footerTest','pastTest','zoneType')}
     rooted,links = group(files,arch,'Platform',1,__name__,{'rootedReader'}.__contains__)
     code.update(rooted)
     hits.update(links)
-    clock,_ = group(files,None,'TimeTools',3,__name__,{'hms','posix','slash'}.__contains__)
+    clock,_ = group(files,None,'TimeTools',5,__name__,{'hms','posix','slash','resolve','tzifBlock'}.__contains__)
     code.update(clock)
     for title,name in [('FileBindings','timezone'),('TextStreams','tz'),('Volumes','zone'),('TimeTools','localeLoad')]:
         bodies,_ = group(files,None,title,1,__name__,{name}.__contains__)
@@ -103,6 +142,22 @@ def validate(arch,files,out):
         callers,_ = group(files,group_arch,title,len(names),__name__,names.__contains__)
         code.update(callers)
     verify(arch,out,'ZonePath',code,hits,extract,'localClock',(
+        ('tzifBlock',63,'0: bb65','0: bb64','step false true false = [.indices]'),
+        ('tzifBlock',64,'bb66','bb73','step true true false = [.wide,.push,.next]'),
+        ('tzifBlock',69,'1: bb71','1: bb70','step true true true = [.wide,.error]'),
+        ('tzifBlock',76,'1: bb78','1: bb77','step true false true = [.narrow,.error]'),
+        ('tzifBlock',80,'bb81','bb82','step true false false = [.narrow,.push,.next]'),
+        ('tzifBlock',84,'1: bb86','1: bb85','indices true false = [.add,.error]'),
+        ('tzifBlock',85,'bb88','bb89','indices false true = [.add,.error]'),
+        ('tzifBlock',85,'bb89','bb88','indices false false = [.add,.copy]'),
+        ('resolve',2,'1: bb8','1: bb15','choice true 0 none 0 id = none'),
+        ('resolve',2,'0: bb15','0: bb8','choice false 0 none 0 id = some 0'),
+        ('resolve',11,'bb12','bb14','choice true 0 none 0 id = none'),
+        ('resolve',11,'bb14','bb12','choice true 0 (some 1) 0 id = some 0'),
+        ('resolve',(18,0),'0_usize','1_usize','choice false 0 (some 1) 0 id = some 0'),
+        ('resolve',(19,0),'1_usize','0_usize','choice false 0 (some 0) 1 id = some 0'),
+        ('footerTest',(0,-2),'Ge(','Gt(','choice true 1 (some 1) 1 id = none'),
+        ('pastTest',(0,-2),'Le(','Lt(','position 5 [1,5,8] = 2'),
         ('localClock',0,'bb1','bb3','localTime = [.zone,.resolve,.add]'),
         ('zoneFile',3,'1: bb6','1: bb5','file true false false false = [.error]'),
         ('zoneFile',10,'1: bb12','1: bb11','file false true false false = [.pin,.error]'),

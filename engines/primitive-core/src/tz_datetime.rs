@@ -524,29 +524,17 @@ impl TzRule {
                 types,
                 footer,
             } => {
-                if transitions.is_empty() {
-                    return types.first().map_or((0, false, b"UTC".as_slice()), |tt| {
-                        (tt.gmtoff, tt.isdst, tt.abbr.as_slice())
-                    });
+                // RFC 9636 §3.2: a nonempty footer also covers a file with no transitions.
+                if let Some(ptz) = footer
+                    && transitions.last().is_none_or(|&last| utc_sec >= last)
+                {
+                    return ptz.resolve_ref(utc_sec);
                 }
-                if utc_sec < transitions[0] {
-                    return types
-                        .iter()
-                        .find(|tt| !tt.isdst)
-                        .or_else(|| types.first())
-                        .map_or((0, false, b"UTC".as_slice()), |tt| {
-                            (tt.gmtoff, tt.isdst, tt.abbr.as_slice())
-                        });
-                }
-                if utc_sec >= *transitions.last().unwrap_or(&0) {
-                    if let Some(ptz) = footer {
-                        return ptz.resolve_ref(utc_sec);
-                    }
-                }
+                // Type zero applies before the first transition, even when it is DST.
                 let pos = transitions.partition_point(|&t| t <= utc_sec);
-                let idx = pos.saturating_sub(1).min(type_idxs.len().saturating_sub(1));
+                let idx = if pos == 0 { 0 } else { usize::from(type_idxs[pos - 1]) };
                 types
-                    .get(usize::from(type_idxs[idx]))
+                    .get(idx)
                     .map_or((0, false, b"UTC".as_slice()), |tt| {
                         (tt.gmtoff, tt.isdst, tt.abbr.as_slice())
                     })

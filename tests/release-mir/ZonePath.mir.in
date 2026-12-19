@@ -121,3 +121,13 @@ goto -> bb29;
 drop(_8) -> [return: bb28, unwind unreachable];
 goto -> bb29;
 return;
+
+rustbox_primitive_core footerTest fn tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:463:1: 463:12>::resolve_ref::{closure#0}(_1: {closure@engines/primitive-core/src/tz_datetime.rs:529:54: 529:61}, _2: &i64) -> bool {
+_3 = copy (*_2); _5 = no_retag copy (_1.0: &i64); _4 = copy (*_5); _0 = Ge(move _4, copy _3); return;
+
+rustbox_primitive_core pastTest fn tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:463:1: 463:12>::resolve_ref::{closure#1}(_1: &mut {closure@engines/primitive-core/src/tz_datetime.rs:534:55: 534:59}, _2: &i64) -> bool {
+_3 = copy (*_2); _5 = no_retag copy ((*_1).0: &i64); _4 = copy (*_5); _0 = Le(copy _3, move _4); return;
+
+rustbox_primitive_core zoneType fn tz_datetime::<impl at engines/primitive-core/src/tz_datetime.rs:463:1: 463:12>::resolve_ref::{closure#2}(_1: {closure@engines/primitive-core/src/tz_datetime.rs:538:60: 538:64}, _2: &TzType) -> (i32, bool, &[u8]) {
+_3 = copy ((*_2).0: i32); _4 = copy ((*_2).1: bool); _6 = &((*_2).2: alloc::vec::Vec<u8>); _5 = Vec::<u8>::as_slice(move _6) -> [return: bb1, unwind unreachable];
+_0 = (move _3, move _4, copy _5); return;

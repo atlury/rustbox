@@ -407,7 +407,12 @@ def validate(arch, files, out, checked):
     if not any(sig.startswith("fn login::uptime(") and owner==("consoletools","uptime")
                for (_, _, sig), owner in checked.items()):
         raise ValueError("missing uptime load input proof")
-    minimum = Counter(invoke=654, test=79, pack=54, record=29, convert=61)
+    # TZif now defaults to type zero directly, eliminating the first()
+    # fallback call. Both transition comparisons must have operand proofs.
+    if sum('::resolve_ref::{closure#' in sig and kind=='binding_test'
+           for (_, _, sig), (kind, _) in hits.items()) != 2:
+        raise ValueError("missing TZif comparison")
+    minimum = Counter(invoke=653, test=80, pack=54, record=29, convert=61)
     if minimum - counts:
         raise ValueError(("missing source operand coverage", minimum - counts))
     dest = out/(arch+"-bindings.lean")

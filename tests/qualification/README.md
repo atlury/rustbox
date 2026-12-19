@@ -1009,12 +1009,33 @@ All four decisions remain open for `cksum` and the SHA-2 names.
 ### Implicit time inputs
 
 Run [the timezone suite](zone_cli.py) with `--zone-inputs` in the
-disposable guest. The [reader](zone_cases.py) requires 248 results per
+disposable guest. The [reader](zone_cases.py) requires 416 results per
 installation, including each direct and dispatch route. Without `TZ`,
 a FIFO at `/etc/localtime` must have no reader. A nonblocking writer
 detects and releases an incorrect reader. Check UTC fallback against
 `TZ=UTC0` or, for `uptime`, bracket the invocation with the guest clock.
 Preserve the FIFO identity and workspace.
+
+**Transition selection.** Follow [RFC 9636 §3.2](https://www.rfc-editor.org/rfc/rfc9636.html#section-3.2).
+Before the first transition, time type zero applies even when it marks
+daylight time. With no transitions a valid nonempty footer supplies the
+rule for the entire timeline. Without that rule use type zero.
+
+Exercise all 52 routes with a daylight first type and with both a fixed
+footer and an empty footer. Compare reports with equivalent fixed offsets.
+Check the exact time for `date`, the live clock bracket for `uptime` and
+the file timestamp for `touch`. For `cal` and `ncal`, compare a [test
+relink](#uptime) just before UTC New Year with an explicit year and month
+on the installed binary. A named zone also checks `date` one second
+before, at and one second after the first transition. Require the same
+zone and session bytes and identities after the calls.
+
+The `524124fa` binaries failed 432 cases across all 14 callers. Each
+installation failed 52 daylight-first cases, 52 footer cases and four
+named-zone calls before the transition. The 1,232 controls passed.
+The fixed builds passed all 1,664 cases including 48 controlled calendar
+calls. The reader rejected 1,890 individual log omissions and the
+previous executable hashes.
 
 At `32d951c4`, 208 probes connected through `who`, `uptime`, `pinky`,
 `find -daystart`, `date`, `stat`, `ls`, `dir`, `vdir`, `du`, `touch`,

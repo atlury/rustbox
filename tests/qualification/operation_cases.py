@@ -254,7 +254,8 @@ with TemporaryDirectory() as tmp:
     controls.extend(('terminalpath',claim) for claim in (
         'console bytes clearCLI resetCLI resetFinish isolation stopped bound atomicSize rawState setTerm').split())
     controls.extend(('zonepath',claim) for claim in (
-        'accountInputs configBytes hourLimits offsetFields offsetBound localClock zoneFile rootedReader').split())
+        'accountInputs configBytes hourLimits offsetFields offsetBound transitionRead indexRead matchingLengths '
+        'noTransitions zoneSelection transitionPoint tableBound localClock zoneFile rootedReader').split())
     controls.extend(('loadpath',claim) for claim in (
         'scan decimalPoint progress outputBound wholeDigit scaleDigit firstTwo truncate').split())
     controls.extend(('whorow',claim) for claim in 'flag selector needsIdle row col trimStep trimEnd trimProgress'.split())

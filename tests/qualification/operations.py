@@ -691,7 +691,9 @@ def contracts(name,covered):
         live = 'userspath.session userspath.filterSession '
         stamp = 'dumppath.layout dumppath.timestamp dumppath.native '
         zone = 'zonepath.timezone zonepath.configBytes zonepath.regularInput zonepath.dateZone '
-        offsets = 'zonepath.hourLimits zonepath.offsetFields zonepath.offsetBound'
+        offsets = ('zonepath.hourLimits zonepath.offsetFields zonepath.offsetBound '
+                   'zonepath.transitionRead zonepath.indexRead zonepath.matchingLengths '
+                   'zonepath.noTransitions zonepath.zoneSelection zonepath.transitionPoint zonepath.tableBound')
         zone_pins = (zone+'hostid.pin zonepath.localClock zonepath.zoneFile zonepath.rootedReader '
                      'userspath.reopen userspath.replacement userspath.uptimeOrder userspath.uptimePins ')
         for group,commands in zone_cases.groups.items():
