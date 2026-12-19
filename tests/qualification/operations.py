@@ -19,7 +19,7 @@ import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import uuid_gen, uuid_path
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import ordertools, topology, cell_path, rev_path, column_path, paste_path, comm_path, stream_lock, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
+import ordertools, topology, cell_path, rev_path, column_path, paste_path, comm_path, uniq_path, stream_lock, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, getconf_path, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -42,7 +42,7 @@ def implementation(arch,messages):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     ordertools.slots(arch,files,work)
-    for reader in (init_usage,ordertools,topology,cell_path,rev_path,column_path,paste_path,comm_path,stream_lock,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,uuid_gen,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,ordertools,topology,cell_path,rev_path,column_path,paste_path,comm_path,uniq_path,stream_lock,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,uuid_gen,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -401,6 +401,41 @@ def uuid_parsing(name):
             ('pass',' '.join((parse,guard,read,row,clock,'file-results.reader_read',
                               'file-results.write_all_sys_failure output.portDiagnostic'))),
             ('pass',wait+' '+read+' revpath.afterEOF revpath.received revpath.consumed uuidpath.positions uuidpath.layout'))
+
+
+def adjacent_records(name):
+    parse = ('uniqpath.options uniqpath.operands uniqpath.modes uniqpath.values optionsteps.commandLine '
+             'optionsteps.options optionsteps.priority optionsteps.shortOption optionsteps.longOption '
+             'optionsteps.attachedValue optionsteps.info optionsteps.defaultValue optionsteps.method optionsteps.reset')
+    wait = 'optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
+    keys = 'uniqpath.blanks uniqpath.fields uniqpath.advance uniqpath.slice uniqpath.saturated'
+    read = 'uniqpath.initial uniqpath.refill revpath.firstEOF revpath.record revpath.refill revpath.boundary'
+    runs = ('uniqpath.groupFirstRow uniqpath.groupStart uniqpath.beginRepeated uniqpath.members '
+            'uniqpath.repeatedIndices uniqpath.groupEnd uniqpath.selection uniqpath.output uniqpath.delivery')
+    for route in ('uniq','rustbox-text uniq','rustbox-primitives uniq','rustbox-primitives rustbox-text uniq'):
+        entry,*args = route.split()
+        if name!=entry:
+            continue
+        for op in ('--help','--version','invalid options','operand count','group conflicts','invalid values'):
+            result = 'output.returnedWrite' if op.startswith('--') else 'output.errorResult'
+            yield ' '.join((*args,op)),'Adjacent records',(
+                ('pass',parse+' '+result),('pass','uniqpath.options '+result+' output.scheduledReplies'),
+                ('pass',parse+' '+result+' file-results.write_all_sys_failure'),('pass','uniqpath.options '+wait))
+        for op in ('stdin and -','named input and --','named output','in-place output','LF and final record',
+                   '-z and --zero-terminated','-c and --count','-d and --repeated','-u and --unique',
+                   '-D and --all-repeated','--group','group method precedence','-f and --skip-fields',
+                   '-s and --skip-chars','-w and --check-chars','-i and --ignore-case','mixed and repeated flags'):
+            staged = op in ('named output','in-place output')
+            source = 'uniqpath.sources catpath.source catpath.descriptor'
+            publish = ('pipeline.flags pipeline.lock pipeline.beforeStage compose.sortPaths compose.lastWriter'
+                       if staged else 'catpath.identityCheck output.portStreams')
+            logic = ' '.join((parse,source,keys,read,runs,publish))
+            yield ' '.join((*args,op)),'Adjacent records',(
+                ('pass',logic),
+                ('pass',' '.join((source,publish,'output.scheduledReplies'))),
+                ('pass',logic+' output.portDiagnostic file-results.reader_read file-results.write_all_sys_failure'),
+                ('pass',wait+' '+read+' uniqpath.advance uniqpath.progress revpath.afterEOF revpath.received '
+                        'revpath.consumed'+(' pipeline.noWait pipeline.progress' if staged else '')))
 
 
 def compare_records(name):
@@ -800,6 +835,7 @@ def contracts(name,covered):
         yield from column_layout(name)
         yield from paste_records(name)
         yield from compare_records(name)
+        yield from adjacent_records(name)
         for tool in ('uniq','sort'):
             for prefix in ('','rustbox-text ','rustbox-primitives ','rustbox-primitives rustbox-text '):
                 entry,*args = (prefix+tool).split()
@@ -807,10 +843,10 @@ def contracts(name,covered):
                     continue
                 lock = 'pipeline.flags pipeline.lock pipeline.beforeStage'
                 status = 'diagnosticstatus.runSort' if tool=='sort' else 'output.errorResult'
-                mode = 'check mode' if tool=='sort' else 'group method'
-                parser = 'optionsteps.defaultValue optionsteps.method optionsteps.reset'
-                yield ' '.join((*args,mode+' precedence')),'Bare option defaults',(
-                    ('open',parser),('open',''),('open',parser+' '+status),('open','optionsteps.remaining'))
+                if tool=='sort':
+                    parser = 'optionsteps.defaultValue optionsteps.method optionsteps.reset'
+                    yield ' '.join((*args,'check mode precedence')),'Bare option defaults',(
+                        ('open',parser),('open',''),('open',parser+' '+status),('open','optionsteps.remaining'))
                 yield ' '.join((*args,'busy output directory')),'Output directory contention',(
                     ('pass',lock+' '+status),('pass',lock+' pipeline.noWait'),
                     ('pass',lock+' '+status+' file-results.write_all_sys_failure'),
@@ -1250,11 +1286,13 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        if name not in ('cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf','uuidparse','column','paste','comm'):
+        if name not in ('cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf','uuidparse','column','paste','comm','uniq'):
             yield 'inventory open','Per-applet review',(('open',''),)*4
 
 
 def info_messages(surfaces):
+    if tuple(surfaces['uniq'])!=(0,'uniq [-cdiuzD] [-f FIELDS] [-s CHARS] [-w CHARS] [--group[=METHOD]] [INPUT [OUTPUT]]\n',''):
+        sys.exit('unexpected uniq advertisement')
     if tuple(surfaces['column'])!=(0,'column [-t [-s SEPS] [-o SEP] [-N HEADERS]] [-c WIDTH] [-xe] [FILE...]\n',''):
         sys.exit('unexpected column advertisement')
     if tuple(surfaces['rev'])!=(0,'rev [-0] [FILE...]\n',''):
@@ -1313,7 +1351,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostname','getconfpath','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath','whorow',
-                     'initusage','ordertools','slotindex','topology','cellpath','revpath','columnpath','pastepath','commpath','pipeline','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','uuidgen','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
+                     'initusage','ordertools','slotindex','topology','cellpath','revpath','columnpath','pastepath','commpath','uniqpath','pipeline','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','uuidgen','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

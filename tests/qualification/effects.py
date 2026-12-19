@@ -87,6 +87,12 @@ if sys.argv[2:]==['--record-eof']:
     print('RECORD_EOF',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--uniq-operations']:
+    import uniq_cli
+    uniq_cli.check(stage,workspace,snapshot,record,env)
+    print('UNIQ_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--bare-defaults']:
     import optional_cli
     optional_cli.check(stage,workspace,snapshot,record,env)

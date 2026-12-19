@@ -1,0 +1,20 @@
+rustbox_primitives blank fn uniq::<impl at applets/primitives/src/uniq.rs:10:1: 10:9>::slice::{closure#0}(_1: &{closure@applets/primitives/src/uniq.rs:12:21: 12:29}, _2: &u8) -> bool {
+switchInt(copy (*_2)) -> [32: bb2, 9: bb2, 10: bb2, otherwise: bb1];
+_0 = const false; goto -> bb3;
+_0 = const true; goto -> bb3;
+return;
+
+rustbox_primitives nonblank fn uniq::<impl at applets/primitives/src/uniq.rs:10:1: 10:9>::slice::{closure#1}(_1: &mut {closure@applets/primitives/src/uniq.rs:14:45: 14:48}, _2: &u8) -> bool {
+_5 = no_retag copy ((*_1).0: &{closure@applets/primitives/src/uniq.rs:12:21: 12:29}); _4 = (copy _2,); _3 = <{closure@applets/primitives/src/uniq.rs:12:21: 12:29} as Fn<(&u8,)>>::call(move _5, move _4) -> [return: bb1, unwind unreachable];
+_0 = Not(move _3); return;
+
+rustbox_primitives flag fn uniq::run::{closure#0}(_1: &{closure@applets/primitives/src/uniq.rs:63:15: 63:18}, _2: u8) -> bool {
+_5 = no_retag copy ((*_1).0: &alloc::vec::Vec<u8>); _3 = <alloc::vec::Vec<u8> as Deref>::deref(move _5) -> [return: bb1, unwind unreachable];
+_4 = &_2; _0 = core::slice::<impl [u8]>::contains(move _3, move _4) -> [return: bb2, unwind unreachable];
+return;
+
+rustbox_primitives number fn uniq::run::{closure#1}(_1: &mut {closure@applets/primitives/src/uniq.rs:78:43: 78:49}, _2: usize, _3: &u8) -> usize {
+_4 = core::num::<impl usize>::saturating_mul(move _2, const 10_usize) -> [return: bb1, unwind unreachable];
+_6 = <&u8 as Sub<u8>>::sub(move _3, const 48_u8) -> [return: bb2, unwind unreachable];
+_5 = move _6 as usize (IntToInt); _0 = core::num::<impl usize>::saturating_add(move _4, move _5) -> [return: bb3, unwind unreachable];
+return;

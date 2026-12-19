@@ -307,6 +307,14 @@ incomplete. Both `fa8ab744` logs include a `compression_aliases` timeout.
 At `7f889c56`, all 3,444 adjusted cases passed and the original archive
 retained its 112 differences. The causes of the timeouts remain open.
 
+At `ed2301d8` the original archive had 113 differences. The extra
+one was status 124 from `compression_aliases` on compact x86_64.
+The unchanged x86_64 rerun restored the usual 112 differences across
+the four installations. Three isolated runs on that compact installation
+passed the same 20-second script deadline. Three instrumented runs with
+a longer outer deadline completed all 46 child invocations each. All
+3,444 adjusted checks passed. The first timeout remains unexplained.
+
 Every installed name must have a separate boundary case. These cover missing
 operands or files, malformed data, rejected actions and valid limits. Each
 checks exit status, stdout, a diagnostic rule and the workspace snapshot.
@@ -828,8 +836,8 @@ Check both long and short forms for each, including output formatting,
 mutually exclusive CPU lists and duplicate limit rejection. All cases
 check status, output, diagnostics and unchanged workspace state.
 The [parser checks](../release-mir/README.md#bare-option-defaults) cover
-individual decisions. All eight operation rows stay open pending the
-remaining command behavior and failure cases.
+individual decisions. The [adjacent record checks](#adjacent-records)
+cover the rest of `uniq`. The four sort rows remain open.
 
 ### Output directory contention
 
@@ -861,8 +869,56 @@ architectures. Check both commands in both positions directly, via
   advisory locking by cooperating commands, stable paths, fair scheduling,
   finite interruptions and eventual service of diagnostics and storage.
 
-These eight contracts cover contention before staging. Other operations
-of both commands remain open. See the [compiled checks](../release-mir/README.md#output-directory-contention).
+These eight contracts cover contention before staging. See the [compiled checks](../release-mir/README.md#output-directory-contention).
+
+### Adjacent records
+
+Run `--uniq-operations` in the [guest](uniq_cli.py). Each installation
+runs 104 cases per route, directly, via `rustbox-text`, via
+`rustbox-primitives` and via both. Each route has 23 contracts here
+and one for [directory contention](#output-directory-contention).
+The [reader](primitive_cases.py) also requires the [bare option](#bare-option-defaults)
+and [terminal EOF](#terminal-eof) cases.
+
+* **Correctness.** Split at LF or, with `-z`, NUL. Terminate the final
+  fragment on output. Compare adjacent keys after skipping fields,
+  skipping bytes and limiting width, in that order. A field includes
+  its leading spaces, tabs and LFs. Counts are unsigned decimal and
+  saturate at the 64-bit maximum. Fold ASCII letters only under `-i`.
+  Preserve original bytes. The guest groups a list of records independently
+  and checks every combination of count, repeated and unique selection
+  with both separators. Default output takes the first member. `-c`
+  prefixes the count right-aligned to at least seven columns and a space.
+  `-d` selects runs of length at least two, `-u` singletons and `-du`
+  nothing. `-D` emits all members of repeated runs. The combined `-Du`
+  emits each member with an equal successor, so it omits the last.
+  Check differing bytes within an equal run. `--group` includes singletons.
+  Check all separator methods, invalid combinations, repeats, abbreviations,
+  help, version and operand errors.
+* **Races.** Replace an input after pinning. The first reader sees the
+  original and a later reader sees the replacement. Reject a regular
+  input aliased to stdout. Named output uses a private file and a single
+  rename. In-place output reads the pinned inode. Require a trusted
+  stable output directory, cooperating writers and no edits to a pinned
+  inode. Input pinning can precede the lock, so concurrent transformations
+  do not promise a read of the last writer's result.
+* **Faults.** Check status 1, diagnostics and the exact written prefix
+  on read and write errors, including failure of the delimiter alone.
+  Reject multiply linked destinations. Compare the original tree after
+  read, write, chmod, close and rename failures. Check new permissions
+  under a controlled umask and preserved access bits on replacement.
+  Assume working cleanup and ordinary local rename semantics. Crash
+  durability and recovery after an unlink failure are outside this scope.
+* **Deadlocks.** Observe repeated output before closing stdin. Each
+  iteration reads another record, returns an error or ends the stream.
+  A different buffered record becomes the first member of the next run.
+  Use finite inputs with fewer than 2^64 records, enough memory for
+  arguments and two records, fair scheduling, finite interruptions and
+  eventual service or failure of file, pipe and diagnostic requests.
+  Named FIFO peers must supply the requested open and I/O.
+
+Both runs on `6cd3b005` matched all 1,664 cases. See the
+[compiled checks](../release-mir/README.md#adjacent-records).
 
 ### Comparing records
 

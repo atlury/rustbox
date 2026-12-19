@@ -1,0 +1,125 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | parse | info | done | error | files | pin | openFile | stream | staged
+  | read | key | fold | exact | count | endRun | first | next | swap | mark
+  | separator | number | body | delim | more | finish | skip
+  deriving DecidableEq
+abbrev Trace := List Event
+
+def entry (invalid failed printed : Bool) : Trace := @entry@
+def args (zero one two : Bool) : Trace := @args@
+def incompatible (counts all groups unique repeated : Bool) : Bool := @incompatible@
+def invalid (empty digits : Bool) : Bool := @invalid@
+def allowed (common group extra all noneValue : Bool) : Bool := @allowed@
+def separator (zero : Bool) : Nat := @separator@
+def input (named pinFailed openFailed : Bool) : Trace := @input@
+def blank (x : Nat) : Bool := @blank@
+def field (more found : Bool) : Trace := @field@
+def digit (n b : Nat) := min (2^64-1) (min (2^64-1) (n * @base@) + (b - @zero@))
+def start (failed live : Bool) : Trace := @start@
+def groupFirst (groups failed : Bool) : Trace := @groupFirst@
+def opening (before printed separate failed : Bool) : Trace := @prefix@
+def compareNext (failed live fold equal : Bool) : Trace := @compareNext@
+def second (all pair : Bool) : Bool := @second@
+def lead (prepend printed separate failed : Bool) : Trace := @lead@
+def original (unique failed : Bool) : Trace := @original@
+def previous (all unique failed : Bool) : Trace := @previous@
+def current (groups all unique failed : Bool) : Trace := @current@
+def suffix (groups after live both failed : Bool) : Trace := @suffix@
+def keep (all groups unique single repeated : Bool) : Bool := @keep@
+def finalRow (counts failed last : Bool) : Trace := @finalRow@
+def send (failed : Bool) : Trace := @send@
+
+theorem options : ∀ bad failed printed, entry bad failed printed =
+    if bad then [.parse,.error] else if failed then [.parse,.info,.error] else
+    [.parse,.info,if printed then .done else .files] := by decide
+
+theorem operands : ∀ z a b, args z a b = [if z || a || b then .files else .error] := by decide
+
+theorem modes : ∀ c a g u d, incompatible c a g u d =
+    ((c && a) || (g && (c || u || d || a))) := by decide
+
+theorem values : (∀ e d, invalid e d = (e || !d)) ∧
+    (∀ c g x a n, allowed c g x a n = (c || (g && x) || (a && n))) ∧
+    separator true = 0 ∧ separator false = 10 := by decide
+
+theorem sources : ∀ n p f, input n p f =
+    if n then [.staged] else if p then [.pin,.error] else
+    [.pin,.openFile,if f then .error else .stream] := by decide
+
+theorem blanks (x : Nat) : blank x = true ↔ x = 9 ∨ x = 10 ∨ x = 32 := by
+  simp only [blank, Bool.or_eq_true, beq_iff_eq]
+  omega
+
+theorem fields : ∀ more found, field more found =
+    [if more then (if found then .more else .finish) else .key] := by decide
+
+theorem advance (size leading token : Nat) (nonempty : 0 < token) (fits : leading + token ≤ size) :
+    size - leading - token < size := by omega
+
+theorem slice (size skip width : Nat) :
+    min skip size + min width (size - min skip size) ≤ size := by omega
+
+theorem saturated (n b : Nat) (lo : 48 ≤ b) (hi : b ≤ 57) :
+    digit n b = min (2^64-1) (n * 10 + (b-48)) := by unfold digit; omega
+
+theorem initial : ∀ failed live, start failed live =
+    [.read,if failed then .error else if live then .first else .done] := by decide
+
+theorem groupFirstRow : ∀ g f, groupFirst g f =
+    if g then [.first,if f then .error else .mark] else [.skip] := by decide
+
+theorem groupStart : ∀ b p s f, opening b p s f =
+    if b || (p && s) then [.separator,if f then .error else .first] else [.first] := by decide
+
+theorem refill : ∀ f l i e, compareNext f l i e =
+    if f then [.read,.error] else if !l then [.read,.endRun] else
+    [.read,.key,.key,if i then .fold else .exact,if e then .count else .endRun] := by decide
+
+theorem beginRepeated : (∀ a p, second a p = (a && p)) ∧
+    (∀ b p s f, lead b p s f =
+      if b || (p && s) then [.separator,if f then .error else .more] else [.more]) ∧
+    (∀ u f, original u f = if u then [.mark] else [.first,if f then .error else .mark]) := by decide
+
+theorem members : (∀ a u f, previous a u f =
+    if a && u then [.first,if f then .error else .swap] else [.skip]) ∧
+    (∀ g a u f, current g a u f =
+    if g || (a && !u) then [.next,if f then .error else .more] else [.more]) := by decide
+
+theorem groupEnd : ∀ g a l b f, suffix g a l b f =
+    if g && (a || (!l && b)) then [.separator,if f then .error else .finish] else [.finish] := by decide
+
+theorem selection : ∀ a g u s d, keep a g u s d =
+    (!a && !g && (!u || s) && (!d || !s)) := by decide
+
+theorem output : ∀ c f l, finalRow c f l =
+    (if c then [.number] else []) ++
+    (if c && f then [.error] else [.first,if l then .error else .swap]) := by decide
+
+theorem delivery : ∀ f, send f = [.body,if f then .error else .delim] := by decide
+
+theorem progress (n left : Nat) (budget : n + left < 2^64) (more : 0 < left) :
+    left - 1 < left ∧ n + 1 < 2^64 ∧ n + 1 + (left - 1) = n + left := by omega
+
+-- After the first record, retain the index in the first buffer and the
+-- ordered indices already written. Each step consumes one equal lookahead.
+def repeatedState (u : Bool) : Nat → Nat × List Nat
+  | 0 => (0, [])
+  | n+1 =>
+    let (held, rows) := repeatedState u n
+    let firstPair := second true (n == 0) && original u false == [.first,.mark]
+    let rotate := previous true u false == [.first,.swap]
+    let emitNext := current false true u false == [.next,.more]
+    (if rotate then n+1 else held,
+     rows ++ (if firstPair || rotate then [held] else []) ++ (if emitNext then [n+1] else []))
+
+theorem repeatedIndices (u : Bool) (n : Nat) :
+    repeatedState u (n+1) =
+      if u then (n+1, List.range (n+1)) else (0, List.range (n+2)) := by
+  induction n with
+  | zero => cases u <;> decide
+  | succ n ih =>
+    rw [repeatedState, ih]
+    cases u <;> simp [second, original, previous, current, List.range_succ]

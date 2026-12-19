@@ -112,7 +112,7 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             partial.add((entry,' '.join((*args,'decimal fields'))))
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
-complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf','uuidparse','column','paste','comm'}
+complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf','uuidparse','column','paste','comm','uniq'}
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
     partial.add(tuple((prefix+'xargs empty input byte limit').split(' ',1)))
     commands = ['watch','flock','xargs','find']
@@ -202,9 +202,14 @@ for prefix in ('','rustbox-primitives '):
     for op in ('generate','extra operand','invalid option','--help','--version'):
         passed.add(tuple((prefix+'mcookie '+op).split(' ',1)))
 for prefix in ('','rustbox-text ','rustbox-primitives ','rustbox-primitives rustbox-text '):
+    for op in ('--help','--version','invalid options','operand count','group conflicts','invalid values',
+               'stdin and -','named input and --','named output','in-place output','LF and final record',
+               '-z and --zero-terminated','-c and --count','-d and --repeated','-u and --unique',
+               '-D and --all-repeated','--group','group method precedence','-f and --skip-fields',
+               '-s and --skip-chars','-w and --check-chars','-i and --ignore-case','mixed and repeated flags'):
+        passed.add(tuple((prefix+'uniq '+op).split(' ',1)))
+    partial.add(tuple((prefix+'sort check mode precedence').split(' ',1)))
     for tool in ('uniq','sort'):
-        mode = 'check mode' if tool=='sort' else 'group method'
-        partial.add(tuple((prefix+tool+' '+mode+' precedence').split(' ',1)))
         passed.add(tuple((prefix+tool+' busy output directory').split(' ',1)))
     for op in ('--help','--version','invalid options','operand count','conflicting delimiters',
                'named files and --','stdin and -','repeated stdin','byte ordering and duplicates',
@@ -255,8 +260,8 @@ if len(race_only)!=16 or not race_only<=partial:
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=2203 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=1266 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=2290 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=1358 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -273,6 +278,8 @@ with TemporaryDirectory() as tmp:
         (root/arch).mkdir()
         for log in (source/arch).glob('*.log'):
             shutil.copy(log,root/arch)
+    reject('unexpected uniq advertisement',operations.write_reports,names,
+           dict(surfaces,uniq=[0,'uniq [INPUT]\n','']),covered)
     reject('unexpected column advertisement',operations.write_reports,names,
            dict(surfaces,column=[0,'column [FILE...]\n','']),covered)
     reject('unexpected rev advertisement',operations.write_reports,names,

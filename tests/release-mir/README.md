@@ -3812,6 +3812,31 @@ blocking flag at either caller. The [publication checks](compose.py)
 still exercise 256 combinations through rename and cleanup. Downloads
 and image updates keep their previous blocking policy.
 
+## Adjacent records
+
+The [reader](uniq_path.py) checks four `uniq` bodies in
+[OrderTools](OrderTools.mir.in) and [four closures](UniqPath.mir.in).
+The [22 claims](UniqPath.lean.in) cover parsing and rejection, capped
+decimal conversion, field progress, slice bounds, lookahead, member and
+separator selection, and failures writing the count, body or terminator.
+Both targets rejected 52 altered decisions each.
+
+For a repeated run, track the record index held in the first buffer
+and the list already emitted. At each equal lookahead, `-D` emits the
+first member once on the second record and each new member immediately.
+With `-Du` the previous member is written before swapping buffers.
+Induction over the equal lookaheads gives the exact index ranges for both
+modes. End-of-run selection suppresses a second emission. An unequal
+lookahead is carried into the outer loop. Each successful comparison
+consumes a record from the finite input budget.
+
+Connect the flags, literal method comparisons, slice positions, two
+buffer references and swaps to the projected branches by inspection of
+the matched graphs. Assume the Rust contracts for iteration, ASCII
+comparison and decimal formatting. Combine with the shared option,
+record reader, write, lock and publication checks under the
+[guest assumptions](../qualification/README.md#adjacent-records).
+
 ## Comparing records
 
 The [reader](comm_path.py) projects `comm` from [OrderTools](OrderTools.mir.in)

@@ -36,6 +36,18 @@ rev_labels = ('empty files help help-sink version version-sink invalid unknown a
               'prefix resume disconnect').split()
 
 
+uniq_labels = ('short-option long-option attached help help-sink version version-sink pair diagnostic-pair '
+               'close-first diagnostic-close-first drain-first diagnostic-drain-first nonblock diagnostic-nonblock').split()
+for mode in ('lf','nul'):
+    uniq_labels.extend(mode+'-'+tag for tag in
+                       ('default c d u cd cu du cdu D Dd Du Ddu D-none D-separate D-prepend '
+                        'g-prepend g-append g-separate g-both').split())
+uniq_labels.extend(('conflict-cD conflict-c conflict-d conflict-u conflict-D extra method empty stdin name split '
+                    'embedded fields bytes zero repeat long unique field-lf combined rotate empty-width').split())
+uniq_labels.extend(tag+'-'+key for key in 'fsw' for tag in ('bad','missing','saturated'))
+uniq_labels.extend(('missing directory alias hardlink read delimiter stream data-pair data-close-first data-drain-first '
+                    'data-nonblock prefix replace file-read file-write file-mode file-close file-publish in-place create').split())
+
 comm_labels = ('fifo-first fifo-second missing-first missing-second conflict short-option long-option attached '
                'help help-sink version version-sink pair diagnostic-pair close-first diagnostic-close-first '
                'drain-first diagnostic-drain-first nonblock diagnostic-nonblock none one extra missing-value').split()
@@ -144,7 +156,8 @@ def check(sweep,binaries):
     pipelines(sweep,binaries)
     record_eof(sweep,binaries)
     for name,total,labels in [('cat',1349,cat_labels),('sum',289,sum_labels),('tsort',372,tsort_labels),('rev',104,rev_labels),
-                              ('column',96,column_labels),('paste',232,paste_labels),('comm',336,comm_labels),('uuidparse',76,uuidparse_labels),('uuidgen',152,uuidgen_labels),('hostid',256,hostid_labels)]:
+                              ('column',96,column_labels),('paste',232,paste_labels),('comm',336,comm_labels),
+                              ('uniq',416,uniq_labels),('uuidparse',76,uuidparse_labels),('uuidgen',152,uuidgen_labels),('hostid',256,hostid_labels)]:
         wrapper = {'sum':'rustbox-hash','hostid':'rustbox-env'}.get(name,'rustbox-text')
         routes = (name,'rustbox-primitives') if name in ('rev','column','uuidparse','uuidgen') else (name,wrapper,'rustbox-primitives','rustbox-primitives')
         for arch in ('aarch64','x86_64'):

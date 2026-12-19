@@ -543,6 +543,11 @@ for name,group in sorted(rows.items()):
         race += ' + exclusive output directory lock under contention'
         fault += ' + unchanged destination and no staging file on a busy directory'
         progress += ' + upstream writer returns while the reader holds the directory lock'
+    if name in ('uniq','rustbox-text','rustbox-primitives'):
+        regular.append('uniq compares byte keys and selects run members, counts and separators')
+        race += ' + uniq reads the pinned input after replacement and publishes in place by rename'
+        fault += ' + uniq preserves the destination on read, write, mode, close and rename errors'
+        progress += ' + uniq emits repeated records before EOF and stops on a failed delimiter write'
     if name in ('comm','rustbox-text','rustbox-primitives'):
         regular.append('comm checks duplicate counts, visible columns, totals and input order')
         race += ' + comm compares the pinned second file while a peer reads its replacement'
