@@ -298,6 +298,15 @@ x86_64 archive reached the 550-second guest deadline after a timeout
 in `compression_aliases`. None of these retries explains the earlier
 timeouts.
 
+At `972efe95` the x86_64 `users` guest reached 180 seconds after 1,486
+checks. Both guests completed all 1,584 checks on repeat with the same
+deadline and matching earlier results. The x86_64 boot proof mutation
+also passed on retry at the same 120-second limit. That build's adjusted
+x86_64 archive and both original archive guests at `fa8ab744` were
+incomplete. Both `fa8ab744` logs include a `compression_aliases` timeout.
+At `7f889c56`, all 3,444 adjusted cases passed and the original archive
+retained its 112 differences. The causes of the timeouts remain open.
+
 Every installed name must have a separate boundary case. These cover missing
 operands or files, malformed data, rejected actions and valid limits. Each
 checks exit status, stdout, a diagnostic rule and the workspace snapshot.
@@ -423,7 +432,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The `bee3d517` review checked 623 distinct references and rejected 1,338 incomplete reviews.
+The `7f889c56` review checked 642 distinct references and rejected 1,376 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -455,7 +464,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-With the `07c052d2` executables and `bee3d517` review, 900 contracts across 105 names pass all four checks.
+At `7f889c56`, 900 contracts across 105 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -487,7 +496,7 @@ four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 envi
 six native session dump, 12 uptime option, three sleep wait and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 590 partial rows on that build cover 11 [map index checks](#map-indices),
+The 606 partial rows on that build cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -499,11 +508,14 @@ for `cp` and `mv`, five [move operations](#move-identity),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), 25 for [decimal fields](#decimal-fields),
 124 for [session listings](#session-listings), 52 for [implicit time inputs](#implicit-time-inputs)
-and 52 for [implicit account inputs](#implicit-account-inputs).
+and 52 for [implicit account inputs](#implicit-account-inputs). Four routes
+each cover [timeout delivery](#timeout-signal-delivery), [named lock targets](#named-lock-targets),
+[lock timing](#lock-timing) and [named command lifetime](#named-command-lifetime).
 The [uptime review](#uptime) accepts race checks on 12 partial rows
 covering local time input, live counts and named archives through four
-routes. The other 578 partial rows have all four dimensions open.
-Across all reviewed operations, 912 pass the race check and 900 each
+routes. The four named command lifetime rows also pass their race check.
+The other 590 partial rows have all four dimensions open.
+Across all reviewed operations, 916 pass the race check and 900 each
 pass correctness, fault handling and deadlock checks.
 
 Of the 284 incomplete inventories in 31 families, 77 have partial rows and 145 have
