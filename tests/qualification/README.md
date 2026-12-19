@@ -1790,8 +1790,12 @@ expiry with preserved status, terminal input and `setsid`.
 
 Each of the four routes runs 14 cases per installation. At `07c052d2`
 96 cases stalled before delivery, 112 controls passed and 16 reporter
-death tests lacked a separate process to kill. The [log checker](timeout_cases.py)
-requires all 224 results and the installed executable hashes.
+death tests lacked a separate process to kill. At `81afc9a9` all 224
+cases passed twice with identical logs. All 64 original observations
+also showed child exit before the drain with the expected diagnostics.
+The [log checker](timeout_cases.py) requires every result and the installed
+executable hashes. It rejected 512 single omissions, duplicate records
+and substitutions of a binary hash.
 
 With `-v` the command retains its original descriptors and process
 group. Only the monitor replaces stdout with a private nonblocking
