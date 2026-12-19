@@ -74,18 +74,19 @@ def invoke(script,*args):
 
 
 def supplemental(arch,suite):
-    clocks = suite in ('users','uptime','zones')
-    if clocks and not (out/'clock'/arch).exists():
+    variant = 'interrupt' if suite=='sleep' else 'clock'
+    fixture_needed = suite in ('sleep','users','uptime','zones')
+    if fixture_needed and not (out/variant/arch).exists():
         import clock_link
         for mode in profiles:
             src = stage/arch/mode/'usr/bin/rustbox-primitives'
             build = proofs/arch/'build' if mode=='full' else compact/arch
-            clock_link.build(arch,mode,src,build,out/'clock'/arch)
+            clock_link.build(arch,mode,src,build,out/variant/arch,interrupt=suite=='sleep')
     def setup(*args):
         prepare(*args,suite=suite)
-        if clocks:
+        if fixture_needed:
             for mode in profiles:
-                shutil.copy(out/'clock'/arch/mode/'rustbox-primitives',args[0]/('clock-'+mode))
+                shutil.copy(out/variant/arch/mode/'rustbox-primitives',args[0]/(variant+'-'+mode))
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         boot(Path(tmp),arch,stage/arch/'full/usr/bin',packages/('virt-'+arch),
              out/f'{arch}-{suite}.log',setup,lan=False,cpus=2,timeout=360 if suite=='terminal' else 180)

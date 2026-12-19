@@ -92,8 +92,6 @@ for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustb
     for flag in ('--short','--message','--mesg','--writable','--time','--runlevel','--process','--login',
                  '--dead','--users','--all','-dlp','-sd','--heading --all','-asH','-sH'):
         partial.add(tuple((prefix+'who '+flag+' named records').split(' ',1)))
-    name,*args = (prefix+'sleep').split()
-    partial.add((name,' '.join((*args,'wait and cancellation'))))
 for family,commands in [('env','who uptime pinky find date'),('fs','stat ls dir vdir du touch'),
                         ('text','pr'),('','cal ncal')]:
     prefixes = ['', 'rustbox-primitives ']
@@ -115,6 +113,8 @@ for group,commands in [('rustbox-text','printf seq'),('rustbox-env','sleep timeo
             if command!='flock':
                 partial.add((entry,' '.join((*args,'hexadecimal fractions'))))
 complete_names = {name for name,_ in passed} | {'nproc','echo','clear','reset','cat','sum','mcookie','tsort','rev','logname','users','utmpdump'}
+for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
+    passed.add(tuple((prefix+'sleep wait and cancellation').split(' ',1)))
 for op in ('--help','--version','extra operand','invalid option','standard input','named session file'):
     passed.add(('utmpdump',op))
     passed.add(('rustbox-primitives','utmpdump '+op))
@@ -204,7 +204,7 @@ if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-comp
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
         or len(keys)!=len(cases) or len(keys)!=1774 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=896 or counts(families,'partial')!=len(partial)
+        or counts(families,'passed')!=900 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:
@@ -278,7 +278,8 @@ with TemporaryDirectory() as tmp:
         'parseExtended separator expScan accumulation scaleBound scaleStep invariant leading capacity power progress').split())
     controls.extend(('durationpath',claim) for claim in (
         'floatArg scanArg format plainTime fallback sleep localeTime duration watch pause '
-        'sumDuration carry nanosleep finiteService waitError waitLimit saturation ordered').split())
+        'sumDuration carry sumValue nanosleep finiteService waitError waitLimit saturation ordered '
+        'waitPolicy ownRequests noEarlyReturn cancellation').split())
     controls.extend(('echopath',claim) for claim in (
         'driver posix echoFlag flags echo scan controlsMap fallback hexDigit hexRun octDigit '
         'byteBound octalBound progress').split())

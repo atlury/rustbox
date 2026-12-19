@@ -2970,8 +2970,9 @@ the conversion from a normalized significand to binary64 open.
 Each target rejected 24 changes. These include substituting the old
 one-million limit for each sign and changing the exponent radix.
 
-The [caller projection](duration_path.py) checks 12 bodies across text,
-macro, duration and system code. The [18 theorems](DurationPath.lean.in)
+The [caller projection](duration_path.py) checks 13 bodies across text,
+macro, duration and system code, including the checked carry addition.
+The [23 theorems](DurationPath.lean.in)
 trace parser calls, selected retries and errors, enabling a nonzero timer,
 watch bounds, accumulation, the zero wait and the nanosleep retry loop.
 The sum lemma assumes normalized nanosecond fields. The retry trace assumes
@@ -2980,11 +2981,23 @@ returns success or a different error. The failed wait path passes
 its errno and the reason `cannot sleep` to the formatter, sends the
 result to stderr and returns 1. For normalized subsecond inputs, the
 initial requested nanoseconds equal the minimum of the input duration
-and `2^63 * 1000000000 - 1`. This value is monotone. Each target rejected
-36 changes, including restoration of the old clock message and clipping
-only the seconds field. These checks leave
-diagnostic delivery, floating-point rounding, system call timing,
-child scheduling and the complete command paths open.
+and `2^63 * 1000000000 - 1`. This value is monotone.
+
+Follow the compiled sleep access variant through the platform switch
+to its promoted call list. Require the target's nanosleep and restart
+numbers. The retry assignment preserves the caller's own remainder
+under interleaved service of two processes. A cancellation prefix ends
+at a pending call without a result. For supported timers, assume each
+interrupted service covers the request in elapsed time plus remainder
+and the final successful service covers its request. Induction then
+bounds total elapsed time from below by the initial request.
+
+Each target rejected 40 changes, including omission of restart,
+substitution of a retry argument, restoration of the old clock message
+and clipping only the seconds field. See the [guest checks](../qualification/README.md#sleep-waits)
+for signal delivery, diagnostic failures and the operating assumptions.
+Floating-point rounding, kernel scheduling and the complete command
+paths remain outside this projection.
 
 ### Echo output
 

@@ -12,3 +12,7 @@ return;
 rustbox_primitive_core plainTime fn parse_sleep_duration(_1: &[u8]) -> Option<(u64, u32)> {
 _0 = parse_sleep_duration_locale(move _1, const 46_u8) -> [return: bb1, unwind unreachable];
 return;
+
+rustbox_primitive_core sumValue fn add_sleep_durations::{closure#0}(_1: {closure@engines/primitive-core/src/sleep.rs:76:41: 76:44}, _2: u64) -> Option<u64> {
+_4 = no_retag copy (_1.0: &u64); _3 = copy (*_4); _0 = core::num::<impl u64>::checked_add(move _2, move _3) -> [return: bb1, unwind unreachable];
+return;

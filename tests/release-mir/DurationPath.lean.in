@@ -24,12 +24,23 @@ def nanos : List Nat := @nanos@
 def total (fits : Bool) : Trace := @total@
 def wait (ok interrupted : Bool) : Trace := @wait@
 
+def allowed : List Nat := @allowed@
+def kernelCalls : List Nat := if @arm@ then [101,128] else [35,219]
+def resume (_current remaining : Nat) : Nat := @resume@
+
 def maxSec : Nat := @maxSec@
 def threshold : Nat := @threshold@
 def maxSub : Nat := @maxSub@
 def request (large : Bool) : Trace := @request@
 def clipped (s n : Nat) : Nat :=
   min s maxSec * 1000000000 + if request (decide (s > threshold)) = [.saturate,.call] then maxSub else n
+
+def ceiling : Nat := 2^64 * 1000000000 - 1
+def combine (s a t b : Nat) : Nat :=
+  let seconds := s + t + (a+b)/1000000000
+  if total (decide (seconds < 2^64)) = [.result] then
+    seconds * 1000000000 + (a+b)%1000000000
+  else (2^64-1) * 1000000000 + @fraction@
 
 theorem floatArg : ∀ ok complete dot, printing ok complete dot =
     if dot || (ok && complete) then [.parse,.result] else [.parse,.retry,.result] := by decide
@@ -71,6 +82,12 @@ theorem carry (a b : Nat) (small : a < 1000000000) (other : b < 1000000000) :
     a + b < 2^32 ∧ (a+b)/1000000000 ≤ 1 ∧ (a+b)%1000000000 < 1000000000 ∧
     (a+b)/1000000000 * 1000000000 + (a+b)%1000000000 = a+b := by omega
 
+theorem sumValue (s a t b : Nat) (ha : a < 1000000000) (hb : b < 1000000000) :
+    combine s a t b = min ((s*1000000000+a) + (t*1000000000+b)) ceiling := by
+  have := carry a b ha hb
+  simp only [combine, ceiling, sumDuration.2]
+  split <;> simp_all <;> omega
+
 theorem waitLimit : maxSec = 9223372036854775807 ∧ threshold = maxSec ∧ maxSub = 999999999 ∧
     request true = [.saturate,.call] ∧ request false = [.value,.call] := by decide
 
@@ -105,3 +122,56 @@ theorem finiteService (n : Nat) (ok : Bool) :
   induction n with
   | zero => cases ok <;> rfl
   | succ n ih => simp [calls, ih, List.replicate_succ, nanosleep]
+
+theorem waitPolicy : allowed = kernelCalls := by decide
+
+-- Each EINTR reply belongs to the process running the syscall. Other
+-- callers may receive unrelated remainders or cease running entirely.
+def submitted (who : Bool) (current : Nat) : List (Bool × Nat) → List Nat
+  | [] => [current]
+  | (caller,left) :: rest =>
+    if caller = who then current :: submitted who (resume current left) rest
+    else submitted who current rest
+
+theorem ownRequests (who : Bool) (initial : Nat) (events : List (Bool × Nat)) :
+    submitted who initial events =
+      initial :: (events.filter (fun e => e.1 == who)).map Prod.snd := by
+  induction events generalizing initial with
+  | nil => rfl
+  | cons e rest ih =>
+    obtain ⟨caller,left⟩ := e
+    by_cases eq : caller = who <;> simp [submitted,eq,resume,ih]
+
+-- Time in nanoseconds. A successful service covers its request. On
+-- interruption, elapsed time plus the kernel remainder covers it.
+def serviced (due finalTime : Nat) : List (Nat × Nat) → Prop
+  | [] => due ≤ finalTime
+  | (elapsed,left) :: rest => due ≤ elapsed + left ∧ serviced (resume due left) finalTime rest
+
+theorem noEarlyReturn (due finalTime : Nat) (replies : List (Nat × Nat))
+    (h : serviced due finalTime replies) :
+    due ≤ (replies.map Prod.fst).sum + finalTime := by
+  induction replies generalizing due with
+  | nil => simpa [serviced] using h
+  | cons r rest ih =>
+    obtain ⟨elapsed,left⟩ := r
+    rw [serviced] at h
+    have := ih (resume due left) h.2
+    simp only [resume] at this
+    simp only [List.map_cons,List.sum_cons]
+    omega
+
+-- A process killed in its next syscall has issued no success or failure.
+def pending : Nat → Trace
+  | 0 => [.call]
+  | n+1 => wait false true ++ pending n
+
+theorem cancellation (n : Nat) (ok : Bool) :
+    calls n ok = pending n ++ (if ok then [.done] else [.error,.fail]) ∧
+    (pending n).count .call = n+1 ∧ (pending n).count .done = 0 ∧
+    (pending n).count .fail = 0 := by
+  induction n with
+  | zero => cases ok <;> decide
+  | succ n ih =>
+    simp [pending, calls, nanosleep, ih.1, ih.2.1,
+          ih.2.2.1, ih.2.2.2, Nat.add_comm]

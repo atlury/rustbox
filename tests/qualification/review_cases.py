@@ -85,6 +85,11 @@ with TemporaryDirectory() as tmp:
         for marker in ('PAUSE '+arch+' compact sleep rustbox-primitives ',
                        'PAUSE '+arch+' full rustbox-env rustbox-primitives ',
                        'PAUSE '+arch+' compact rustbox-primitives rustbox-primitives ',
+                       'PAUSE '+arch+' compact rustbox-fs ','PAUSE '+arch+' full tail ',
+                       'INTERRUPT '+arch+' compact ','sleep 1-interrupt pass','sleep 2-interrupt-cancel pass',
+                       'sleep 0-resume pass','sleep 1-stop pass','sleep 2-drain pass','sleep 3-disconnect pass',
+                       'sleep 0-nonblock pass','sleep 1-prefix pass','free 2-resume pass','vmstat 1-resume pass',
+                       'top 0-resume pass','iostat 1-resume pass','tail 3-resume pass','watch 1-resume pass',
                        'sleep 0-invalid pass','sleep 1-zero pass','sleep 2-whole pass',
                        'sleep 3-nano pass','sleep 1-carry pass','sleep 2-saturate pass','sleep 3-cancel pass'):
             if marker not in source:

@@ -581,9 +581,12 @@ for name,group in sorted(rows.items()):
         fault += ' + invalid or oversized UID, pin and read errors, truncated sessions and failed name and newline writes'
         progress += ' + logname rejected all three FIFOs and resumed or failed after output service or disconnect'
     if name in sleep_cases.entries:
-        regular.append('56 sleep checks across four routes')
-        fault += ' + wait EIO, invalid arguments and zero suppression'
-        progress += ' + SIGTERM during observed nanosleep'
+        regular.append('88 sleep checks across four routes including a test signal handler')
+        race += ' + independent waits during suspension and blocked diagnostics'
+        fault += ' + wait EIO and failed, short and nonblocking diagnostic writes'
+        progress += ' + two interrupted waits, stop, resume and cancellation'
+    if name in sleep_cases.reports or name in ('rustbox-primitives','rustbox-fs','rustbox-text','rustbox-env'):
+        progress += ' + resumed wait before subsequent output'
     if name in hexfloat_cases.entries:
         regular.append('hexadecimal scale after leading fractional zeros')
     if name in hexfloat_cases.entries and name!='m4':

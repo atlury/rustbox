@@ -935,7 +935,7 @@ fn filter(
                         Access::SyncFile => &[libc::SYS_fsync],
                         Access::SyncData => &[libc::SYS_fdatasync],
                         Access::SyncFs => &[libc::SYS_syncfs],
-                        Access::Sleep => &[libc::SYS_nanosleep],
+                        Access::Sleep => &[libc::SYS_nanosleep, libc::SYS_restart_syscall],
                         Access::Uname => &[libc::SYS_uname],
                         _ => return Err("unexpected process operation".into()),
                     };

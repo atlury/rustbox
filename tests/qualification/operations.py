@@ -653,11 +653,14 @@ def contracts(name,covered):
             entry,*args = route.split()
             if entry==name:
                 yield ' '.join((*args,'wait and cancellation')),'Sleep waits',(
-                    ('open','durationpath.pause durationpath.sumDuration durationpath.carry '
-                            'durationpath.waitLimit durationpath.saturation durationpath.ordered'),
-                    ('open',''),
-                    ('open','durationpath.waitError durationpath.nanosleep durationpath.pause'),
-                    ('open','durationpath.finiteService durationpath.nanosleep'))
+                    ('pass','durationpath.pause durationpath.sumDuration durationpath.carry durationpath.sumValue '
+                            'durationpath.waitLimit durationpath.saturation durationpath.ordered durationpath.waitPolicy '
+                            'durationpath.ownRequests durationpath.noEarlyReturn durationpath.cancellation'),
+                    ('pass','durationpath.ownRequests durationpath.cancellation output.scheduledReplies'),
+                    ('pass','durationpath.waitError durationpath.nanosleep durationpath.pause '
+                            'output.errorResult file-results.write_all_sys_failure'),
+                    ('pass','durationpath.finiteService durationpath.nanosleep durationpath.waitPolicy '
+                            'durationpath.cancellation output.servicedWrite file-results.write_all_sys_bound'))
         for route in ('stty','rustbox-env stty','rustbox-primitives stty','rustbox-primitives rustbox-env stty'):
             entry,*args = route.split()
             if name==entry:

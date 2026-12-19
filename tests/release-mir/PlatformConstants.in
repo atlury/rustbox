@@ -60,7 +60,7 @@ rustbox_sys sandbox::filter::promoted[15] _1 = Job::Unload; _0 = &_1; return;
 rustbox_sys sandbox::filter::promoted[16] _1 = Job::Insert; _0 = &_1; return;
 rustbox_sys sandbox::filter::promoted[17] _2 = const libc::F_SETFL as u32 (IntToInt); _3 = const libc::F_GETFL as u32 (IntToInt); _1 = [move _2, move _3]; _0 = &_1; return;
 rustbox_sys sandbox::filter::promoted[18] _1 = [const libc::SYS_uname]; _0 = &_1; return;
-rustbox_sys sandbox::filter::promoted[19] _1 = [const libc::SYS_nanosleep]; _0 = &_1; return;
+rustbox_sys sandbox::filter::promoted[19] _1 = [const libc::SYS_nanosleep, const libc::SYS_restart_syscall]; _0 = &_1; return;
 rustbox_sys sandbox::filter::promoted[20] _1 = [const libc::SYS_syncfs]; _0 = &_1; return;
 rustbox_sys sandbox::filter::promoted[21] _1 = [const libc::SYS_fdatasync]; _0 = &_1; return;
 rustbox_sys sandbox::filter::promoted[22] _1 = [const libc::SYS_fsync]; _0 = &_1; return;

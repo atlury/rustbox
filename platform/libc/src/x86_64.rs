@@ -87,6 +87,7 @@ pub const SYS_renameat2: c_long = 316;
 pub const SYS_rseq: c_long = 334;
 pub const SYS_rt_sigaction: c_long = 13;
 pub const SYS_rt_sigprocmask: c_long = 14;
+pub const SYS_restart_syscall: c_long = 219;
 pub const SYS_rt_sigreturn: c_long = 15;
 pub const SYS_rt_sigtimedwait: c_long = 128;
 pub const SYS_sched_getaffinity: c_long = 204;

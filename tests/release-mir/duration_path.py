@@ -1,6 +1,7 @@
 """Connect the common floating parser to the first consumers of its result."""
 import re
 from compose import require
+from values import declarations, instructions
 from launch_path import group, project, verify
 
 
@@ -30,16 +31,28 @@ def extract(c):
     call('nanosleep',3,'<u32 as Into<i64>>::into(move _3)')
     require(c['nanosleep'][4][0],'_4 = timespec { tv_sec: move _5, tv_nsec: move _7 };')
     call('nanosleep',7,'syscall(')
-    call('nanosleep',13,'::assume_init(')
-    call('sumDuration',1,'::checked_add')
+    call('sumDuration',1,'::checked_add(move _11, move _12)')
+    call('sumDuration',2,'::and_then::')
+    call('sumValue',0,'::checked_add(move _2, move _3)')
+    require(c['sumDuration'][2][0],'_14 = &_6;')
+    require(c['sumDuration'][6][1],'_0 = (copy _16, copy _8);')
+    fraction, = re.findall(r'_0 = const \(u64::MAX, (\d+)_u32\);',c['sumDuration'][5][0])
     require(c['pause'][50][0],'_40 = const false;')
-    require(c['nanosleep'][14][0],'_4 = move _15;')
+    require(c['nanosleep'][6][:2],['_11 = &_4;','_13 = &mut _9;'])
+    call('nanosleep',6,'_12 = core::mem::MaybeUninit::<timespec>::as_mut_ptr(move _13)')
+    call('nanosleep',7,'move _11, move _12)')
+    require(c['nanosleep'][13][0],'_16 = copy _9;')
+    call('nanosleep',13,'_15 = core::mem::MaybeUninit::<timespec>::assume_init(move _16)')
+    source, = re.findall(r'_4 = move (_15|_4);',c['nanosleep'][14][0])
+    fields, = re.findall(r'_1 = \[(.+)\];',c['policy'][0][0])
+    calls = [c['numbers'][x] for x in fields.split(', ')]
     def num(name,pc,kind,i=-1):
         value, = re.findall(r'const (\d+)_'+kind,c[name][pc][i])
         return value
     def list_(seq):
         return '['+','.join(seq)+']'
     return dict(
+        arm=c['arm'],allowed=list_(calls),resume='remaining' if source=='_15' else '_current',
         reason='"'+reason+'"',
         failure=project(c['pause'],{},{65:'report',67:'emit'},65,{69:'[.fail]'}),
         status=list_(num('pause',pc,'i32',0) for pc in (69,71)),
@@ -63,7 +76,7 @@ def extract(c):
                         {32:'[.next]'}),
         finish=project(c['pause'],{35:'ok',53:'secs',60:'nanos',64:'error'},
                        {57:'report',63:'sleep',67:'report'},35,{58:'[.fail]',69:'[.fail]',71:'[.done]'}),
-        nanos=list_([num('sumDuration',0,'u32',3),num('sumDuration',1,'u32',0)]),
+        fraction=fraction,nanos=list_([num('sumDuration',0,'u32',3),num('sumDuration',1,'u32',0)]),
         total=project(c['sumDuration'],{3:'fits'},{5:'saturate',6:'result'},3),
         maxSec=num('nanosleep',0,'u64'),
         threshold=num('nanosleep',1,'u64',1),
@@ -82,7 +95,7 @@ def validate(arch,files,out):
     for title,path,keys in [('Operands',port,{'floatArg','scanArg','sleep'}),
                             ('SystemTools',port,{'watch'}),('Utilities',port,{'duration'}),
                             ('MacroStream',port,{'format'}),('CoreTools',core,{'sleep','sumDuration'}),
-                            ('DurationParser',core,{'localeTime','fallback','plainTime'}),
+                            ('DurationParser',core,{'localeTime','fallback','plainTime','sumValue'}),
                             ('Platform',sys,{'nanosleep'})]:
         code,more = group([path],arch if title=='Platform' else None,title,len(keys),__name__,keys.__contains__)
         if title=='Operands':
@@ -91,11 +104,32 @@ def validate(arch,files,out):
         c.update(code)
         hits.update(more)
     require('syscall(const '+('101' if arch=='aarch64' else '35')+'_i64,' in c['nanosleep'][7][-1],True)
+    # Follow Access::Sleep to its promoted slice, including kernel restarts
+    # after SIGCONT. Resolve the symbolic entries in this target's libc MIR.
+    table,_ = group([sys],arch,'Platform',1,__name__,{'filter'}.__contains__)
+    access = declarations(out/(arch+'.types'))[sys.stem]['primitives::Access']
+    tag, = [n for name,n,_ in access if name=='Sleep']
+    code = table['filter']
+    arm = arch=='aarch64'
+    branch = code[242 if arm else 243]
+    require(' as Process)' in branch[0] and 'primitives::Access' in branch[0],True)
+    target, = re.findall(r'\b'+tag+r': bb(\d+)',branch[-1])
+    slot, = re.findall(r'const sandbox::filter::promoted\[(\d+)\]',code[int(target)][0])
+    body, = re.findall(r'^const sandbox::filter::promoted\['+slot+r'\]: [^\n]+ = \{\n(.*?)^\}',sys.read_text(),re.M|re.S)
+    c['policy'] = instructions(body)
+    require(c['policy'][0][1:],['_0 = &_1;','return;'])
+    libc, = [p for p in files if p.name.startswith('libc-')]
+    c['numbers'] = {'const libc::'+name:value for name,value in re.findall(
+        r'^const (SYS_\w+): i64 = const (\d+)_i64;',libc.read_text(),re.M)}
+    c['arm'] = str(arm).lower()
     verify(arch,out,'DurationPath',c,hits,extract,'floatArg',changes)
     return hits
 
 
 changes = (
+    ('policy',(0,0),', const libc::SYS_restart_syscall','','allowed = kernelCalls'),
+    ('policy',(0,0),'SYS_nanosleep','SYS_restart_syscall','allowed = kernelCalls'),
+    ('nanosleep',(14,0),'move _15','move _4','resume 100 7 = 7'),
     ('floatArg',8,'bb9','bb10','printing true true false = [.parse,.result]'),
     ('floatArg',7,'bb11','bb12','printing false false false = [.parse,.retry,.result]'),
     ('scanArg',3,'bb5','bb4','sequence true false = [.parse,.invalid]'),
@@ -121,6 +155,8 @@ changes = (
     ('pause',66,'bb67','bb68','failure = [.report,.emit,.fail]'),
     ('pause',(69,0),'1_i32','0_i32','status = [1,0]'),
     ('pause',64,'bb65','bb70','finish true false true true = [.sleep,.report,.fail]'),
+    ('sumDuration',(5,0),'999999999_u32','0_u32',
+     'combine 18446744073709551615 999999999 0 1 = ceiling'),
     ('sumDuration',3,'bb5','bb6','total false = [.saturate]'),
     ('sumDuration',(1,0),'1000000000','100000000','nanos = [1000000000,1000000000]'),
     ('nanosleep',0,'9223372036854775807','9223372036854775806','maxSec = 9223372036854775807'),

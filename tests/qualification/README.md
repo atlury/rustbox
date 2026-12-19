@@ -1684,7 +1684,7 @@ The same injection checks that zero totals and invalid input never
 wait. Check both invalid arguments in order even after seeing a valid
 interval. Require empty stdout and an unchanged working tree.
 
-The [reader](sleep_cases.py) requires all 56 observations per
+At that revision the [reader](sleep_cases.py) required 56 observations per
 installation across direct, group, primitive and combined dispatch.
 The ordinary finite wait uses the unmodified kernel. For cancellation
 the parent observes its child in `nanosleep` through procfs, sends
@@ -1711,10 +1711,45 @@ to this wrapper. The sampling loops use signed seconds (`top`, `free`)
 or a positive 32-bit delay (`vmstat`, `iostat`). The `watch` interval
 is bounded to a day and `tail` requests one second.
 
-Keep all four decisions open. The signed limit is a property of the
-request at the syscall boundary. Actual elapsed time, kernel timer
-limits, real interruption sequences, competing signals and failed
-diagnostic writes still need review.
+At `3f90872c`, stopping a process in `nanosleep` and continuing it
+could produce EPERM. Linux uses [restart_syscall](https://man7.org/linux/man-pages/man2/restart_syscall.2.html)
+to account for time spent stopped. The sleep policy now admits that
+call. The guest observes the wait and confirms the stop before sending
+SIGCONT. Require at least half a second for the finite sleep, a second
+report from each sampler and the appended line from a stopped follower.
+Across the four installations this corrects 16 cases each for `sleep`,
+`free`, `vmstat` and `tail -f`, plus eight each for `top` and `iostat`.
+The 16 `watch` controls pass under their separate policy.
+
+The reader requires 108 observations per installation. Of these, 100
+use installed programs. Eight use a [test handler](sleep_signal.rs)
+after a control relink matched the installed executable byte for byte.
+Observe the wait again after each of two acknowledged SIGUSR1 deliveries,
+then check elapsed time or cancel. Hash both versions separately.
+
+The four `sleep` routes share this contract for waiting and cancellation.
+
+* **Correctness.** Start with normalized duration contributions. Sum with
+  saturation, skip zero and retry only EINTR with the returned remainder.
+  The signed limit bounds the request. The elapsed lower bound applies
+  within the kernel's supported timer range, assuming the service
+  conditions in the [compiled checks](../release-mir/README.md#hexadecimal-fractions).
+  A successful wait returns zero without output. Numeric conversion
+  remains a separate open operation.
+* **Races.** Each process owns its request and kernel replies. A second
+  caller finishes while the first is stopped, and cancellation proceeds
+  while a peer is stalled writing a diagnostic. Assume independent output
+  streams and default termination signals. A pending SIGTERM on a stopped
+  saturated wait terminates it on continuation without output.
+* **Faults.** A terminal wait error returns 1 with no stdout and only
+  the accepted prefix of the diagnostic on stderr. Exercise draining,
+  a disconnected reader with SIGPIPE ignored, a full nonblocking pipe
+  and a one-byte file limit. Require unchanged input files throughout.
+* **Deadlocks.** The wait holds no lock or peer resource. Each retry
+  consumes one interruption. Assume sufficient memory, fair scheduling,
+  eventual continuation or termination, finitely many interruptions and
+  eventual completion or failure of timer and output requests. There is
+  no upper bound on scheduling delay.
 
 ### Echo output
 
