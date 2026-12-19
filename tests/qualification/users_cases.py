@@ -63,6 +63,7 @@ def check_uptime(sweep,binaries):
     checks += options + ('extra missing directory short read unknown-sink partial '
                          'data-pair data-close-first data-drain-first data-nonblock').split()
     checks += ['load-'+x for x in 'valid split limit excess read fifo short junk joined dot empty overflow tail multiply add scale stat replace replace-fifo'.split()]
+    checks += [mode+'-'+source+'-replace-pid' for mode in ('live','named') for source in ('local','zone','load','db')]
     checks += ['clock-'+x for x in 'wall named-wall boot boot-write zero minute day maximum named'.split()]
     verify(sweep,binaries,'uptime','uptime',[(r.split()[0].replace('users','uptime'),checks) for r in routes])
 

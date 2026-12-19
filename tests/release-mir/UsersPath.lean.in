@@ -73,6 +73,7 @@ def duration (known days one : Bool) : Trace := @duration@
 def average (more later : Bool) : Trace := @average@
 def finish (failed missing : Bool) : Trace := @finish@
 def loads (failed bad : Bool) : Trace := @loads@
+def sources (failed bad live denied present broken : Bool) : Trace := @sources@
 def within (i size : Nat) := decide (i @within@ size)
 def delimiter (more : Bool) : Trace := @delimiter@
 def fraction (empty one more space : Bool) : Trace := @fraction@
@@ -80,6 +81,8 @@ def hundredths (mulFailed addFailed : Bool) : Trace := @hundredths@
 def operand (zero one : Bool) : Trace := @operand@
 def initial (live : Bool) : Trace := @initial@
 def visitBoot (live boot positive active : Bool) : Trace := @boot@
+def increment : Nat := @increment@
+def upVisit (live active nonpositive existsNow failed : Bool) : Trace := @upVisit@
 def uptimeResult (failed : Bool) : Trace := @uptime@
 def pinkyResult (failed : Bool) : Trace := @pinky@
 def dumpStart (failed : Bool) : Trace := @dump@
@@ -196,6 +199,25 @@ def resolve (pinned current : Nat) : Trace → Option Nat
 theorem replacement (pinned current : Nat) (failed : Bool) :
     resolve pinned current (connect failed) = if failed then none else some pinned := by
   cases failed <;> rfl
+
+theorem uptimeOrder : ∀ failed bad live denied present broken,
+    sources failed bad live denied present broken =
+      [.localTime,.read] ++ (if failed then [.error] else
+      [.parse] ++ (if bad then [.error] else
+      (if live then [.clock] else []) ++ [.openDb] ++
+      (if denied then [.error] else if present then [.visit,if broken then .error else .next]
+       else [.next]))) := by decide +kernel
+
+-- For successful file-backed reads each pin may see a different generation.
+def observed (seen later : Event → Nat) (e : Event) : Option Nat :=
+  match e with
+  | .localTime | .read | .openDb => resolve (seen e) (later e) (connect false)
+  | _ => none
+
+theorem uptimePins (live : Bool) (seen later : Event → Nat) :
+    (sources false false live false true false).filterMap (observed seen later) =
+      [seen .localTime,seen .read,seen .openDb] := by
+  cases live <;> rfl
 
 theorem sessionInput : ∀ failed live present statFailed special,
     admit failed live present statFailed special =
@@ -396,6 +418,29 @@ def selected (live : Bool) (r : Session) :=
   (choose r.active live r.nonpositive r.existsNow).contains .save
 def eligible (live : Bool) (r : Session) :=
   r.active && (!live || r.nonpositive || r.existsNow)
+
+theorem uptimeProbe : ∀ live active nonpositive existsNow failed,
+    upVisit live active nonpositive existsNow failed =
+    if !active then [] else if live && !nonpositive then
+      if failed then [.probe,.error] else if existsNow then [.probe,.count] else [.probe]
+    else [.count] := by decide
+
+-- Record the individual probe replies. A PID can disappear between visits.
+def upCount (live : Bool) (n : Nat) : List Session → Nat
+  | [] => n
+  | r :: rs =>
+    let events := upVisit live r.active r.nonpositive r.existsNow false
+    upCount live (if events.contains .count then n + increment else n) rs
+
+theorem uptimeCount (live : Bool) (rows : List Session) (n : Nat) :
+    upCount live n rows = n + (rows.filter (eligible live)).length := by
+  induction rows generalizing n with
+  | nil => rfl
+  | cons r rs ih =>
+    rw [upCount,ih]
+    obtain ⟨a,p,e,_⟩ := r
+    cases live <;> cases a <;> cases p <;> cases e <;>
+      simp [eligible,uptimeProbe,increment] <;> omega
 
 -- A successful count visit receives a record and its terminal comparison.
 def countEvents (live mine : Bool) (r : Session × Bool) (first : Bool) :=

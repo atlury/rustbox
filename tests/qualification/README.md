@@ -377,7 +377,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 991 incomplete or misattributed reports.
+to check rejection of 1,127 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -423,7 +423,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The `2aca6ded` review checked 577 distinct references and rejected 1,246 incomplete reviews.
+The `d5673a45` review checked 589 distinct references and rejected 1,270 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -455,7 +455,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-With the `524124fa` executables and `2aca6ded` review, 896 contracts across 104 names pass all four checks.
+With the `524124fa` executables and `d5673a45` review, 896 contracts across 104 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -486,7 +486,7 @@ four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 envi
 six native session dump, 12 uptime option and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 582 partial rows on that build cover 11 [map index checks](#map-indices),
+The 594 partial rows on that build cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -498,9 +498,12 @@ for `cp` and `mv`, five [move operations](#move-identity),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
 [sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
-112 for [session listings](#session-listings), 52 for [implicit time inputs](#implicit-time-inputs)
+124 for [session listings](#session-listings), 52 for [implicit time inputs](#implicit-time-inputs)
 and 52 for [implicit account inputs](#implicit-account-inputs).
-All four dimensions remain open on each of these rows. Of the 284
+At that revision all four dimensions remained open on each partial row.
+The [uptime review](#uptime) now accepts the race checks for three of
+these operations through four routes. Each still has three open dimensions.
+Of the 284
 incomplete inventories in 31 families, 77 have partial rows and 145 have
 no reviewed operations. The remaining 62 names have passing rows and open
 inventories. The session count contracts exclude terminal filtering.
@@ -1049,10 +1052,31 @@ A matching result can hide a change smaller than the command displays.
 ### Uptime
 
 Run [the installed cases](uptime_cli.py) with `--uptime-operations` on
-each profile and ABI. The [reader](users_cases.py) requires 52 installed
+each profile and ABI. The [reader](users_cases.py) requires 60 installed
 cases and nine cases with controlled clocks on each of four routes.
 It checks the installed executable digests separately from the test
 binary digest.
+
+**Concurrent replacement.** Check both live and archive mode with either
+`/etc/localtime` or a named zone. Hold a write lease until the first reader
+has pinned the zone, load file or database. Replace all three paths and
+finish a second reader. Reap a child listed in both databases before
+releasing the first reader. Check the exact reports within clock brackets,
+the pinned bytes and the replacements. In live mode the peer counts the
+child and the resumed reader skips it. Both archive readers count it.
+The 128 additional cases bring the total to 1,104. The reader rejected
+each of 1,138 single omissions from the guest logs.
+
+The race decision assumes stable process arguments, environment, credentials,
+mount namespace and descriptor ownership. Linux preserves each pinned
+object through reopen. Regular inputs can be replaced between opens, with
+no in-place writes to pinned objects. A procfs read, clock sample, zone
+lookup attempt and PID probe each have their own observation time. A
+reused PID refers to the process present at the probe. The report can
+therefore combine different generations of its inputs. Assume independent,
+serviced streams, outputs disjoint from inputs and fair scheduling.
+General time interpretation, fault handling and progress for arbitrary
+named streams remain open.
 
 **Clock selection.** Bracket each invocation with independent readings of
 wall time and Linux `CLOCK_BOOTTIME`. Allow the observed whole seconds

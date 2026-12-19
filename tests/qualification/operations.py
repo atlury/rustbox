@@ -692,6 +692,8 @@ def contracts(name,covered):
         stamp = 'dumppath.layout dumppath.timestamp dumppath.native '
         zone = 'zonepath.timezone zonepath.configBytes zonepath.regularInput zonepath.dateZone '
         offsets = 'zonepath.hourLimits zonepath.offsetFields zonepath.offsetBound'
+        zone_pins = (zone+'hostid.pin zonepath.localClock zonepath.zoneFile zonepath.rootedReader '
+                     'userspath.reopen userspath.replacement userspath.uptimeOrder userspath.uptimePins ')
         for group,commands in zone_cases.groups.items():
             for command in commands.split():
                 routes = [(),('rustbox-primitives',)]
@@ -700,8 +702,9 @@ def contracts(name,covered):
                 for route in routes:
                     first,*rest = (*route,command)
                     if name==first:
+                        races = ('pass',zone_pins) if command=='uptime' else ('open',zone+'userspath.replacement')
                         yield ' '.join((*rest,'local time input')),'Implicit time inputs',(
-                            ('open',zone+offsets),('open',zone+'userspath.replacement'),
+                            ('open',zone+offsets),races,
                             ('open',zone+offsets+' file-results.read_limited'),
                             ('open',zone+'file-results.read_limited'))
         database = 'hostid.pin userspath.pinFile userspath.sessionInput userspath.size '
@@ -737,6 +740,7 @@ def contracts(name,covered):
                         entry_checks = 'userspath.options userspath.uptimeOptions userspath.uptimeSource'+parse
                         yield from standard_options(prefix,'Session listings',entry_checks,wait)
                         clock = ('userspath.uptimeSource userspath.uptimeWall userspath.uptimeArg userspath.liveClock '
+                                 'userspath.uptimeOrder userspath.uptimeProbe userspath.uptimeCount '
                                  'userspath.wallTime userspath.clock userspath.cvResult userspath.boottime '
                                  'userspath.bootSeconds userspath.showElapsed userspath.badElapsed ')
                         load = ('hostid.resolverFiles userspath.loadInput userspath.decimalEnd '
@@ -749,7 +753,8 @@ def contracts(name,covered):
                                   'userspath.reportFields userspath.reportLayout ')
                         for operation,checks in ((label,path),('named session file',scan+'userspath.uptime')):
                             yield ' '.join((*rest,operation)),'Session listings',(
-                                ('open',stamp+clock+load+decimal+bounds+report+fields+checks),('open',zone+load+pinned+'output.scheduledReplies'),
+                                ('open',stamp+clock+load+decimal+bounds+report+fields+checks),
+                                ('pass',zone_pins+load+confined+pinned+clock+live+checks+' output.scheduledReplies'),
                                 ('open',zone+clock+load+decimal+confined+report+checks+' file-results.write_all_sys_failure'),
                                 ('open',zone+load+bounds+confined+report+progress))
                         continue

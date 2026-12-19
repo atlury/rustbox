@@ -80,3 +80,44 @@ drop(_5) -> [return: bb9, unwind unreachable];
 goto -> bb11;
 goto -> bb11;
 return;
+
+rustbox_primitives localClock fn local_clock(_1: &rustbox_sys::primitives::Sys, _2: i64) -> i64 {
+_7 = local_zone(move _1) -> [return: bb1, unwind unreachable];
+_6 = &_7; _5 = TzRule::resolve_utc(move _6, copy _2) -> [return: bb2, unwind unreachable];
+_4 = copy (_5.0: i32); _3 = <i64 as From<i32>>::from(move _4) -> [return: bb3, unwind unreachable];
+_0 = core::num::<impl i64>::saturating_add(move _2, move _3) -> [return: bb4, unwind unreachable];
+drop(_5) -> [return: bb5, unwind unreachable];
+drop(_7) -> [return: bb6, unwind unreachable];
+return;
+
+rustbox_sys zoneFile fn primitives::<impl at crates/rustbox-sys/src/primitives.rs:153:1: 153:9>::zone_file(_1: &[u8]) -> Result<alloc::vec::Vec<u8>, i32> {
+_4 = core::slice::<impl [u8]>::strip_prefix::<[u8; 20]>(move _1, const b"/usr/share/zoneinfo/") -> [return: bb1, unwind unreachable];
+_3 = Option::<&[u8]>::ok_or::<i32>(move _4, const 13_i32) -> [return: bb2, unwind unreachable];
+_2 = <Result<&[u8], i32> as Try>::branch(move _3) -> [return: bb3, unwind unreachable];
+_5 = discriminant(_2); switchInt(move _5) -> [0: bb5, 1: bb6, otherwise: bb4];
+unreachable;
+_7 = copy ((_2 as Continue).0: &[u8]); _12 = const b"/usr/share/zoneinfo" as &[u8] (PointerCoercion(Unsize, Implicit)); _11 = pin_directory(move _12) -> [return: bb8, unwind unreachable];
+_6 = copy ((_2 as Break).0: core::result::Result<core::convert::Infallible, i32>); _0 = <Result<alloc::vec::Vec<u8>, i32> as FromResidual<Result<Infallible, i32>>>::from_residual(move _6) -> [return: bb7, unwind unreachable];
+goto -> bb29;
+_10 = Result::<Fd, alloc::string::String>::map_err::<i32, {closure@crates/rustbox-sys/src/primitives.rs:341:72: 341:75}>(move _11, const ZeroSized: {closure@crates/rustbox-sys/src/primitives.rs:341:72: 341:75}) -> [return: bb9, unwind unreachable];
+_9 = <Result<Fd, i32> as Try>::branch(move _10) -> [return: bb10, unwind unreachable];
+_13 = discriminant(_9); switchInt(move _13) -> [0: bb11, 1: bb12, otherwise: bb4];
+_15 = move ((_9 as Continue).0: Fd); _8 = move _15; _21 = &_8; _20 = rooted_reader(move _21, move _7) -> [return: bb14, unwind unreachable];
+_14 = copy ((_9 as Break).0: core::result::Result<core::convert::Infallible, i32>); _0 = <Result<alloc::vec::Vec<u8>, i32> as FromResidual<Result<Infallible, i32>>>::from_residual(move _14) -> [return: bb13, unwind unreachable];
+goto -> bb28;
+_19 = Result::<Option<stream::Reader>, alloc::string::String>::map_err::<i32, {closure@crates/rustbox-sys/src/primitives.rs:342:64: 342:67}>(move _20, const ZeroSized: {closure@crates/rustbox-sys/src/primitives.rs:342:64: 342:67}) -> [return: bb15, unwind unreachable];
+_18 = <Result<Option<stream::Reader>, i32> as Try>::branch(move _19) -> [return: bb16, unwind unreachable];
+_22 = discriminant(_18); switchInt(move _22) -> [0: bb17, 1: bb18, otherwise: bb4];
+_24 = move ((_18 as Continue).0: core::option::Option<stream::Reader>); _17 = Option::<stream::Reader>::ok_or::<i32>(move _24, const 2_i32) -> [return: bb20, unwind unreachable];
+_23 = copy ((_18 as Break).0: core::result::Result<core::convert::Infallible, i32>); _0 = <Result<alloc::vec::Vec<u8>, i32> as FromResidual<Result<Infallible, i32>>>::from_residual(move _23) -> [return: bb19, unwind unreachable];
+goto -> bb27;
+_16 = <Result<stream::Reader, i32> as Try>::branch(move _17) -> [return: bb21, unwind unreachable];
+_25 = discriminant(_16); switchInt(move _25) -> [0: bb22, 1: bb23, otherwise: bb4];
+_27 = move ((_16 as Continue).0: stream::Reader); _0 = read_contents(move _27) -> [return: bb25, unwind unreachable];
+_26 = copy ((_16 as Break).0: core::result::Result<core::convert::Infallible, i32>); _0 = <Result<alloc::vec::Vec<u8>, i32> as FromResidual<Result<Infallible, i32>>>::from_residual(move _26) -> [return: bb24, unwind unreachable];
+goto -> bb27;
+drop(_8) -> [return: bb26, unwind unreachable];
+goto -> bb29;
+drop(_8) -> [return: bb28, unwind unreachable];
+goto -> bb29;
+return;

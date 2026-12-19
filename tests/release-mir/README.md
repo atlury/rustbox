@@ -2628,8 +2628,15 @@ magnitude cannot exceed 604,799 seconds. Both signs and the extra
 3,600 seconds for an implicit daylight offset fit a signed 32-bit value.
 This proof does not establish historical transition selection.
 
-Both architectures check [12 theorems](ZonePath.lean.in) and reject
-36 mutations. These include admitting a FIFO, accepting failed metadata,
+The local clock path resolves the selected zone at the sampled second
+and adds the offset with saturation. For a named file the graph checks
+the zone directory prefix and follows the pinned directory to a rooted
+reader. That reader checks the type on the same descriptor it reopens.
+Missing inputs, failed metadata and special files cannot reach that open.
+These checks assume the kernel resolves names relative to the pinned root.
+
+Both architectures check [15 theorems](ZonePath.lean.in) and reject
+45 mutations. These include admitting a FIFO, accepting failed metadata,
 switching the two modes, losing either buffer release, bypassing
 individual field checks and substituting the offset bound at a transition.
 The check assumes
@@ -2799,12 +2806,21 @@ For `n` successful rows the trace has `6n + 1` events including iterator
 advances and completion. This assumes a finite iterator, returning writes
 and valid host slices. The guest checks the bytes within failed fields.
 
-The [73 theorems](UsersPath.lean.in) include preservation of duplicate
+After a successful wall clock sample, `uptime` selects local time, reads
+and parses load, samples the boot clock only in live mode, then opens the
+database. The proof checks the exits at each load and database failure.
+For successful file reads it composes those events with independent
+descriptor pins. The count projection follows the non-boot branch through
+the PID test and increment. Induction counts eligible visits with a separate
+probe reply per record, assuming the count fits in 64 bits. Boot records
+affect elapsed time separately. This model does not decode zone files.
+
+The [77 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 184 individual changes, including incorrect
+the loop. Each target rejects 191 individual changes, including incorrect
 record selection, continuing past each failed report field, swapped
 fields, incorrect divisors, wrong padding, missing line feeds, wrong
 clock IDs, reading a timestamp after failure, accepting another

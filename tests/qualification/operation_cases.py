@@ -79,7 +79,10 @@ for fmt in 'base32 base32hex base64 base64url base16 base2lsbf base2msbf z85 bas
             entry,*rest = (route+applet).split()
             for op in ('encode','decode'):
                 partial.add((entry,' '.join((*rest,fmt,op))))
+race_only = set()
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
+    for op in ('local time input','live session count','named session file'):
+        race_only.add(tuple((prefix+'uptime '+op).split(' ',1)))
     for op in ('who live sessions','who -m live sessions','who am i',
                'who -u idle time','who -su short listing',
                'pinky -fq short listing','pinky -fw remote listing','pinky -fi local listing','pinky -lfws selected users',
@@ -195,6 +198,8 @@ partial.update((name,'preserve symlink ownership and times') for name in ('cp','
 partial.update(('mv',op) for op in ('non-directory rename on one mount',
                                     'directory rename on one mount','regular files on mixed mounts',
                                     'directories on mixed mounts','--exchange'))
+if len(race_only)!=12 or not race_only<=partial:
+    sys.exit('missing uptime race reviews')
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
@@ -205,7 +210,8 @@ if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
 for row in cases:
     for dimension in ('correctness','races','faults','deadlocks'):
         key = row['applet'],row['operation']
-        if row[dimension]!=('pass' if key in passed else 'open'):
+        accepted = key in passed or (dimension=='races' and key in race_only)
+        if row[dimension]!=('pass' if accepted else 'open'):
             sys.exit('unexpected scope decision '+row['applet']+' '+dimension)
 reject('unaccounted family names',operations.families,names-{'objdump'})
 with TemporaryDirectory() as tmp:
@@ -247,11 +253,13 @@ with TemporaryDirectory() as tmp:
     controls.extend(('sanepath',claim) for claim in 'stty termState termios characters finished settings windows updates readOnly speed baudIndex'.split())
     controls.extend(('terminalpath',claim) for claim in (
         'console bytes clearCLI resetCLI resetFinish isolation stopped bound atomicSize rawState setTerm').split())
-    controls.extend(('zonepath',claim) for claim in ('accountInputs','configBytes','hourLimits','offsetFields','offsetBound'))
+    controls.extend(('zonepath',claim) for claim in (
+        'accountInputs configBytes hourLimits offsetFields offsetBound localClock zoneFile rootedReader').split())
     controls.extend(('loadpath',claim) for claim in (
         'scan decimalPoint progress outputBound wholeDigit scaleDigit firstTwo truncate').split())
     controls.extend(('whorow',claim) for claim in 'flag selector needsIdle row col trimStep trimEnd trimProgress'.split())
     controls.extend(('userspath',claim) for claim in (
+        'uptimeOrder uptimePins uptimeProbe uptimeCount '
         'report reportNext reportStop reportProgress '
         'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '
         'whoOptions whoQuick whoCount whoSelection whoIdle pinkyIdle countLayout countSelection countProbe countOrder countBound '

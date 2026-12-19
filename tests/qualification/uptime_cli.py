@@ -2,7 +2,7 @@
 from pathlib import Path
 from contextlib import ExitStack
 import hashlib,os,re,stat,struct,subprocess,time
-import boundary
+import boundary,zone_cli
 from standard_cli import fail_call
 
 
@@ -112,7 +112,68 @@ def check(stage,workspace,files,snapshot,record,env):
             with ExitStack() as stack:
                 load = boundary.private_proc(stack)/'loadavg'
                 load_cases(load,cmd,env,arch,i,record,snapshot,before)
+                replacement_cases(cmd,env,load,db,boot,user,report)
                 clock_cases(fixture,cmd,env,load,db,boot,full,report)
+
+
+def replacement_cases(cmd,env,load,db,boot,user,report):
+    # Each input is pinned separately. Pause a reader at the selected open,
+    # replace all three paths, and finish a second invocation before resuming.
+    local = Path('/etc/localtime')
+    zone = Path('/usr/share/zoneinfo/Rustbox')
+    zone.parent.mkdir(parents=True,exist_ok=True)
+    offsets = 19800,-21600
+    averages = b'0.01 1.20 4.50',b'9.99 8.76 5.43'
+    now = int(time.time())
+    starts = now-90000,now-60
+    def clocks():
+        return int(time.time()),int(time.clock_gettime(time.CLOCK_BOOTTIME))
+    for named in (False,True):
+        args = cmd+([db] if named else [])
+        for label,gate in (('local',0),('zone',0),('load',1),('db',2)):
+            paths = (zone if label=='zone' else local,load,db)
+            settings = {k:v for k,v in env.items() if k!='TZ'}
+            if label=='zone':
+                settings['TZ'] = 'Rustbox'
+            with ExitStack() as stack:
+                # The peer sees a live PID. Reap it before the paused reader
+                # can inspect either database. Archives ignore PID liveness.
+                child = stack.enter_context(subprocess.Popen(['/bin/busybox','sleep','30']))
+                stack.callback(child.kill)
+                session = bytearray(user)
+                struct.pack_into('<i',session,4,child.pid)
+                old = (zone_cli.zone(offsets[0]),averages[0],boot(starts[0])+user+session)
+                new = (zone_cli.zone(offsets[1]),averages[1],boot(starts[1])+user*2+session)
+                for path,data in zip(paths,old,strict=True):
+                    stack.enter_context(boundary.input_fixture(path,data))
+                t0,u0 = clocks()
+                with boundary.pinned(args,settings,paths[gate]) as (held,task):
+                    t1,_ = clocks()
+                    for path,data in zip(paths,new,strict=True):
+                        tmp = path.with_suffix('.new')
+                        tmp.write_bytes(data)
+                        tmp.replace(path)
+                    identity = [path.stat().st_ino for path in paths]
+                    t2,_ = clocks()
+                    peer = subprocess.run(args,env=settings,capture_output=True,timeout=4)
+                    t3,_ = clocks()
+                    ok = task.poll() is None and child.poll() is None and held.read()==old[gate]
+                    child.kill()
+                    child.wait(timeout=2)
+                    held.close()
+                    out,err = task.communicate()
+                _,u1 = clocks()
+                if not (0<=t3-t0<=10 and 0<=u1-u0<=10):
+                    raise ValueError('unstable guest clock')
+                def expected(lo,hi,z,l,s,alive):
+                    suffix = b',  load average: '+averages[l].replace(b' ',b', ')+b'\n'
+                    return {output(t+offsets[z],t-starts[s] if named else up,s+1+int(named or alive))+suffix
+                            for t in range(lo,hi+1) for up in range(u0,u1+1)}
+                ok &= task.returncode==0 and not err and out in expected(t0,t1,0,int(gate<1),int(gate<2),False)
+                ok &= peer.returncode==0 and not peer.stderr and peer.stdout in expected(t2,t3,1,1,1,True)
+                ok &= identity==[path.stat().st_ino for path in paths] and new==tuple(p.read_bytes() for p in paths)
+            report(('named-' if named else 'live-')+label+'-replace-pid',ok,
+                   (task.returncode,out,err,peer.returncode,peer.stdout,peer.stderr))
 
 
 def load_cases(load,cmd,env,arch,i,record,snapshot,before):

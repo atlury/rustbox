@@ -230,9 +230,11 @@ def uptime_paths(c):
     show, = re.findall(r'Ge\(move _3, const (\d+)_i64\)',c['showElapsed'][0][1])
     bad, = re.findall(r'Lt\(copy _2, const (\d+)_i64\)',c['badElapsed'][0][0])
     require('optional_regular(const "/proc/loadavg")' in code[32][-1],True)
+    require('_36 = local_clock(move _37, move _175)' in code[29][-1],True)
+    require('hms_utc(move _36)' in code[64][-1],True)
     require('parse_proc_loadavg(move _48)' in code[38][-1],True)
     require('uptime: invalid /proc/loadavg' in code[39][-1],True)
-    require(all('::from_residual(' in code[i][-1] for i in (36,43)),True)
+    require(all('::from_residual(' in code[i][-1] for i in (36,43,54,61)),True)
     require(all('::None;' in load[i][0] for i in (48,60)),True)
     require(load[3][1],'_9 = PtrMetadata(copy _1);')
     require(load[55][0],'_57 = copy _3;')
@@ -258,7 +260,7 @@ def uptime_paths(c):
     require('((*_1).1: &mut core::option::Option<i64>)' in row[4][0],True)
     require(row[4][1],'(*_13) = move _7;')
     require('::user_session(' in row[6][-1],True)
-    require(row[8][-2],'(*_14) = Add(copy (*_15), const 1_usize);')
+    increment, = re.findall(r'\(\*_14\) = Add\(copy \(\*_15\), const (\d+)_usize\);',row[8][-2])
     return dict(
         upOptions=options(code),seconds=('_sec','_nsec')[int(field)],show=show,bad=bad,
         wall=project(code,{22:'denied',28:'failed'},{23:'clock',29:'localTime'},20,
@@ -271,6 +273,9 @@ def uptime_paths(c):
                        {123:'[.error]',127:'[.error]',128:'[.done]'}),
         loads=project(code,{34:'failed',41:'bad'},{32:'read',38:'parse'},32,
                       {36:'[.error]',43:'[.error]',42:'[.next]'}),
+        sources=project(code,{22:0,28:0,34:'failed',41:'bad',42:'live',52:'denied',53:'present',59:'broken'},
+                        {29:'localTime',32:'read',38:'parse',45:'clock',50:'openDb',57:'visit'},20,
+                        {36:'[.error]',43:'[.error]',54:'[.error]',61:'[.error]',64:'[.next]'}),
         within='<' if comparison=='Lt' else '≤',
         delimiter=project(load,{55:'more'},{},55,{56:'[.read]',61:'[]'}),
         fraction=project(load,{47:('empty',0,1),49:'one',55:'more',58:'space'},{50:'scale'},47,
@@ -279,6 +284,7 @@ def uptime_paths(c):
                            {66:'[.error]',71:'[.error]',70:'[.next]'}),
         operand=project(code,{14:('zero',0,1),16:'one'},{17:'file',18:'live'},14,{15:'[.error]',20:'[]'}),
         initial=project(code,{42:'live'},{45:'clock',46:'absent'},42,{50:'[.openDb]'}),
+        increment=increment,
         boot=project(row,{0:'live',1:('boot',2,0),2:'positive',7:'active'},{3:'subtract',4:'save',8:'count'}))
 
 
@@ -371,6 +377,7 @@ def extract(c):
         dumpFd=fd,
         probe=project(probe,{0:0,3:('success',0,1)},{4:'found'},0,{6:reply}),
         choose=visitor(collect),quickVisit=visitor('render mine same active first'),
+        upVisit=visitor('visitBoot live false false active'),
         source=project(p,{14:('zero',0,1),16:('one',1,2)},{17:'file',18:'live'},14,
                        {15:'[.error]',20:'[.openDb]'}),
         scan=project(p,{22:('opened',0,1),26:'present',29:('complete',0,1)},
@@ -552,6 +559,10 @@ changes = (
     ('uptime',125,'bb126','bb128','finish false true = [.write,.unknown,.error]'),
     ('uptime',125,'bb128','bb126','finish false false = [.write,.done]'),
     ('uptime',34,'1: bb36','1: bb35','loads true false = [.read,.error]'),
+    ('uptime',28,'0: bb29','0: bb32','sources false false true true true false = [.localTime,.read,.parse,.clock,.openDb,.error]'),
+    ('uptime',52,'1: bb54','1: bb53','sources false false false true true false = [.localTime,.read,.parse,.openDb,.error]'),
+    ('uptime',53,'1: bb57','1: bb56','sources false false false false true true = [.localTime,.read,.parse,.openDb,.visit,.error]'),
+    ('uptime',53,'0: bb56','0: bb57','sources false false true false false false = [.localTime,.read,.parse,.clock,.openDb,.next]'),
     ('uptime',41,'1: bb43','1: bb42','loads false true = [.read,.parse,.error]'),
     ('loadavg',47,'bb48','bb49','fraction true false false false = [.error]'),
     ('loadavg',49,'bb50','bb51','fraction false true false false = [.scale,.next]'),
@@ -571,6 +582,9 @@ changes = (
     ('uptimeArg',2,'bb6','bb3','visitBoot false true false false = []'),
     ('uptimeArg',7,'bb9','bb8','visitBoot true false false false = []'),
     ('uptime',59,'bb61','bb60','uptimeResult true = [.error]'),
+    ('uptimeArg',(8,-2),'1_usize','2_usize','increment = 1'),
+    ('filterSession',9,'bb15','bb12','upVisit true true false false false = [.probe]'),
+    ('filterSession',7,'bb10','bb9','upVisit true true false true true = [.probe,.error]'),
     ('session',6,'bb7','bb8','probe false 5 = [.error]'),
     ('session',6,'bb8','bb7','probe false 1 = [.found]'),
     ('session',6,'bb9','bb8','probe false 3 = [.absent]'),

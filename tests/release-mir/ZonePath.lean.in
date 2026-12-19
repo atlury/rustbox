@@ -3,6 +3,7 @@ namespace Checked
 
 inductive Event where
   | take | useBytes | release
+  | zone | resolve | add
   | stat | error | check | openFile | zoneRoot | pin | read | env | localFile | decode | utc
   deriving DecidableEq
 
@@ -22,6 +23,17 @@ def lifetime (env failed : Bool) : List Event := @lifetime@
 def date (env failed : Bool) : List Event := @date@
 def ports (env failed : Bool) : List Event := @ports@
 def common (env failed : Bool) : List Event := @common@
+def localTime : List Event := @local@
+def rooted (failed present badStat regular : Bool) : List Event := @rooted@
+def file (outside noDir failed missing : Bool) : List Event := @file@
+
+theorem localClock : localTime = [.zone,.resolve,.add] := by decide
+theorem rootedReader : ∀ failed present badStat regular, rooted failed present badStat regular =
+    if failed then [.pin,.error] else if !present then [.pin] else
+    [.pin,.stat,if badStat || !regular then .error else .openFile] := by decide
+theorem zoneFile : ∀ outside noDir failed missing, file outside noDir failed missing =
+    if outside then [.error] else if noDir then [.pin,.error] else
+    [.pin,.zoneRoot,if failed || missing then .error else .read] := by decide
 
 theorem regularInput : ∀ failed regular, admit failed regular =
     [.stat, if !failed && regular then .openFile else .error] := by decide

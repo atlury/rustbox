@@ -27,6 +27,19 @@ def extract(c):
     require('Operand::explicit(move _1)' in cfg[0][-1] and 'Operand::open_regular(move _4)' in cfg[1][-1],True)
     require('read_contents(move _8)' in cfg[5][-1] and '::from_residual(' in cfg[6][-1],True)
     require('::config_bytes(copy _1)' in c['timezone'][4][-1],True)
+    root = c['rootedReader']
+    require('rooted_pin(move _1, move _2)' in root[0][-1],True)
+    require('_13 = copy (_3.0: i32);' in root[8] and 'stat(move _13)' in root[8][-1],True)
+    require('const 61440_u32' in root[11][-2] and '32768: bb' in root[11][-1],True)
+    require(root[16][0],'_18 = &_3;')
+    require('reopen(move _18)' in root[16][-1],True)
+    zone = c['zoneFile']
+    require('b"/usr/share/zoneinfo/"' in zone[0][-1] and 'pin_directory(' in zone[5][-1],True)
+    require('rooted_reader(move _21, move _7)' in zone[11][-1] and 'read_contents(move _27)' in zone[22][-1],True)
+    clock = c['localClock']
+    require('local_zone(move _1)' in clock[0][-1] and '::resolve_utc(move _6, copy _2)' in clock[1][-1],True)
+    require(clock[2][0],'_4 = copy (_5.0: i32);')
+    require('saturating_add(move _2, move _3)' in clock[3][-1],True)
     # The environment value and the loaded file bytes have independent lifetimes.
     date = c['dateZone']
     require(date[3][0],'_11 = &(*_1);')
@@ -46,6 +59,11 @@ def extract(c):
         n, = re.findall(r'const (\d+)_i32',hms[pc][i])
         return n
     return dict(stdLimit=limit('posix',9),dstLimit=limit('posix',26),ruleLimit=limit('slash',4),
+        local=project(clock,{},{0:'zone',1:'resolve',3:'add'}),
+        rooted=project(root,{2:'failed',4:'present',10:'badStat',11:('regular',32768,0)},
+                       {0:'pin',5:'error',8:'stat',12:'error',15:'error',16:'openFile'}),
+        file=project(zone,{3:'outside',10:'noDir',16:'failed',21:'missing'},
+                     {5:'pin',6:'error',11:'zoneRoot',12:'error',18:'error',22:'read',23:'error'}),
         magnitude=project(hms,{36:'h > limit',38:'m > '+constant(38,1),40:'s > '+constant(40,1)},
                           {},35,{42:'none',43:f'some (h*{constant(43,0)} + m*{constant(43,1)} + s)'}),
         config=mode('configReader'),stream=mode('streamReader'),
@@ -70,7 +88,10 @@ account_sites = (('pinky',35),('pinky',115),('who',120),('who',126),
 def validate(arch,files,out):
     files = [p for p in files if p.name.startswith(('rustbox_sys-','rustbox_primitive_core-')) or
              p.name.startswith('rustbox_primitives-') and 'fn load_current_tz(' in p.read_text()]
-    code,hits = group(files,None,'ZonePath',6,__name__)
+    code,hits = group(files,None,'ZonePath',8,__name__)
+    rooted,links = group(files,arch,'Platform',1,__name__,{'rootedReader'}.__contains__)
+    code.update(rooted)
+    hits.update(links)
     clock,_ = group(files,None,'TimeTools',3,__name__,{'hms','posix','slash'}.__contains__)
     code.update(clock)
     for title,name in [('FileBindings','timezone'),('TextStreams','tz'),('Volumes','zone'),('TimeTools','localeLoad')]:
@@ -81,7 +102,16 @@ def validate(arch,files,out):
         group_arch = arch if title=='FileOps' else None
         callers,_ = group(files,group_arch,title,len(names),__name__,names.__contains__)
         code.update(callers)
-    verify(arch,out,'ZonePath',code,hits,extract,'regularInput',(
+    verify(arch,out,'ZonePath',code,hits,extract,'localClock',(
+        ('localClock',0,'bb1','bb3','localTime = [.zone,.resolve,.add]'),
+        ('zoneFile',3,'1: bb6','1: bb5','file true false false false = [.error]'),
+        ('zoneFile',10,'1: bb12','1: bb11','file false true false false = [.pin,.error]'),
+        ('zoneFile',16,'1: bb18','1: bb17','file false false true false = [.pin,.zoneRoot,.error]'),
+        ('zoneFile',21,'1: bb23','1: bb22','file false false false true = [.pin,.zoneRoot,.error]'),
+        ('rootedReader',4,'0: bb7','0: bb8','rooted false false false true = [.pin]'),
+        ('rootedReader',10,'1: bb12','1: bb11','rooted false true true true = [.pin,.stat,.error]'),
+        ('rootedReader',11,'bb14','bb16','rooted false true false false = [.pin,.stat,.error]'),
+        ('rootedReader',11,'bb16','bb14','rooted false true false true = [.pin,.stat,.openFile]'),
         ('posix',9,'24_u8','25_u8','stdLimit = 24'),
         ('posix',26,'24_u8','25_u8','dstLimit = 24'),
         ('slash',4,'167_u8','24_u8','ruleLimit = 167'),
@@ -106,5 +136,5 @@ def validate(arch,files,out):
         ('dateZone',8,'bb12','bb9','date false true = [.localFile,.utc]'),
         ('zone',7,'bb11','bb8','ports false true = [.localFile,.utc]'),
         ('tz',7,'bb11','bb8','common false true = [.localFile,.utc]')))
-    # The value checker owns both constant-argument delegates.
-    return {k:v for k,v in hits.items() if v[1] not in ('streamReader','configReader')}
+    # Preserve ownership by the value, call chain and platform checkers.
+    return {k:v for k,v in hits.items() if v[1] in ('inputKind','regularInput','dateZone','configBytes')}
