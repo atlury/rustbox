@@ -2200,7 +2200,7 @@ verification behavior open.
 ## Console tools and dispatch
 
 The [reader](consoletools.py) checks 76 graphs, 140 promoted constants,
-6,839 blocks on ARM64 and 6,841 on x86_64 with one variant graph.
+6,842 blocks on ARM64 and 6,844 on x86_64 with one variant graph.
 It checks utmp field offsets and follows wc counters into the output
 column order. The [local claims](ConsoleTools.lean.in) include set ranges,
 checksum block counts, buffer consumption and dispatch. An earlier run rejected 75
@@ -3755,7 +3755,7 @@ case folding and up to three unrolled continuation steps to the checked
 graphs is reviewed manually.
 
 [RevPath](rev_path.py) projects option, operand, refill, delimiter and
-write branches. Its [20 claims](RevPath.lean.in) include reversal of
+write branches. Its [22 claims](RevPath.lean.in) include reversal of
 any list of cells by reversing within cells and then reversing the record.
 The read model takes a record renderer as a parameter. For any split
 into nonempty delimiter-free chunks and terminated records, successful
@@ -3764,7 +3764,17 @@ failure the output is a prefix and no later operand runs. Connecting
 those transitions to the buffer operations and using the cell partition
 as input to reversal are manual steps. See the [installed checks and
 assumptions](../qualification/README.md#record-reversal). Each target
-rejected 20 scanner changes and 28 record handling changes.
+rejected 20 scanner changes and 33 record handling changes.
+
+The shared record reader starts with EOF clear. A zero-byte refill
+sets the flag before returning the final fragment, if any. On later
+calls the reader clears the destination and returns false without
+checking the buffer or reading the descriptor. The projection checks
+the constructor, flag load and store, return value and branch order.
+At `1ff601f7` the next call would reenter the refill path in both
+[terminal cases](../qualification/README.md#terminal-eof). At `ed2301d8`
+the new branch covers both cases. This preserves the read model's
+assumption that a reader stops at the first EOF.
 
 ## Column layout
 

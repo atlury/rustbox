@@ -432,7 +432,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The `85a9252b` review checked 668 distinct references and rejected 1,428 incomplete reviews.
+The `7b140ddd` review checked 668 distinct references and rejected 1,428 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -464,7 +464,10 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-At `85a9252b`, 1,032 contracts across 105 names pass all four checks.
+The `7b140ddd` report counted 1,032 passes across 105 names. These
+historical counts precede the [terminal EOF](#terminal-eof) regression.
+That test reopens `rev`, leaving 27 inventories from the report without
+known failures. Recheck the complete candidate before counting the fix.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -490,7 +493,7 @@ information requests. [Uptime options](#uptime) add 14 beyond direct help and ve
 [Sleep waits](#sleep-waits) add four contracts for normalized durations.
 [Hostname](#hostname) adds 22 contracts beyond direct help and version.
 [Configuration queries](#configuration-queries) add 110 beyond those two requests for `getconf`.
-Twenty-eight names have complete scoped inventories. Five multicall names
+That report counted 28 complete scoped inventories. Five multicall names
 account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
 21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering,
@@ -770,6 +773,36 @@ assume a fixed process environment, Linux descriptor semantics, stable
 opened contents, independent streams and sufficient memory for representable
 buffers. Input is finite, the first EOF ends that operand, scheduling is
 fair, interruptions are finite and I/O eventually returns or fails.
+
+### Terminal EOF
+
+A zero-byte read ends one record reader. A terminal stays usable after
+EOF. If a read returns zero after a fragment, return that fragment once
+without adding a delimiter. Every later call on that reader must return
+no record without touching the descriptor. A separately opened operand
+can still consume a later request.
+
+Run `--record-eof` in the [guest](records_cli.py). Queue a fragment,
+a canonical terminal EOF and a distinct next line before launching
+the applet. Require the exact output, exit status, diagnostic and file
+state. Read back the untouched next line from the terminal after exit.
+The serial `paste -s - -` control gives that line to a new reader.
+Parallel `paste` shares the reader for repeated standard input and keeps
+exhausted columns empty while another column supplies rows. Further
+EOF markers let the broken reader exit. A timeout cannot pass this test.
+
+The [reader](primitive_cases.py) requires 114 results per installation
+including each dispatcher route. These cover `paste`, `uniq`, `sort`
+(including merge), `shuf`, `fmt`, `cut`, `comm`, `join`, `numfmt`, `nl`,
+`csplit`, `dircolors`, `rev`, `column`, `xxd`, `uuidparse` and checksum file
+input for `cksum`, `b2sum`, `md5sum`, `sha1sum`, `sha224sum`, `sha256sum`,
+`sha384sum` and `sha512sum`. The account reader in [logname](#audit-uid-lookup)
+requires a regular file. All 1,008 of its cases passed separately.
+
+Each of `85a9252b`, `7b140ddd`, `82546768` and `1ff601f7` failed 448
+cases and passed eight complete-line controls. Both runs at `ed2301d8`
+matched on all 456 cases. This checks one shared input boundary.
+Other operations remain subject to their own reviews.
 
 ### Column layout
 
