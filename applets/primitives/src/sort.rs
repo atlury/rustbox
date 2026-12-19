@@ -319,15 +319,21 @@ fn sort(args: &[&[u8]]) -> Result<(), String> {
             buf: Vec::with_capacity(32768),
             delim,
         };
+        // A direct merge can refill from its own output. Keep the same
+        // identity rule when the number of inputs forces a scratch merge.
+        let open = |file: &stream::Operand| {
+            if merge_only && name.is_none() {
+                super::filter_input(file)
+            } else {
+                file.open()
+            }
+        };
         if merge_only && files.len() <= MERGE_FANIN {
-            let opened = files
-                .iter()
-                .map(stream::Operand::open)
-                .collect::<Result<Vec<_>, _>>()?;
+            let opened = files.iter().map(open).collect::<Result<Vec<_>, _>>()?;
             return merge_k(opened, &order, &mut output);
         }
         for f in files {
-            let mut input = Records::new(f.open()?);
+            let mut input = Records::new(open(&f)?);
             let mut line = Vec::new();
             if merge_only {
                 let start = offset;

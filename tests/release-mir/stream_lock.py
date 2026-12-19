@@ -1,4 +1,4 @@
-"""Follow the stream output lock mode and propagate contention before staging."""
+"""Check stream output locking and the input guard for sort merges."""
 import re
 from compose import require
 from launch_path import group,project,verify
@@ -8,7 +8,12 @@ def extract(c):
     def mode(name):
         value, = re.findall(r'sorted::<.*>\(move _\d+, const (\d+)_i32,',c[name][1][-1])
         return value
+    m = c['useScratch']
     return dict(
+        guard=project(c['mergeInput'],{0:'merge',2:'stdout'},{},0,{3:'true',4:'false'}),
+        direct=project(m,{4:'merge',6:'small'},{},4,{7:'true',19:'false'}),
+        collected=project(m,{12:'failed'},{},9,{14:'true',15:'false'}),
+        opened=project(m,{26:'failed'},{},23,{27:'true',28:'false'}),
         sort=mode('sortOutput'),uniq=mode('filterOutput'),
         attempt=project(c['lockDirectory'],{2:('acquired',0,1),5:('interrupted',4,11)}, {},2,
                         {3:'.stage',6:'.fail',1:'.retry'}),
@@ -27,7 +32,28 @@ def validate(arch,files,out):
                          ('lockDir',10,'::from_residual('),('sorted',16,'::from_residual('),
                          ('sorted',18,'rewrite::prepare_output(')]:
         require(part in ' '.join(c[name][pc]),True)
+    app, = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn sort::run(' in p.read_text()]
+    for title,names in [('OrderTools',{'sort','useScratch'}),('MergeInput',{'mergeInput'})]:
+        parts,_ = group([app],None,title,len(names),__name__,names.__contains__)
+        c.update(parts)
+    for name,pc,part in [('sort',149,'merge_only: copy _134, name: copy _135'),
+                         ('useScratch',4,'merge_only: copy _198, name: copy _199'),
+                         ('useScratch',6,'Le(move _19, const 32_usize)'),
+                         ('useScratch',9,'(move _24, copy _16)'),('useScratch',10,'::collect::'),
+                         ('useScratch',14,'merge_k::<Reader>'),('useScratch',15,'::from_residual('),
+                         ('useScratch',23,'_41 = &_16'),('useScratch',27,'Records::new('),
+                         ('useScratch',28,'::from_residual('),('mergeInput',1,'::is_none('),
+                         ('mergeInput',3,'filter_input(move _2)'),('mergeInput',4,'Operand::open(move _2)')]:
+        require(part in ' '.join(c[name][pc]),True)
     verify(arch,out,'Pipeline',c,{},extract,'flags',[
+        ('mergeInput',0,'bb1','bb4','guard true true = true'),
+        ('mergeInput',0,'bb4','bb1','guard false true = false'),
+        ('mergeInput',2,'bb3','bb4','guard true true = true'),
+        ('mergeInput',2,'bb4','bb3','guard true false = false'),
+        ('useScratch',4,'bb19','bb5','direct false true = false'),
+        ('useScratch',6,'bb18','bb7','direct true false = false'),
+        ('useScratch',12,'bb15','bb14','proceed true true = false'),
+        ('useScratch',26,'bb28','bb27','proceed false true = false'),
         ('sortOutput',1,'const 6_i32','const 2_i32','contended true = .fail'),
         ('filterOutput',1,'const 6_i32','const 2_i32','contended false = .fail'),
         ('lockDirectory',2,'bb3','bb4','attempt true false = .stage'),

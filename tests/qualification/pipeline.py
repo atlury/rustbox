@@ -1,6 +1,6 @@
 """Reproduce a directory-lock cycle while a downstream reader waits for EOF."""
 from pathlib import Path
-import fcntl,hashlib,os,subprocess,time
+import fcntl,hashlib,os,resource,signal,subprocess,time
 import boundary
 
 
@@ -69,3 +69,37 @@ def check(stage,workspace,snapshot,record,env):
                     before['last'] = saved
                     record(up,f'{index}-{down}-retry',result==(0,b'',b'') and new[-1]==want and after==before,
                            (result,new[-1],after==before))
+        merge_aliases(command('sort'),index,workspace,snapshot,record,env)
+
+
+def merge_aliases(cmd,index,workspace,snapshot,record,env):
+    # Two full output buffers fit one input refill. Bound a broken self-append.
+    def limit():
+        signal.signal(signal.SIGXFSZ,signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE,(196608,196608))
+    for tag,args in [('stdin',['-m']),('link',['--merge','alias']),('second',['-m','empty','-']),
+                     ('nul',['-zm','src']),('wide',['-m']+['empty']*32+['src']),
+                     ('ordinary',['src']),('named',['-m','-o','src','src']),('separate',['-m','src'])]:
+        with workspace():
+            delim = b'\0' if tag=='nul' else b'\n'
+            data = b'a'*32767+delim+b'b'*32767+delim
+            src = Path('src')
+            src.write_bytes(data)
+            Path('empty').touch()
+            if tag=='link':
+                os.link(src,'alias')
+            target = Path('out') if tag=='separate' else src
+            target.touch()
+            before = snapshot()
+            with src.open('rb') as reader,target.open('ab') as sink:
+                p = subprocess.run(cmd+args,stdin=reader,stdout=sink,stderr=subprocess.PIPE,
+                                   env=env,timeout=8,preexec_fn=limit)
+                got = p.returncode,p.stderr,reader.tell()
+            after = snapshot()
+            if tag in ('ordinary','named','separate'):
+                saved,now = before.pop(str(target)),after.pop(str(target))
+                ok = (got==(0,b'',0) and now[-1]==(data*2 if tag=='ordinary' else data)
+                      and (now[0]!=saved[0])==(tag=='named') and now[1:5]==saved[1:5])
+            else:
+                ok = got==(2,b'input file is output file\n',0)
+            record('sort',f'{index}-merge-{tag}',ok and before==after,(got,src.stat().st_size,before==after))

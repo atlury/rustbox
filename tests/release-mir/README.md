@@ -3812,6 +3812,24 @@ blocking flag at either caller. The [publication checks](compose.py)
 still exercise 256 combinations through rename and cleanup. Downloads
 and image updates keep their previous blocking policy.
 
+## Merge output identity
+
+The [stream reader](stream_lock.py) follows both uses of the
+[merge opener](MergeInput.mir.in) in [OrderTools](OrderTools.mir.in).
+The direct path collects the open results before entering `merge_k`.
+The scratch path propagates each error before constructing a reader.
+Both use the [identity check](cat_path.py) for merges to stdout. The
+captured merge flag and output option are checked against the caller.
+
+The [five additional claims](Pipeline.lean.in) check guard selection,
+the two routes, error propagation and refusal before a merge could
+extend its own input. For a successful read, appending to another file
+adds no bytes to the unread suffix. This uses stable Linux file identity
+and the Rust iterator and `Result` contracts. Both architectures rejected
+eight additional changed decisions. The previous paths both opened
+operands directly and failed the alias refusal check. See the
+[installed cases](../qualification/README.md#merge-output-identity).
+
 ## Adjacent records
 
 The [reader](uniq_path.py) checks four `uniq` bodies in

@@ -543,6 +543,11 @@ for name,group in sorted(rows.items()):
         race += ' + exclusive output directory lock under contention'
         fault += ' + unchanged destination and no staging file on a busy directory'
         progress += ' + upstream writer returns while the reader holds the directory lock'
+    if name in ('sort','rustbox-text','rustbox-primitives'):
+        regular.append('sort permits staged in-place merges and ordinary append after EOF')
+        race += ' + merge inputs checked against stdout by device and inode'
+        fault += ' + sort rejects aliased merge output before changing that file'
+        progress += ' + merge cannot read records it appends to the same regular inode'
     if name in ('uniq','rustbox-text','rustbox-primitives'):
         regular.append('uniq compares byte keys and selects run members, counts and separators')
         race += ' + uniq reads the pinned input after replacement and publishes in place by rename'

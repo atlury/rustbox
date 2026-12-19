@@ -871,6 +871,37 @@ architectures. Check both commands in both positions directly, via
 
 These eight contracts cover contention before staging. See the [compiled checks](../release-mir/README.md#output-directory-contention).
 
+### Merge output identity
+
+For `sort -m` to stdout, reject a regular input with the same device
+and inode as stdout. This rule applies across the direct merge limit
+of 32 inputs. Larger merges stage the records first and could safely
+append once, but changing the number of files should not change the
+output identity rule. Ordinary sorting reads to EOF before writing.
+A named `-o` target uses a separate file and permits in-place merging.
+
+The [pipeline guest](pipeline.py) checks eight additional cases per
+route and installation. The four contracts cover output identity only.
+
+* **Correctness.** Check status 2 and the exact identity error for
+  redirected stdin, a hard link, a later operand, NUL records and 33
+  inputs. Check the bytes and inode for an ordinary append, a named
+  in-place merge and a distinct output.
+* **Races.** Compare live descriptors after opening the pinned input.
+  Assume stable descriptors, regular file identity from Linux and
+  cooperative storage without concurrent changes to the file contents.
+* **Faults.** Propagate open and identity errors. Reject the matching
+  file before reading it. Require an unchanged stdin position and
+  workspace after refusal.
+* **Deadlocks.** Two 32 KiB records fill one input buffer. A direct
+  merge can append both before its next refill. Require refusal before
+  writing. The guest limits file growth to three times the initial
+  size. Progress assumes finite input, fair scheduling and eventual
+  service or failure of opens, reads, writes and diagnostics.
+
+See the [compiled checks](../release-mir/README.md#merge-output-identity).
+Other sort operations remain open.
+
 ### Adjacent records
 
 Run `--uniq-operations` in the [guest](uniq_cli.py). Each installation

@@ -844,6 +844,12 @@ def contracts(name,covered):
                 lock = 'pipeline.flags pipeline.lock pipeline.beforeStage'
                 status = 'diagnosticstatus.runSort' if tool=='sort' else 'output.errorResult'
                 if tool=='sort':
+                    guard = ('pipeline.mergeGuard pipeline.mergeRoute pipeline.mergeOpen '
+                             'catpath.source catpath.descriptor catpath.identityCheck pipeline.refuseAlias')
+                    yield ' '.join((*args,'merge output identity')),'Merge output identity',(
+                        ('pass',guard+' '+status),('pass',guard),
+                        ('pass',guard+' '+status+' file-results.write_all_sys_failure'),
+                        ('pass',guard+' pipeline.noFeedback output.servicedWrite file-results.write_all_sys_bound'))
                     parser = 'optionsteps.defaultValue optionsteps.method optionsteps.reset'
                     yield ' '.join((*args,'check mode precedence')),'Bare option defaults',(
                         ('open',parser),('open',''),('open',parser+' '+status),('open','optionsteps.remaining'))

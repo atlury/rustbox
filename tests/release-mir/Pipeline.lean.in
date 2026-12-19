@@ -17,6 +17,10 @@ def contended (sort : Bool) : Action :=
     directory (attempt false false == .fail) |> fun r => publication (r == .fail)
   else .waitLock
 
+def guard (merge stdout : Bool) : Bool := @guard@
+def direct (merge small : Bool) : Bool := @direct@
+def proceed (batch failed : Bool) : Bool := if batch then @collected@ else @opened@
+
 theorem flags : ∀ sort, mode sort = 2 + 4 := by decide
 theorem lock : ∀ acquired interrupted, attempt acquired interrupted =
     if acquired then .stage else if interrupted then .retry else .fail := by decide
@@ -34,3 +38,19 @@ theorem progress (interrupts : Nat) : calls interrupts = interrupts + 1 := by
   induction interrupts with
   | zero => rfl
   | succ n ih => simp [calls, lock, ih, Nat.add_comm]
+
+theorem mergeGuard : ∀ m s, guard m s = (m && s) := by decide
+theorem mergeRoute : ∀ m small, direct m small = (m && small) := by decide
+theorem mergeOpen : ∀ batch failed, proceed batch failed = !failed := by decide
+
+-- An aliased destination would add the bytes just written to the unread
+-- suffix. Both opening paths must stop before a merge could do that.
+def accepts (small same : Bool) := proceed (direct true small) (guard true true && same)
+
+theorem refuseAlias : ∀ small same, accepts small same = !same := by decide
+
+theorem noFeedback (small same : Bool) (left consumed written : Nat)
+    (opened : accepts small same = true) (read : 0 < consumed) (fits : consumed ≤ left) :
+    left - consumed + (if same then written else 0) < left := by
+  rw [refuseAlias] at opened
+  cases same <;> simp_all <;> omega
