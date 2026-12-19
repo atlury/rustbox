@@ -871,6 +871,36 @@ architectures. Check both commands in both positions directly, via
 
 These eight contracts cover contention before staging. See the [compiled checks](../release-mir/README.md#output-directory-contention).
 
+### Merge stdin ownership
+
+In `sort -m`, all dash operands refer to one byte stream. Keep the
+first occurrence in its original position and preserve every named
+operand, including repeated names. Separate buffered readers can split
+a long record or consume a second terminal request after EOF. A local
+GNU sort 9.12 run with two dashes also split a 1 MiB record. Use the
+input bytes and the prescribed merge order as the reference.
+
+Run `--sort-operations` in the [guest](sort_cli.py). The four routes
+each have 14 cases per installation.
+
+* **Correctness.** Require complete records at 64 KiB and 1 MiB,
+  including a final fragment. Check LF and NUL, mixed operands, stable
+  ties, repeated names, 32 and 34 operands, ordinary sort and the
+  single-input rule for check mode.
+* **Races.** Only one reader may advance stdin. This assumes exclusive
+  access to its file position, stable input and distinct named streams.
+  The output descriptor check still applies after removing extra dashes.
+* **Faults.** Inject a failed read and an aliased regular output. Require
+  status 2, the expected diagnostic, no output and unchanged input
+  position and workspace. Check both input and output on success.
+* **Deadlocks.** Queue two terminal requests separated by EOF. Require
+  completion with the second request still available to the next caller.
+  Assume sorted finite merge inputs, sufficient memory and scratch
+  space, fair scheduling and eventual service or failure of external I/O.
+
+See the [compiled checks](../release-mir/README.md#merge-stdin-ownership).
+The full sort inventory remains open.
+
 ### Merge output identity
 
 For `sort -m` to stdout, reject a regular input with the same device

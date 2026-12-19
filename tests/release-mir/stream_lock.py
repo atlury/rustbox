@@ -10,6 +10,9 @@ def extract(c):
         return value
     m = c['useScratch']
     return dict(
+        normalize=project(c['sort'],{148:'merge'},{},148,{149:'true',151:'false'}),
+        fresh=re.fullmatch(r'_128 = const (true|false);',c['sort'][149][0])[1],
+        retain=project(c['mergeStdin'],{1:'named'},{},0,{2:'(true,available)',3:'(available,false)'}),
         guard=project(c['mergeInput'],{0:'merge',2:'stdout'},{},0,{3:'true',4:'false'}),
         direct=project(m,{4:'merge',6:'small'},{},4,{7:'true',19:'false'}),
         collected=project(m,{12:'failed'},{},9,{14:'true',15:'false'}),
@@ -33,10 +36,13 @@ def validate(arch,files,out):
                          ('sorted',18,'rewrite::prepare_output(')]:
         require(part in ' '.join(c[name][pc]),True)
     app, = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn sort::run(' in p.read_text()]
-    for title,names in [('OrderTools',{'sort','useScratch'}),('MergeInput',{'mergeInput'})]:
+    for title,names in [('OrderTools',{'sort','useScratch'}),('MergeInput',{'mergeInput','mergeStdin'})]:
         parts,_ = group([app],None,title,len(names),__name__,names.__contains__)
         c.update(parts)
-    for name,pc,part in [('sort',149,'merge_only: copy _134, name: copy _135'),
+    for name,pc,part in [('sort',152,'merge_only: copy _139, name: copy _140'),
+                         ('sort',149,'stdin_available: copy _132'),('sort',149,'::retain::'),
+                         ('mergeStdin',0,'::ne('),('mergeStdin',2,'_0 = const true'),
+                         ('mergeStdin',3,'::take::<bool>('),
                          ('useScratch',4,'merge_only: copy _198, name: copy _199'),
                          ('useScratch',6,'Le(move _19, const 32_usize)'),
                          ('useScratch',9,'(move _24, copy _16)'),('useScratch',10,'::collect::'),
@@ -46,6 +52,11 @@ def validate(arch,files,out):
                          ('mergeInput',3,'filter_input(move _2)'),('mergeInput',4,'Operand::open(move _2)')]:
         require(part in ' '.join(c[name][pc]),True)
     verify(arch,out,'Pipeline',c,{},extract,'flags',[
+        ('sort',148,'bb149','bb151','normalize true = true'),
+        ('sort',148,'bb151','bb149','normalize false = false'),
+        ('sort',(149,0),'true','false','fresh = true'),
+        ('mergeStdin',1,'bb3','bb2','retain false false = (false,false)'),
+        ('mergeStdin',1,'bb2','bb3','retain true false = (true,false)'),
         ('mergeInput',0,'bb1','bb4','guard true true = true'),
         ('mergeInput',0,'bb4','bb1','guard false true = false'),
         ('mergeInput',2,'bb3','bb4','guard true true = true'),

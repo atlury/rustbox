@@ -844,6 +844,12 @@ def contracts(name,covered):
                 lock = 'pipeline.flags pipeline.lock pipeline.beforeStage'
                 status = 'diagnosticstatus.runSort' if tool=='sort' else 'output.errorResult'
                 if tool=='sort':
+                    stdin = 'pipeline.mergeOnly pipeline.namedInputs pipeline.afterDash pipeline.oneReader'
+                    records = 'revpath.firstEOF revpath.afterEOF revpath.record revpath.refill'
+                    yield ' '.join((*args,'merge stdin ownership')),'Merge stdin ownership',(
+                        ('pass',stdin+' '+records),('pass',stdin+' '+records),
+                        ('pass',stdin+' '+records+' pipeline.mergeOpen file-results.reader_read'),
+                        ('pass',stdin+' '+records+' revpath.consumed revpath.received'))
                     guard = ('pipeline.mergeGuard pipeline.mergeRoute pipeline.mergeOpen '
                              'catpath.source catpath.descriptor catpath.identityCheck pipeline.refuseAlias')
                     yield ' '.join((*args,'merge output identity')),'Merge output identity',(

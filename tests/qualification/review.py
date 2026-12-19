@@ -544,6 +544,10 @@ for name,group in sorted(rows.items()):
         fault += ' + unchanged destination and no staging file on a busy directory'
         progress += ' + upstream writer returns while the reader holds the directory lock'
     if name in ('sort','rustbox-text','rustbox-primitives'):
+        regular.append('sort merges stdin once at its first position and preserves repeated named inputs')
+        race += ' + one buffered reader owns stdin across all merge operands'
+        fault += ' + duplicate dash operands cannot split a long input record'
+        progress += ' + terminal EOF ends the merge without consuming the next request'
         regular.append('sort permits staged in-place merges and ordinary append after EOF')
         race += ' + merge inputs checked against stdout by device and inode'
         fault += ' + sort rejects aliased merge output before changing that file'

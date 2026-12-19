@@ -208,6 +208,7 @@ for prefix in ('','rustbox-text ','rustbox-primitives ','rustbox-primitives rust
                '-D and --all-repeated','--group','group method precedence','-f and --skip-fields',
                '-s and --skip-chars','-w and --check-chars','-i and --ignore-case','mixed and repeated flags'):
         passed.add(tuple((prefix+'uniq '+op).split(' ',1)))
+    passed.add(tuple((prefix+'sort merge stdin ownership').split(' ',1)))
     passed.add(tuple((prefix+'sort merge output identity').split(' ',1)))
     partial.add(tuple((prefix+'sort check mode precedence').split(' ',1)))
     for tool in ('uniq','sort'):
@@ -261,8 +262,8 @@ if len(race_only)!=16 or not race_only<=partial:
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=2294 or not passed<=keys or {n for n,_ in keys}!=names
-        or counts(families,'passed')!=1362 or counts(families,'partial')!=len(partial)
+        or len(keys)!=len(cases) or len(keys)!=2298 or not passed<=keys or {n for n,_ in keys}!=names
+        or counts(families,'passed')!=1366 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
 for row in cases:

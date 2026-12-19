@@ -1,7 +1,14 @@
-rustbox_primitives mergeInput fn sort::{closure#1}::{closure#1}(_1: &{closure@applets/primitives/src/sort.rs:324:20: 324:44}, _2: &rustbox_sys::stream::Operand) -> core::result::Result<Reader, alloc::string::String> {
+rustbox_primitives mergeInput fn sort::{closure#2}::{closure#1}(_1: &{closure@applets/primitives/src/sort.rs:329:20: 329:44}, _2: &rustbox_sys::stream::Operand) -> core::result::Result<Reader, alloc::string::String> {
 _5 = no_retag copy ((*_1).0: &bool); _3 = copy (*_5); switchInt(move _3) -> [0: bb4, otherwise: bb1];
 _6 = no_retag copy ((*_1).1: &core::option::Option<&[u8]>); _4 = core::option::Option::<&[u8]>::is_none(move _6) -> [return: bb2, unwind unreachable];
 switchInt(move _4) -> [0: bb4, otherwise: bb3];
 _0 = filter_input(move _2) -> [return: bb5, unwind unreachable];
 _0 = rustbox_sys::stream::Operand::open(move _2) -> [return: bb5, unwind unreachable];
+return;
+
+rustbox_primitives mergeStdin fn sort::{closure#1}(_1: &mut {closure@applets/primitives/src/sort.rs:314:29: 314:36}, _2: &&[u8]) -> bool {
+_3 = copy (*_2); _5 = &_3; _4 = <&[u8] as PartialEq<&[u8; 1]>>::ne(move _5, const sort::sort::{closure#1}::promoted[0]) -> [return: bb1, unwind unreachable];
+switchInt(move _4) -> [0: bb3, otherwise: bb2];
+_0 = const true; goto -> bb4;
+_6 = no_retag copy ((*_1).0: &mut bool); _0 = core::mem::take::<bool>(move _6) -> [return: bb4, unwind unreachable];
 return;

@@ -3812,6 +3812,24 @@ blocking flag at either caller. The [publication checks](compose.py)
 still exercise 256 combinations through rename and cleanup. Downloads
 and image updates keep their previous blocking policy.
 
+## Merge stdin ownership
+
+The [reader](stream_lock.py) checks the merge flag, the initial Boolean,
+the call to `retain` before output preparation and the
+[predicate](MergeInput.mir.in). [OrderConstants](OrderConstants.in)
+binds the comparison to a single dash. Assume that `Vec::retain` tests
+each item once in order and that taking a Boolean returns the old value
+and clears it.
+
+The [four claims](Pipeline.lean.in) project the merge-only branch and
+show by induction that a named prefix survives, the first dash stays
+in position, and the suffix keeps all named operands in order. With
+no dash the list is unchanged. Both targets rejected five additional
+changes. The previous path passed every operand through to the readers,
+violating the single-reader condition. The [guest](../qualification/README.md#merge-stdin-ownership)
+checks record boundaries, terminal EOF and equal keys on opposite
+sides of the first dash.
+
 ## Merge output identity
 
 The [stream reader](stream_lock.py) follows both uses of the

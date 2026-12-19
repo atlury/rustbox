@@ -99,6 +99,12 @@ if sys.argv[2:]==['--bare-defaults']:
     print('BARE_DEFAULTS',len(seen),failed)
     sys.exit(int(failed!=0))
 
+if sys.argv[2:]==['--sort-operations']:
+    import sort_cli
+    sort_cli.check(stage,workspace,snapshot,record,env)
+    print('SORT_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--stream-locks']:
     import pipeline
     pipeline.check(stage,workspace,snapshot,record,env)

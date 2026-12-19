@@ -17,6 +17,9 @@ def contended (sort : Bool) : Action :=
     directory (attempt false false == .fail) |> fun r => publication (r == .fail)
   else .waitLock
 
+def normalize (merge : Bool) : Bool := @normalize@
+def fresh : Bool := @fresh@
+def retain (named available : Bool) : Bool × Bool := @retain@
 def guard (merge stdout : Bool) : Bool := @guard@
 def direct (merge small : Bool) : Bool := @direct@
 def proceed (batch failed : Bool) : Bool := if batch then @collected@ else @opened@
@@ -54,3 +57,29 @@ theorem noFeedback (small same : Bool) (left consumed written : Nat)
     left - consumed + (if same then written else 0) < left := by
   rw [refuseAlias] at opened
   cases same <;> simp_all <;> omega
+
+-- A named operand keeps its position. None denotes a dash.
+def inputs {α : Type} (available : Bool) : List (Option α) → List (Option α)
+  | [] => []
+  | x::xs =>
+    let (keep,next) := retain x.isSome available
+    if keep then x :: inputs next xs else inputs next xs
+
+theorem mergeOnly : (∀ m, normalize m = m) ∧ fresh = true := by decide
+
+theorem namedInputs {α : Type} (xs : List α) :
+    inputs fresh (xs.map some) = xs.map some := by
+  induction xs <;> simp_all [inputs, retain, fresh]
+
+theorem afterDash {α : Type} (xs : List (Option α)) :
+    inputs false xs = xs.filter Option.isSome := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => cases x <;> simp [inputs, retain, ih]
+
+theorem oneReader {α : Type} (pre : List α) (rest : List (Option α)) :
+    inputs fresh (pre.map some ++ none :: rest) =
+      pre.map some ++ none :: rest.filter Option.isSome := by
+  induction pre with
+  | nil => simp [fresh, inputs, retain, afterDash]
+  | cons x xs ih => simp [inputs, retain, ih]

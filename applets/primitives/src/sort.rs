@@ -308,6 +308,11 @@ fn sort(args: &[&[u8]]) -> Result<(), String> {
         }
         return Ok(());
     }
+    if merge_only {
+        // Multiple buffered readers on fd 0 can split a record between them.
+        let mut stdin_available = true;
+        opt.operands.retain(|&file| file != b"-" || core::mem::take(&mut stdin_available));
+    }
     stream::sort_output(&opt.operands, dir, name, |(files, scratch), fd| {
         let disk = || scratch.as_ref().map_err(Clone::clone);
         let fast = order.has_fast_prefix();
