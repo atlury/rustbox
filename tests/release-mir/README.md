@@ -42,7 +42,7 @@ checks](#pid-1-graph-contracts). The remaining 3,013 belong to 38 other
 groups, including [100 archive command bodies](#archive-command-paths)
 with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
-43 groups and reports the 1,773 outside the PID 1 and Try subsets
+43 groups and reports the 1,774 outside the PID 1 and Try subsets
 separately.
 
 Other readers check properties such as expression equivalence under
@@ -574,10 +574,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,342 | 14,342 |
-| Blocks | 276,744 | 276,726 |
-| Blocks in bodies with local checks | 276,744 | 276,726 |
-| Acyclic bodies | 12,467 | 12,468 |
+| Function bodies | 14,344 | 14,344 |
+| Blocks | 276,766 | 276,747 |
+| Blocks in bodies with local checks | 276,766 | 276,747 |
+| Acyclic bodies | 12,469 | 12,470 |
 | Cyclic bodies | 1,875 | 1,874 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -632,16 +632,16 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,342 | 14,342 |
-| Block and flag combinations | 292,317 | 292,299 |
-| Explicit non-consuming uses including value returns | 234,780 | 234,590 |
-| Consuming uses including whole drops | 226,399 | 226,389 |
+| Functions | 14,344 | 14,344 |
+| Block and flag combinations | 292,340 | 292,321 |
+| Explicit non-consuming uses including value returns | 234,803 | 234,613 |
+| Consuming uses including whole drops | 226,409 | 226,397 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
-| Blocks in the 1,773-body subset | 69,972 | 69,959 |
-| Independently rejected mutations in that subset | 1,773 | 1,773 |
+| Blocks in the 1,774-body subset | 69,981 | 69,967 |
+| Independently rejected mutations in that subset | 1,774 | 1,774 |
 
-The original graph groups partition into 325 PID 1 bodies, 1,240 other
-bodies with Try paths and 1,773 with neither. Of the latter, 1,769 have a
+The original graph groups partition into 325 PID 1 bodies, 1,239 other
+bodies with Try paths and 1,774 with neither. Of the latter, 1,770 have a
 reachable operand use. The negative run invalidates that slot immediately
 before the use and recomputes the incoming facts. The other four
 (`byteError`, `paths`, `cold` and `debugFits`) must be bare unit-like
@@ -692,7 +692,7 @@ At `4f1c1a91` the four bounds assertions on the fixed line counter in
 [counter proof](CatPath.lean.in) checks that the scan, reset and increment
 use the last digit of a nonempty prefix, and each carry shortens it.
 
-The 1,773-body subset contributes 2,047 sites in 432 bodies on each
+The 1,774-body subset contributes 2,047 sites in 432 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
 block and its theorem. These are properties of emitted checks, assuming
 Rust comparison, layout and control-transfer semantics and stable operands
@@ -722,19 +722,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,454 ARM64 and 7,452 x86_64
+[The error reader](residual.py) checks all 7,453 ARM64 and 7,451 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,351 and 5,350 cases respectively. The remaining successful
+Continue in 5,350 and 5,349 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,820 bodies on each target there are 7,440
-conversions on ARM64 and 7,438 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,820 bodies on each target there are 7,439
+conversions on ARM64 and 7,437 on x86_64. Of these, 200 use constant Err
 and 601 use None on each target. The `hostid` reader now forwards four
 error payloads where it previously returned None. Its caller forwards a
 fifth payload. The two None conversions in

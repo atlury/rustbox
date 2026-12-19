@@ -445,7 +445,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `d6f32df8` executable set, 852 contracts across 104 names pass all four checks.
+On the `21ff8548` executable set, 866 contracts across 104 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -467,15 +467,15 @@ for 70 names. [Concatenation](#concatenation) adds 62 beyond those two.
 [Login lookup](#audit-uid-lookup) adds 22 and [session listings](#session-listings)
 add 22 beyond their direct information requests.
 [Native session dumps](#native-session-dump) add ten beyond the direct
-information requests. Twenty-six names have complete scoped inventories. Five multicall names
+information requests. [Uptime options](#uptime) add 14 beyond direct help and version.
+Twenty-six names have complete scoped inventories. Five multicall names
 account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
 21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering,
 13 record reversal, 15 host identifier, 18 login lookup, 18 session listing,
-six native session dump and five random identifier contracts.
+six native session dump, 12 uptime option and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The current inventory adds 14 [uptime option contracts](#uptime) beyond direct help and version.
 The 462 partial rows cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
