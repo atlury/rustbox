@@ -1619,9 +1619,22 @@ digits. It checks consumed length, range flags and binary64 bits. On
 On the fix both overflow modes passed all 13,369 conversions and 4,883
 durations.
 
-All four decisions stay open. General rounding, decimal conversion,
-invalid syntax, interrupted waits, timer and child races, failed output
-and progress under resource pressure need further evidence.
+The [release library comparison](../release-mir/core_tools.rs) exercises
+49,728 cases per installation at `07c052d2`. Construct hexadecimal
+values just below, exactly at and just above the midpoint between
+adjacent binary64 values. The expected encoding follows from the lower
+value's integer bit pattern, its parity and the side of the midpoint.
+Cover every normal exponent, every subnormal leading bit, both signs,
+dot and comma separators, signed zero and overflow. Check the result
+bits, range flag and consumed length before a trailing byte.
+
+The [rounding proof](../release-mir/README.md#hexadecimal-fractions)
+applies to all 21 hexadecimal input routes for `printf`, `seq`, `m4`,
+`sleep`, `timeout` and `watch`. Keep all four decisions open on these
+rows. The complete scan through normalization, malformed syntax,
+consumer-specific conversions and output or child interactions need
+further evidence. The [wait contract](#sleep-waits) begins after
+duration conversion.
 
 ### Decimal fields
 

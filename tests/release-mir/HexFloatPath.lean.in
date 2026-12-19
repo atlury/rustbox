@@ -4,6 +4,7 @@ namespace Checked
 inductive Op where
   | check | advance | fraction | integer | nonzero | shift | keep | sticky
   | mark | digit | again | finish | limit
+  | empty | overflow | underflow | sub | normal | wide | narrow | inc | carry | signed
   deriving DecidableEq
 abbrev Trace := List Op
 
@@ -21,6 +22,36 @@ def top (negative : Bool) (e : Nat) (scale bits : Int) : Int :=
 
 def boundedTop (negative : Bool) (e : Nat) (scale bits : Int) : Int :=
   top negative (min e cap) scale bits
+
+-- The shift is in [11,64] after the exponent guards. The 64-bit case
+-- has its own block to avoid a shift by the word width.
+def enter (zero high low sub wide : Bool) : Trace := @enter@
+def roundPath (guard sticky odd regular carry : Bool) : Trace := @roundPath@
+def finish (high zero sub : Bool) : Trace := @finish@
+def limits : List Int := @limits@
+def shift (e : Int) := @shift@ + (@minExp@ - e).toNat
+def highWord (n : Nat) := n >>> @cut@
+def hasTail (n : Nat) (previous : Bool) := previous || n % 2^64 != 0
+def adjust (q : Nat) (guard sticky : Bool) :=
+  if .inc ∈ roundPath guard sticky (q &&& @oddMask@ == 1) false false then q+@inc@ else q
+
+def rounded (sig width : Nat) (tail : Bool) : Nat :=
+  if width = 64 then
+    adjust 0 (sig >>> @topBit@ != 0) (tail || sig &&& @topMask@ != 0)
+  else
+    let low := sig &&& (2^width - 1)
+    let half := 2^(width-@guardOffset@)
+    adjust (sig >>> width) (low &&& half != 0) (tail || low &&& (half-@below@) != 0)
+
+def pack (e : Int) (q : Nat) := (e+@bias@).toNat * 2^@bits@ ||| (q &&& @mask@)
+
+def encode (e : Int) (q : Nat) : Nat × Bool :=
+  if e < -1022 then (q, decide (q = 0))
+  else if q = 2^53 then
+    let next := e + @bump@
+    if next > 1023 then (2047*2^52,true)
+    else (pack next (q >>> @down@),false)
+  else (pack e q,false)
 
 theorem parseExtended : sizes = [24,24,4,4] ∧ ∀ point room zero active,
     digit point room zero active =
@@ -94,3 +125,150 @@ theorem progress : steps = [1,1,1,1,1] ∧ ∀ i n : Nat, i < n →
   constructor
   · decide
   · intros; omega
+
+theorem significand : limits = [1023,-1075,-1022,64,64,2^53,1023,63] ∧
+    (∀ z h l s w, enter z h l s w =
+      if z then [.empty] else if h then [.overflow] else if l then [.underflow]
+      else [if s then .sub else .normal, if w then .wide else .narrow]) ∧
+    (∀ g t o r c, roundPath g t o r c =
+      if g && (t || o) then [.inc] ++ (if r && c then [.carry] else []) else []) ∧
+    (∀ h z s, finish h z s =
+      if h then [.overflow] else if z then [.underflow] else [if s then .sub else .normal,.signed]) := by
+  decide
+
+theorem normalized (n : Nat) (prev : Bool) (leading : 2^127 ≤ n) (fit : n < 2^128) :
+    2^63 ≤ highWord n ∧ highWord n < 2^64 ∧
+    highWord n * 2^64 ≤ n ∧ n < (highWord n + 1) * 2^64 ∧
+    (hasTail n prev = false ↔ prev = false ∧ n = highWord n * 2^64) := by
+  simp [highWord, hasTail, Nat.shiftRight_eq_div_pow]
+  omega
+
+theorem shiftBounds (e : Int) (lo : -1075 ≤ e) (hi : e ≤ 1023) :
+    11 ≤ shift e ∧ shift e ≤ 64 ∧
+    (shift e = 11 ↔ -1022 ≤ e) ∧ (shift e = 64 ↔ e = -1075) ∧
+    e - 63 + (shift e : Int) = max (-1074) (e - 52) := by
+  unfold shift
+  omega
+
+private theorem adjustEq (q : Nat) (g t : Bool) :
+    adjust q g t = if g && (t || q % 2 == 1) then q+1 else q := by
+  simp only [adjust, significand.2.2.1, Nat.and_one_is_mod]
+  cases g <;> cases t <;> by_cases odd : q % 2 = 1 <;> simp [odd]
+
+private theorem guardBit (r k : Nat) (bound : r < 2^(k+1)) :
+    (r &&& 2^k != 0) = decide (2^k ≤ r) := by
+  by_cases h : 2^k ≤ r
+  · have bit := Nat.testBit_of_two_pow_le_and_two_pow_add_one_gt h bound
+    have ne : r &&& 2^k ≠ 0 := by
+      intro eq
+      have := congrArg (fun n : Nat => n.testBit k) eq
+      simp [bit] at this
+    simp [ne,h]
+  · have eq : r &&& 2^k = 0 := by
+      apply Nat.eq_of_testBit_eq
+      intro i
+      by_cases eq : k = i
+      · subst i
+        simp [Nat.testBit_lt_two_pow (Nat.lt_of_not_le h)]
+      · simp [eq]
+    simp [eq,h]
+
+-- A nonzero tail lies strictly between this significand and its
+-- successor. It can change the rounding decision only at the midpoint.
+theorem nearest (sig w : Nat) (tail : Bool) (fit : sig < 2^64)
+    (pos : 0 < w) :
+    let q := sig / 2^w
+    let r := sig % 2^w
+    rounded sig w tail =
+      if 2*r > 2^w ∨ (2*r = 2^w ∧ (tail ∨ q%2 = 1)) then q+1 else q := by
+  have half := Nat.two_pow_pred_add_two_pow_pred pos
+  have small := Nat.mod_lt sig (Nat.two_pow_pos w)
+  have guard := guardBit (sig % 2^w) (w-1) (by rwa [Nat.sub_add_cancel pos])
+  simp only [rounded, Nat.shiftRight_eq_div_pow, Nat.and_two_pow_sub_one_eq_mod,
+    guard, adjustEq]
+  split
+  · subst w
+    rw [Nat.mod_eq_of_lt fit, Nat.div_eq_of_lt fit]
+    change (if (sig / 2^63 != 0) && ((tail || sig &&& (2^63 - 1) != 0) || 0 % 2 == 1)
+      then 0+1 else 0) = _
+    rw [Nat.and_two_pow_sub_one_eq_mod]
+    cases tail <;> simp <;> split <;> split <;> omega
+  · have eq : sig % 2^w = 2^(w-1) → sig % 2^w % 2^(w-1) = 0 := by
+      intro h
+      rw [h,Nat.mod_self]
+    have gt : sig % 2^w > 2^(w-1) → sig % 2^w % 2^(w-1) ≠ 0 := by
+      intro h
+      rw [Nat.mod_eq_sub_mod (Nat.le_of_lt h), Nat.mod_eq_of_lt (by omega)]
+      omega
+    cases tail <;> simp <;> split <;> split <;> omega
+
+-- Retain any exact residue n/d below the last stored bit. Comparing
+-- it to the midpoint with integer arithmetic gives the same decision.
+theorem exactTail (sig w n d : Nat) (fit : sig < 2^64) (pos : 0 < w) (tail : n < d) :
+    let q := sig / 2^w
+    let rem := sig % 2^w * d + n
+    let mid := 2^(w-1) * d
+    rounded sig w (decide (n ≠ 0)) =
+      if mid < rem ∨ (mid = rem ∧ q%2 = 1) then q+1 else q := by
+  have half := Nat.two_pow_pred_add_two_pow_pred pos
+  have below : sig % 2^w < 2^(w-1) → sig % 2^w * d + n < 2^(w-1) * d := by
+    intro h
+    have b := Nat.mul_le_mul_right d h
+    rw [Nat.succ_mul] at b
+    omega
+  have above : sig % 2^w > 2^(w-1) → sig % 2^w * d > 2^(w-1) * d := by
+    intro h
+    exact Nat.mul_lt_mul_of_pos_right h (by omega)
+  have equal : sig % 2^w = 2^(w-1) → sig % 2^w * d = 2^(w-1) * d :=
+    fun h => congrArg (· * d) h
+  simp only [nearest sig w _ fit pos, decide_eq_true_eq]
+  split <;> split <;> omega
+
+-- The implicit leading one is removed only for normal outputs.
+theorem roundedBounds (e : Int) (sig : Nat) (tail : Bool)
+    (lo : -1075 ≤ e) (hi : e ≤ 1023) (norm : 2^63 ≤ sig) (fit : sig < 2^64) :
+    let q := rounded sig (shift e) tail
+    if e < -1022 then q ≤ 2^52 else 2^52 ≤ q ∧ q ≤ 2^53 := by
+  obtain ⟨pos, _, regular, _⟩ := shiftBounds e lo hi
+  simp only [nearest sig (shift e) tail fit (by omega)]
+  split
+  · have h : sig / 2^shift e ≤ sig / 2^12 :=
+      Nat.div_le_div_left (Nat.pow_le_pow_right (by decide) (by omega)) (by decide)
+    split <;> omega
+  · rw [regular.mpr (by omega)]
+    split <;> omega
+
+private theorem packed (e : Int) (q : Nat) (lo : 2^52 ≤ q) (hi : q < 2^53) :
+    pack e q = (e+1023).toNat * 2^52 + (q - 2^52) := by
+  change _ * 2^52 ||| q &&& (2^52 - 1) = _
+  rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_sub_mod lo, Nat.mod_eq_of_lt (by omega),
+      Nat.mul_comm, ← Nat.two_pow_add_eq_or_of_lt (by omega)]
+
+theorem encoding (e : Int) (q : Nat) (lo : -1075 ≤ e) (hi : e ≤ 1023)
+    (range : if e < -1022 then q ≤ 2^52 else 2^52 ≤ q ∧ q ≤ 2^53) :
+    let bits := (e+1022).toNat * 2^52 + q
+    encode e q = (bits, decide (bits = 0 ∨ bits = 2047*2^52)) ∧ bits < 2^63 := by
+  simp only [encode]
+  split at range
+  · have small : (e+1022).toNat = 0 := by omega
+    have ne : q ≠ 2047*2^52 := by omega
+    have sub : e < -1022 := by omega
+    simp only [sub,small,Nat.zero_mul,Nat.zero_add,ne,or_false]
+    constructor
+    · rfl
+    · omega
+  · split
+    · omega
+    · split
+      · split
+        · simp_all <;> omega
+        · rw [packed _ _ (by omega) (by omega)]
+          simp_all <;> omega
+      · rw [packed _ _ (by omega) (by omega)]
+        simp_all <;> omega
+
+theorem signedBits (bits : Nat) (neg : Bool) (bound : bits < 2^63) :
+    (neg.toNat * 2^63 ||| bits) = neg.toNat * 2^63 + bits ∧
+    neg.toNat * 2^63 + bits < 2^64 := by
+  rw [Nat.mul_comm, ← Nat.two_pow_add_eq_or_of_lt bound]
+  cases neg <;> simp [Bool.toNat] <;> omega

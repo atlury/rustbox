@@ -4,7 +4,43 @@ use rustbox_primitive_core::{
     fnmatch_glob::fnmatch_noflags, locale::LocaleKind::Utf8, mcel, signal, wc_core::*,
 };
 
+// Express each input in units of the gap to the next binary64 value.
+// Even the midpoint above the largest finite value uses integer arithmetic.
+fn hex_midpoints() {
+    const UNIT: u64 = 1 << 52;
+    let mut cases = 0;
+    let mut check = |raw: u64| {
+        let exponent = (raw >> 52) as i32;
+        let units = raw % UNIT + if exponent == 0 { 0 } else { UNIT };
+        let power = exponent.max(1) - 1075;
+        for (tail, up) in [("7fffffffffffffffffffffffffff", false),
+                           ("8", raw & 1 != 0), ("8000000000000000000000000001", true)] {
+            let next = raw + u64::from(up);
+            for (sign, point, mask) in [("", '.', 0), ("-", ',', 1u64 << 63)] {
+                let arg = format!("{sign}0x{units:x}{point}{tail}p{power}!");
+                let parsed = parse_f80(arg.as_bytes(), point as u8).unwrap();
+                assert_eq!(parsed.consumed, arg.len()-1, "{arg}");
+                assert_eq!(parsed.value.to_f64().to_bits(), mask | next, "{arg}");
+                assert_eq!(parsed.range_error, next == 0 || next == 2047*UNIT, "{arg}");
+                cases += 1;
+            }
+        }
+    };
+    check(0);
+    for bit in 0..52 {
+        check(1 << bit);
+        if bit > 0 { check((2 << bit)-1); }
+    }
+    for exponent in 1..2047 {
+        for frac in [0, 1, UNIT-2, UNIT-1] {
+            check(exponent*UNIT + frac);
+        }
+    }
+    println!("{cases} hexadecimal midpoint checks passed");
+}
+
 fn numbers() {
+    hex_midpoints();
     for bits in 0..=u16::MAX {
         let (exp, frac) = ((bits >> 10) & 31, bits & 1023);
         let x = f16_to_f32(bits);

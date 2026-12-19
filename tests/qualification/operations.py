@@ -87,7 +87,8 @@ def numeric_fields(name):
     digits = ' '.join('decimalpath.'+lemma for lemma in
                       'parseExtended exponent separator completeField afterPadding offset'.split())
     parser = ' '.join('hexfloatpath.'+lemma for lemma in
-                      'parseExtended separator expScan accumulation scaleBound scaleStep invariant leading capacity power'.split())
+                      'parseExtended separator expScan accumulation scaleBound scaleStep invariant leading capacity power '
+                      'significand normalized shiftBounds nearest exactTail roundedBounds encoding signedBits'.split())
     for applet,wrapper,caller in (
             ('printf','rustbox-text','floatArg'), ('seq','rustbox-text','scanArg'),
             ('m4',None,'format'), ('sleep','rustbox-env','pause sumDuration carry'),
@@ -115,7 +116,9 @@ def numeric_fields(name):
                 ('open','decimalpath.progress'+retry))
             if applet!='flock':
                 yield ' '.join((*args,'hexadecimal fractions')),'Hexadecimal fractions',(
-                    ('open',parser+' '+consumer),('open',''),('open',faults),('open','hexfloatpath.progress'+retry))
+                    ('open',parser+' '+consumer),('open',''),
+                    ('open','hexfloatpath.significand hexfloatpath.encoding '+faults),
+                    ('open','hexfloatpath.progress'+retry))
 
 
 sane_state = 'sanepath.stty sanepath.termState sanepath.termios sanepath.characters'

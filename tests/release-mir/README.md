@@ -2946,8 +2946,9 @@ of the first significant digit after a long run of zeros.
 ### Hexadecimal fractions
 
 The [parser projection](hexfloat_path.py) checks the 267-block
-`parseExtended` graph in CoreTools. The [eleven theorems](HexFloatPath.lean.in)
-separate positional scale from significand storage. After a digit the
+`parseExtended` and 42-block `significand` graphs in CoreTools.
+The [19 theorems](HexFloatPath.lean.in) separate positional scale
+from significand storage and rounding. After a digit the
 scale is the number of fractional positions minus the number of digits
 discarded for lack of storage. When the significand is full it must
 already be active. A leading fractional zero advances the scale without
@@ -2965,10 +2966,28 @@ product plus the digit fits in a signed 128-bit integer. The scale
 bound assumes at most `2^64` positions in either direction and a nonzero
 significand with one to 96 bits. For both signs, using the clipped
 exponent gives exactly the same final exponent after clamping to
-[−100000, 100000] as using the full mathematical exponent. This leaves
-the conversion from a normalized significand to binary64 open.
-Each target rejected 24 changes. These include substituting the old
-one-million limit for each sign and changing the exponent radix.
+[−100000, 100000] as using the full mathematical exponent.
+
+For rounding, assume a normalized 128-bit word, the exponent of its
+leading bit and an accurate indication of any further nonzero digits.
+The upper 64 bits supply the significand. Nonzero bits in the lower
+word also set the sticky bit. In the exponent range −1075 through 1023
+the shift is 11 through 64, with spacing bounded below by 2⁻¹⁰⁷⁴.
+The separate width-64 branch keeps zero bits and tests the top bit
+directly. The `nearest` and `exactTail` lemmas compare the decision
+against the exact midpoint for any residual fraction `n/d` in [0,1).
+An exact tie increments only an odd retained integer.
+
+The encoding proof covers carry into the smallest normal value,
+carry into a new exponent and overflow to infinity. The range flag
+for a nonzero input marks rounding to zero or infinity. The sign
+occupies a separate bit. The earlier zero and exponent exits are
+checked as control flow. Composition assumes the scan produced the
+stated word, exponent and tail and that Rust bit operations and
+binary64 bit conversions have their specified semantics.
+Each target rejected 44 changes, including the old exponent limit,
+loss of the sticky bit at width 64, incorrect tie handling and a
+missed carry. See the [release library checks](../qualification/README.md#hexadecimal-fractions).
 
 The [caller projection](duration_path.py) checks 13 bodies across text,
 macro, duration and system code, including the checked carry addition.
