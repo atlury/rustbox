@@ -1721,14 +1721,52 @@ mode has a separate contract.
   The timeout bounds contention after opening. An untimed wait still
   needs its peer to release the lock.
 
-The [reader](env_cases.py) requires 17 cases on each of four routes
+The [reader](env_cases.py) requires 17 named cases on each of four routes
 per installation, including eight preserved controls per route.
 At `972efe95`, all 272 cases passed twice with matching logs. The
 reader rejected 608 omissions, duplicates and binary hash changes.
 See the [compiled checks](../release-mir/README.md#named-lock-targets).
-All four decisions remain open. Clock failure after acquisition, owner
-death, descriptor inheritance, arbitrary lock conversions, remote
-filesystems and the complete command lifecycle need further evidence.
+All four decisions remain open. Owner death, descriptor inheritance,
+arbitrary lock conversions, remote filesystems and the complete
+command lifecycle need further evidence.
+
+### Lock timing
+
+At `972efe95`, a failed clock read could turn a successful Linux lock
+or unlock into status 65. An inherited file description retained the
+change after the applet exited. A named invocation skipped its command.
+
+* **Correctness.** The syscall decides whether the lock changed. A
+  positive timeout needs a starting clock. Quiet blocking and immediate
+  calls need no clock. With `--verbose`, print the measured duration
+  truncated to microseconds or `flock: elapsed time unavailable`.
+  Check command output after both fork and direct exec.
+* **Races.** Keep the inherited description open in the parent. After
+  the child exits, try an exclusive nonblocking lock through a second
+  open. Probe BSD locks with flock and Linux OFD locks with a conflicting
+  POSIX record lock. No third party changes either description.
+* **Faults.** The [clock wrapper](clock_fault.rs) can fail the first or
+  second monotonic sample, supply a known interval crossing a second,
+  or exit 99 on any sample. The [control relink](clock_link.py) must
+  match the installed bytes before adding the wrapper. Require status
+  65 and errno 5 on a failed deadline sample before acquisition or
+  during contention. Check status, both streams and fixture contents.
+* **Deadlocks.** With a peer holding the lock, immediate conflict must
+  return the requested exit code without waiting. Timed retries assume
+  an advancing clock, finite interruptions and serviced kernel calls.
+  Blocking calls still require peer release. Verbose output requires a
+  serviced stream or a reported error.
+
+The [guest checks](flock_cli.py) add 27 cases per route, including four
+unmodified descriptor controls. Of the 432 additions, 128 falsely
+reported failure after a change, 32 skipped a command, 32 failed before
+locking and 96 read an unnecessary clock on the old build. At
+`fa8ab744` all 704 cases, including the 272 named checks, passed twice
+with identical logs on ARM64 and x86_64 in both profiles. The reader
+rejected 1,484 deletions, duplications and hash changes. The
+[compiled checks](../release-mir/README.md#lock-timing) cover selected
+control paths. Concurrent changes to the inherited description, upgrades,
+output failure after a change and command lifetime remain open.
 
 ### Sleep waits
 

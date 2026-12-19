@@ -722,19 +722,19 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,454 ARM64 and 7,452 x86_64
+[The error reader](residual.py) checks all 7,453 ARM64 and 7,451 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,350 and 5,349 cases respectively. The remaining successful
+Continue in 5,349 and 5,348 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,820 bodies on each target there are 7,440
-conversions on ARM64 and 7,438 on x86_64. Of these, 200 use constant Err
+constant Err or None. In 1,820 bodies on each target there are 7,439
+conversions on ARM64 and 7,437 on x86_64. Of these, 200 use constant Err
 and 599 use None on each target. The explicit bounds in
 `parse_hms_offset` removed two None conversions. The separate
 `who` count branch added one error payload transfer.
@@ -3022,7 +3022,7 @@ paths remain outside this projection.
 
 The [reader](flock_path.py) checks the command's inherited and named
 routes, the access mode, the close-on-exec flag, exclusive creation,
-the pin, file type and procfs reopen. The [five theorems](FlockPath.lean.in)
+the pin, file type and procfs reopen. The [lock checks](FlockPath.lean.in)
 use the target-specific mode field. Both the metadata call and the
 procfs name use the live pin. A failure after obtaining the pin drops
 it, including failures of the metadata call and the data open. The
@@ -3032,11 +3032,29 @@ or interrupted sleep, a failed clock returns an error, an expired
 deadline returns conflict and only an unexpired deadline retries.
 
 The creation witness rejected the original read-only open with
-`O_CREAT` alone on both targets. Each target rejected 19 mutations.
+`O_CREAT` alone on both targets. At `972efe95`, each target rejected 19 mutations.
 Assume Linux flag semantics and a working descriptor directory in
 procfs. The projection checks call order and selected operands. It
 does not prove that the filesystem completes a request or that a peer
 releases a lock. See the [contention and failure checks](../qualification/README.md#named-lock-targets).
+
+### Lock timing
+
+The [projection](flock_path.py) follows the timeout and verbosity
+branches into the first attempt. It distinguishes mandatory deadline
+errors from optional measurements. After a successful syscall, a failed
+second sample must still return a committed result with no duration.
+The command projection checks the resulting output choice, write error
+and continuation to descriptor success, direct exec or fork. A separate
+contention path distinguishes immediate conflict from a timed recheck.
+
+On both targets the success witness failed on the `972efe95` graph,
+which propagated the second clock error. At `fa8ab744`, the
+[nine theorems](FlockPath.lean.in) passed and each target rejected 30
+individual changes, including routing a failed sample to the error exit.
+These traces assume the modeled syscall results and valid option tags.
+They stop at command dispatch. The [guest checks](../qualification/README.md#lock-timing)
+observe actual lock state and command output.
 
 ### Timeout signal delivery
 
