@@ -871,6 +871,36 @@ architectures. Check both commands in both positions directly, via
 
 These eight contracts cover contention before staging. See the [compiled checks](../release-mir/README.md#output-directory-contention).
 
+### Sort scratch files
+
+The [guest](sort_cli.py) adds 13 checks per route to the order and stdin
+suites. Both runs on the four `2bd979d7` installations matched all 816
+cases. The three contracts per route cover reads within a run, recording
+a completed run and grouping runs for the next pass.
+
+* **Correctness.** A 500-byte row and its 24-byte index exhaust the
+  minimum 512-byte budget. Compare 1,057 runs against a stable sort by
+  the first two bytes. Intermediate passes produce 34 then two runs.
+  Also check the earliest representative under `-u`, reversed NUL
+  records, a final unterminated row and merges of 32, 33 and 65 files.
+* **Races.** Hold two inputs open after each sort has spilled. Inspect
+  both processes through procfs. Each must own two distinct unlinked
+  files and share neither with its peer. Check both outputs after EOF.
+* **Faults.** A missing `-T` directory matters only if a spill is needed.
+  Inject EIO on scratch reads and writes. Require status 2, the expected
+  diagnostic, no stdout for these fixtures and an unchanged workspace,
+  including the prior named destination. The missing directory diagnostic
+  on this build incorrectly mentions an archive. Its wording remains open.
+* **Deadlocks.** Each positive read reduces the remaining range. A zero
+  read inside a nonempty request is an error. After each intermediate
+  pass, the number of runs decreases. Assume finite inputs, sufficient
+  memory, representable offsets, stable files, private anonymous inodes,
+  fair scheduling, finite interruptions and eventual I/O service or failure.
+
+The [compiled checks](../release-mir/README.md#sort-scratch-files)
+assume correct sorting and merging within each group. The comparator,
+winner selection, temporary filesystem fallback and full command remain open.
+
 ### Order checks
 
 Run `--sort-operations` in the [guest](sort_cli.py). In addition to

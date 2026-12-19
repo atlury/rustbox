@@ -19,7 +19,7 @@ import abi, components, diagnostic_status, file_results, linux_io, option_steps
 import uuid_gen, uuid_path
 import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
-import ordertools, topology, cell_path, rev_path, column_path, paste_path, comm_path, uniq_path, sort_check, stream_lock, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
+import ordertools, topology, cell_path, rev_path, column_path, paste_path, comm_path, uniq_path, sort_check, sort_scratch, stream_ops, stream_lock, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
 import accounts, check, file_ops, getconf_path, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
@@ -42,7 +42,7 @@ def implementation(arch,messages):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     ordertools.slots(arch,files,work)
-    for reader in (init_usage,ordertools,topology,cell_path,rev_path,column_path,paste_path,comm_path,uniq_path,sort_check,stream_lock,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,uuid_gen,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,ordertools,topology,cell_path,rev_path,column_path,paste_path,comm_path,uniq_path,sort_check,sort_scratch,stream_ops,stream_lock,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,uuid_path,uuid_gen,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -401,6 +401,21 @@ def uuid_parsing(name):
             ('pass',' '.join((parse,guard,read,row,clock,'file-results.reader_read',
                               'file-results.write_all_sys_failure output.portDiagnostic'))),
             ('pass',wait+' '+read+' revpath.afterEOF revpath.received revpath.consumed uuidpath.positions uuidpath.layout'))
+
+
+def scratch_runs(args):
+    files = 'sortscratch.descriptors sortscratch.separate'
+    read = 'sortscratch.cursor sortscratch.consumed stream-ops.scratch_read'
+    write = 'sortscratch.buffered stream-ops.scratch_write stream-ops.scratch_write_bounded'
+    runs = 'sortscratch.batches sortscratch.tail sortscratch.copyInput'
+    groups = 'sortscratch.partition sortscratch.passes sortscratch.reduction'
+    for op,logic in [('scratch run reads',read),('scratch run publication',write+' '+runs),
+                     ('scratch merge passes',groups+' '+read+' '+write)]:
+        yield ' '.join((*args,op)),'Sort scratch files',(
+            ('pass',files+' '+logic),
+            ('pass',files+' '+groups+' '+write),
+            ('pass',files+' '+logic+' sortscratch.propagation compose.sortPaths compose.lastWriter diagnosticstatus.runSort'),
+            ('pass',logic+' '+groups+' revpath.consumed revpath.received pipeline.noWait output.servicedWrite'))
 
 
 def order_checks(args):
@@ -874,6 +889,7 @@ def contracts(name,covered):
                         ('pass',guard+' '+status+' file-results.write_all_sys_failure'),
                         ('pass',guard+' pipeline.noFeedback output.servicedWrite file-results.write_all_sys_bound'))
                     yield from order_checks(args)
+                    yield from scratch_runs(args)
                 yield ' '.join((*args,'busy output directory')),'Output directory contention',(
                     ('pass',lock+' '+status),('pass',lock+' pipeline.noWait'),
                     ('pass',lock+' '+status+' file-results.write_all_sys_failure'),
@@ -1378,7 +1394,7 @@ def write_reports(names,surfaces,covered):
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
                      'standardpath','identity','hostname','getconfpath','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath','whorow',
-                     'initusage','ordertools','slotindex','topology','cellpath','revpath','columnpath','pastepath','commpath','uniqpath','sortcheck','pipeline','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','uuidgen','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
+                     'initusage','ordertools','slotindex','topology','cellpath','revpath','columnpath','pastepath','commpath','uniqpath','sortcheck','sortscratch','stream-ops','pipeline','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','uuidpath','uuidgen','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):
             # Only the fresh, positive Lean checks produced above are eligible.
             log = (dest/arch/(arch+'-'+part+'.log')).read_text()

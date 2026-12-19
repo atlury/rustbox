@@ -3812,6 +3812,28 @@ blocking flag at either caller. The [publication checks](compose.py)
 still exercise 256 combinations through rename and cleanup. Downloads
 and image updates keep their previous blocking policy.
 
+## Sort scratch files
+
+The [reader](sort_scratch.py) checks anonymous opens in both Platform
+graphs, the [output buffer](SortScratch.mir.in) and the run reader,
+batch, merge and pass loop in [OrderTools](OrderTools.mir.in). It reads
+the cursor source, destination and swap operands and both fan-in
+constants from release MIR. [Lean](SortScratch.lean.in) checks the
+two-open failure paths, range progress, buffering, row and refill
+failures and the points at which a completed run becomes available.
+The [positional I/O model](stream_ops.lean.in) assumes Linux byte counts
+and eventual completion or failure after finite interruptions.
+
+Given distinct initial files, induction keeps the read and write sides
+distinct through any number of swaps. For any finite list of run IDs,
+concatenating successive chunks recovers that list in order. One output
+per successful chunk gives exactly the ceiling of the count divided by
+32, strictly smaller above the final merge threshold. This uses ordinary
+slice iteration and assumes a correct merge within each group. Both
+targets passed 12 claims and rejected 36 isolated changes, including a
+lost swap, a mismatched fan-in and accepting a truncated run.
+See the [installed checks](../qualification/README.md#sort-scratch-files).
+
 ## Order checks
 
 The [reader](sort_check.py) checks the `sort` and `runSort` bodies in

@@ -1,0 +1,111 @@
+import Std
+namespace Checked
+
+inductive Event where
+  | openFile | memory | fail | ready | closeFile | read | eof | shortRun | advance
+  | data | separator | flush | ok | write | output | clear | disk | batch | push
+  | keep | row | again | inlineBatch | finalMerge | chunks | merge | swap | next
+  deriving DecidableEq
+abbrev Trace := List Event
+
+def create (failed unsupported bad : Bool) : Trace := @create@
+def pair (first second : Bool) : Trace := @pair@
+def readRun (requested failed positive : Bool) : Trace := @read@
+def row (full failed : Bool) : Trace := @row@
+def flush (disk failed : Bool) : Trace := @flush@
+def spill (full empty denied failed : Bool) : Trace := @spill@
+def copied (failed live bad : Bool) : Trace := @copied@
+def finish (empty denied merge failed : Bool) : Trace := @finish@
+def choose (n : Nat) : Trace :=
+  let small := decide (n ≤ @limit@)
+  @select@
+def step (more failed : Bool) : Trace := @step@
+def batchRow (failed : Bool) : Trace := @batchRow@
+def mergeRow (failed : Bool) : Trace := @mergeRow@
+def seed (failed : Bool) : Trace := @seed@
+def refill (failed : Bool) : Trace := @refill@
+def files {α : Type} (a b : α) := (@source@,@target@)
+def sides {α : Type} (a b : α) : Nat → α × α
+  | 0 => (a,b)
+  | k+1 =>
+    let (a,b) := sides a b k
+    (@nextA@,@nextB@)
+def width : Nat := @chunk@
+def count (n : Nat) := (n + (width - 1)) / width
+
+theorem descriptors :
+    (∀ f u b, create f u b =
+      [.openFile] ++ (if f && u then [.memory] else []) ++ [if b then .fail else .ready]) ∧
+    (∀ a b, pair a b = if a then [.openFile,.fail] else
+      [.openFile,.openFile] ++ (if b then [.closeFile,.fail] else [.ready])) := by decide
+
+theorem propagation : ∀ f,
+    batchRow f = [.row,if f then .fail else .next] ∧ mergeRow f = batchRow f ∧
+    seed f = [.read,if f then .fail else .next] ∧ refill f = seed f := by decide
+
+theorem cursor : ∀ r f p, readRun r f p =
+    if !r then [.eof] else [.read,if f then .fail else if p then .advance else .shortRun] := by decide
+
+theorem consumed (lo hi cap got : Nat) (ends : lo ≤ hi)
+    (bound : got ≤ min cap (hi-lo)) (advance : readRun (decide (0 < min cap (hi-lo))) false
+      (decide (0 < got)) = [.read,.advance]) :
+    lo+got ≤ hi ∧ hi-(lo+got) < hi-lo := by
+  by_cases h : 0 < got
+  · omega
+  simp [readRun,h] at advance
+  split at advance <;> simp_all
+
+theorem buffered :
+    (∀ f b, row f b = [.data,.separator] ++
+      (if f then [.flush,if b then .fail else .ok] else [.ok])) ∧
+    (∀ s b, flush s b = [if s then .write else .output,if b then .fail else .clear]) := by decide
+
+theorem batches : ∀ f e d b, spill f e d b =
+    if !f || e then [.keep] else if d then [.disk,.fail] else
+      [.disk,.batch] ++ (if b then [.fail] else [.push,.keep]) := by decide
+
+theorem copyInput : ∀ f l b, copied f l b =
+    if f then [.fail] else [if l then .row else .flush,
+      if b then .fail else if l then .again else .push] := by decide
+
+theorem tail : ∀ e d m b, finish e d m b =
+    if e then [.inlineBatch] else if d then [.disk,.fail] else if m then [.disk,.ready]
+    else [.disk,.batch] ++ (if b then [.fail] else [.push,.ready]) := by decide
+
+theorem passes : ∀ m b, step m b = if !m then [.swap,.again]
+    else if b then [.merge,.fail] else [.merge,.push,.next] := by decide
+
+theorem reduction (n : Nat) :
+    (choose n = [.finalMerge] ↔ n ≤ 32) ∧
+    (choose n = [.chunks] → 0 < count n ∧ count n < n ∧
+      (count n - 1) * width < n ∧ n ≤ count n * width) := by
+  simp [choose,count,width]
+  omega
+
+-- The next pass reads the preceding destination. Every completed pass
+-- preserves separation between the file being read and the one being filled.
+theorem separate {α : Type} (a b : α) (h : a ≠ b) (k : Nat) :
+    let (r,w) := sides a b k
+    files r w = (r,w) ∧ r ≠ w ∧ sides a b (k+1) = (w,r) := by
+  induction k with
+  | zero => exact ⟨rfl,h,rfl⟩
+  | succ k ih => exact ⟨rfl,Ne.symm ih.2.1,rfl⟩
+
+-- Each successful group contributes exactly one run, in input order.
+-- Track run identities here, independent of how records compare.
+def groups (xs : List Nat) : List (List Nat) :=
+  if xs = [] then [] else xs.take width :: groups (xs.drop width)
+termination_by xs.length
+decreasing_by cases xs <;> simp_all [width] <;> omega
+
+theorem partition (xs : List Nat) :
+    (groups xs).flatten = xs ∧ (groups xs).length = count xs.length := by
+  induction xs using groups.induct with
+  | case1 => rw [groups]; simp [count,width]
+  | case2 xs h ih =>
+    rw [groups]
+    simp only [h, ↓reduceIte, List.flatten_cons, ih.1, List.take_append_drop,
+      List.length_cons, ih.2, List.length_drop, true_and]
+    have : 0 < xs.length := by cases xs <;> simp_all
+    unfold count width
+    omega

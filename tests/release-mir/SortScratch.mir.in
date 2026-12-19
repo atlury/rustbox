@@ -1,0 +1,36 @@
+rustbox_primitives flush fn sort::<impl at applets/primitives/src/sort.rs:44:1: 44:16>::flush(_1: &mut sort::Output<'_>) -> core::result::Result<(), alloc::string::String> {
+_2 = discriminant(((*_1).0: sort::Target<'_>)); switchInt(move _2) -> [0: bb3, 1: bb2, otherwise: bb1];
+unreachable;
+// DBG: _11 = &((((*_1).0: sort::Target<'_>) as Scratch).0: &rustbox_sys::stream::SortScratch); // DBG: _12 = &((((*_1).0: sort::Target<'_>) as Scratch).1: rustbox_sys::stream::ScratchSide); // DBG: _13 = &((((*_1).0: sort::Target<'_>) as Scratch).2: &mut i64); _23 = no_retag copy ((((*_1).0: sort::Target<'_>) as Scratch).0: &rustbox_sys::stream::SortScratch); _16 = copy ((((*_1).0: sort::Target<'_>) as Scratch).1: rustbox_sys::stream::ScratchSide); _24 = no_retag copy ((((*_1).0: sort::Target<'_>) as Scratch).2: &mut i64); _18 = &((*_1).1: alloc::vec::Vec<u8>); _17 = <alloc::vec::Vec<u8> as Deref>::deref(move _18) -> [return: bb10, unwind unreachable];
+// DBG: _3 = &((((*_1).0: sort::Target<'_>) as File).0: i32); _6 = copy ((((*_1).0: sort::Target<'_>) as File).0: i32); _8 = &((*_1).1: alloc::vec::Vec<u8>); _7 = <alloc::vec::Vec<u8> as Deref>::deref(move _8) -> [return: bb4, unwind unreachable];
+_5 = rustbox_sys::write_fd(move _6, move _7) -> [return: bb5, unwind unreachable];
+_4 = <core::result::Result<(), alloc::string::String> as Try>::branch(move _5) -> [return: bb6, unwind unreachable];
+_9 = discriminant(_4); switchInt(move _9) -> [0: bb7, 1: bb8, otherwise: bb1];
+goto -> bb16;
+_10 = move ((_4 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<(), alloc::string::String> as FromResidual<core::result::Result<Infallible, alloc::string::String>>>::from_residual(move _10) -> [return: bb9, unwind unreachable];
+goto -> bb18;
+_15 = SortScratch::write_at(move _23, move _16, move _24, move _17) -> [return: bb11, unwind unreachable];
+_14 = <core::result::Result<(), alloc::string::String> as Try>::branch(move _15) -> [return: bb12, unwind unreachable];
+_19 = discriminant(_14); switchInt(move _19) -> [0: bb13, 1: bb14, otherwise: bb1];
+goto -> bb16;
+_20 = move ((_14 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<(), alloc::string::String> as FromResidual<core::result::Result<Infallible, alloc::string::String>>>::from_residual(move _20) -> [return: bb15, unwind unreachable];
+goto -> bb18;
+_22 = &mut ((*_1).1: alloc::vec::Vec<u8>); _21 = alloc::vec::Vec::<u8>::clear(move _22) -> [return: bb17, unwind unreachable];
+_0 = core::result::Result::<(), alloc::string::String>::Ok(const ()); goto -> bb18;
+return;
+
+rustbox_primitives row fn sort::<impl at applets/primitives/src/sort.rs:44:1: 44:16>::row(_1: &mut sort::Output<'_>, _2: &[u8]) -> core::result::Result<(), alloc::string::String> {
+_4 = &mut ((*_1).1: alloc::vec::Vec<u8>); _3 = alloc::vec::Vec::<u8>::extend_from_slice(move _4, move _2) -> [return: bb1, unwind unreachable];
+_6 = &mut ((*_1).1: alloc::vec::Vec<u8>); _7 = copy ((*_1).2: u8); _5 = alloc::vec::Vec::<u8>::push(move _6, move _7) -> [return: bb2, unwind unreachable];
+_10 = &((*_1).1: alloc::vec::Vec<u8>); _9 = alloc::vec::Vec::<u8>::len(move _10) -> [return: bb3, unwind unreachable];
+_8 = Ge(move _9, const 32768_usize); switchInt(move _8) -> [0: bb11, otherwise: bb4];
+_12 = sort::Output::<'_>::flush(move _1) -> [return: bb5, unwind unreachable];
+_11 = <core::result::Result<(), alloc::string::String> as Try>::branch(move _12) -> [return: bb6, unwind unreachable];
+_13 = discriminant(_11); switchInt(move _13) -> [0: bb8, 1: bb9, otherwise: bb7];
+unreachable;
+goto -> bb12;
+_14 = move ((_11 as Break).0: core::result::Result<core::convert::Infallible, alloc::string::String>); _0 = <core::result::Result<(), alloc::string::String> as FromResidual<core::result::Result<Infallible, alloc::string::String>>>::from_residual(move _14) -> [return: bb10, unwind unreachable];
+goto -> bb13;
+goto -> bb12;
+_0 = core::result::Result::<(), alloc::string::String>::Ok(const ()); goto -> bb13;
+return;
