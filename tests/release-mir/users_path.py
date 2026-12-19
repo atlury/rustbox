@@ -69,6 +69,23 @@ def options(code):
                    {5:'[.error]',10:'[.error]',12:'[.done]',13:'[.next]'})
 
 
+def clocks(c):
+    wall,boot,cv = c['clock'],c['boottime'],c['cvResult']
+    resolution, = re.findall(r'primitives::clock\(const (true|false)\)',c['wallTime'][0][-1])
+    def clock_id(call):
+        value, = re.findall(r'clock_gettime\(const (\d+)_i32, move _6\)',call)
+        return value
+    # cv maps a negative return to Err. Feed its actual arm into Try::branch.
+    require(cv[0][0],'_2 = Lt(copy _1, const 0_i32);')
+    require('transfer::cv(move _5)' in boot[3][-1],True)
+    failed = project(cv,{0:'negative'},{},stops={2:'true',3:'false'})
+    return dict(resolution=resolution,wallId=clock_id(wall[6][-1]),bootId=clock_id(boot[2][-1]),
+        readWall=project(wall,{1:'useResolution',8:'failed'},
+                         {3:'resolution',6:'clock',9:'error',11:'initialized',12:'done'}),
+        checkBoot=failed,
+        readBoot=project(boot,{5:'bootFailed negative'},{2:'clock',7:'initialized',8:'error',10:'done'}))
+
+
 def uptime_paths(c):
     code,row,load = c['uptime'],c['uptimeArg'],c['loadavg']
     require('uptime: extra operand' in code[15][-1] and '::Err(' in code[19][0],True)
@@ -208,7 +225,7 @@ def extract(c):
     require(p[57][-1],'goto -> bb41;')
     return dict(pad=pad,step=step,**framing(c['records'],callback),
         **who_paths(c['who'],c['whoArg']),
-        **uptime_paths(c),
+        **clocks(c),**uptime_paths(c),
         pinflags=pinflags,flags=flags,mask=mask,kind=kind,
         metadata=project(stat,{11:'failed'},{9:'stat',13:'error',16:'next'},9),
         connect=project(reopen,{3:'failed'},{0:'descriptor',5:'error',6:'next'}),
@@ -238,14 +255,17 @@ def validate(arch,files,out):
     inputs = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn users(' in p.read_text()]
     names = {'users','records','who','whoArg','uptime','uptimeArg','pinky','dump','dumpArg'}
     code,hits = group(inputs,arch,'ConsoleTools',len(names),__name__,names.__contains__)
-    more,closures = group(inputs+[p for p in files if p.name.startswith('rustbox_sys-')],None,'UsersPath',10,__name__)
-    platform = {'session','pinFile','size','reopen'}
+    more,closures = group(inputs+[p for p in files if p.name.startswith('rustbox_sys-')],None,'UsersPath',12,__name__)
+    platform = {'session','pinFile','size','reopen','clock'}
     system,probes = group(files,arch,'Platform',len(platform),__name__,platform.__contains__)
     number = 56 if arch=='aarch64' else 257
     require(f'syscall(const {number}_i64,' in system['reopen'][2][-1],True)
     hits.update(probes)
     core = [p for p in files if p.name.startswith('rustbox_primitive_core-')]
     load,_ = group(core,None,'CoreTools',1,__name__,{'loadavg'}.__contains__)
+    boot,bindings = group(files,arch,'FileBindings',1,__name__,{'boottime'}.__contains__)
+    hits.update(bindings)
+    code.update(boot)
     code.update(load)
     code.update(system)
     hits.update(closures)
@@ -261,6 +281,15 @@ def validate(arch,files,out):
 
 
 changes = (
+    ('wallTime',0,'const false','const true','useResolution = false'),
+    ('clock',1,'0: bb5','0: bb2','readWall false = [.clock,.initialized,.done]'),
+    ('clock',6,'0_i32','1_i32','wallId = 0'),
+    ('clock',8,'otherwise: bb9','otherwise: bb11','readWall true = [.clock,.error]'),
+    ('clock',8,'0: bb11','0: bb9','readWall false = [.clock,.initialized,.done]'),
+    ('cvResult',0,'otherwise: bb1','otherwise: bb3','bootFailed true = true'),
+    ('boottime',2,'7_i32','0_i32','bootId = 7'),
+    ('boottime',5,'1: bb8','1: bb7','readBoot true = [.clock,.error]'),
+    ('boottime',5,'0: bb7','0: bb8','readBoot false = [.clock,.initialized,.done]'),
     ('whoArg',22,'2: bb28','2: bb151','saveBoot true (-2^63) = some (-2^63)'),
     ('who',134,'bb150','bb135','infer false true false false true = []'),
     ('who',134,'bb135','bb150','infer true false true false true = [.save]'),

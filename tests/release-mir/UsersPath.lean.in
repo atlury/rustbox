@@ -3,7 +3,7 @@ import Std
 inductive Event where
   | localTime | time | day | days | unknown | divide | remainder | write
   | scale | multiply | add
-  | clock | subtract | count | mine | terminal | pin | descriptor | stat | sessions | streams
+  | resolution | initialized | clock | subtract | count | mine | terminal | pin | descriptor | stat | sessions | streams
   | live | file | openDb | visit | sort | probe | found | absent | next | trim | save
   | name | space | newline | separator | iterate | error | done | read | truncated | advance | parse | info
   deriving DecidableEq
@@ -30,6 +30,12 @@ def start (failed : Bool) : Trace := @visit@
 def recordResult (failed : Bool) : Trace := @records@
 def whoResult (failed : Bool) : Trace := @who@
 def upOptions (bad failed printed : Bool) : Trace := @upOptions@
+def useResolution : Bool := @resolution@
+def wallId : Nat := @wallId@
+def bootId : Nat := @bootId@
+def readWall (failed : Bool) : Trace := @readWall@
+def bootFailed (negative : Bool) : Bool := @checkBoot@
+def readBoot (negative : Bool) : Trace := @readBoot@
 def wall (denied failed : Bool) : Trace := @wall@
 def seconds (_sec _nsec : Int) : Int := @seconds@
 def visible (s : Int) := decide (s ≥ @show@)
@@ -90,6 +96,12 @@ theorem options : ∀ bad failed printed, entry bad failed printed =
 
 theorem uptimeOptions : ∀ bad failed printed,
     upOptions bad failed printed = entry bad failed printed := by decide
+theorem wallTime : useResolution = false := by decide
+theorem cvResult : ∀ negative, bootFailed negative = negative := by decide
+theorem clock : wallId = 0 ∧ ∀ failed, readWall failed =
+    if failed then [.clock,.error] else [.clock,.initialized,.done] := by decide
+theorem boottime : bootId = 7 ∧ ∀ negative, readBoot negative =
+    if negative then [.clock,.error] else [.clock,.initialized,.done] := by decide
 theorem uptimeWall : ∀ denied failed, wall denied failed =
     if denied then [.error] else if failed then [.clock,.error]
     else [.clock,.localTime,.read] := by decide

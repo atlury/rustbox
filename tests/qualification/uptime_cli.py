@@ -31,6 +31,9 @@ def check(stage,workspace,files,snapshot,record,env):
     db.parent.mkdir(parents=True,exist_ok=True)
     if os.path.lexists(db):
         raise ValueError('requires an unused session database')
+    mode = stage.parts[1]
+    fixture = Path('/clock-'+mode)
+    print('CLOCK',arch,mode,hashlib.sha256(fixture.read_bytes()).hexdigest())
     with workspace(),open('/dev/full','wb') as full:
         files()
         last_boot = int(time.time())-90000
@@ -107,12 +110,12 @@ def check(stage,workspace,files,snapshot,record,env):
                 report('data-'+order,ok,(peer,bad))
 
             with ExitStack() as stack:
-                load_cases(stack,cmd,env,arch,i,record,snapshot,before)
+                load = boundary.private_proc(stack)/'loadavg'
+                load_cases(load,cmd,env,arch,i,record,snapshot,before)
+                clock_cases(fixture,cmd,env,load,db,boot,full,report)
 
 
-def load_cases(stack,cmd,env,arch,i,record,snapshot,before):
-    fake = boundary.private_proc(stack)
-    load = fake/'loadavg'
+def load_cases(load,cmd,env,arch,i,record,snapshot,before):
     valid = b'0.00 1.50 23.45 2/3 14\n'
 
     def test(label,data,error=b'',fault=None):
@@ -159,3 +162,45 @@ def load_cases(stack,cmd,env,arch,i,record,snapshot,before):
               peer.stdout.endswith(b'load average: 9.99, 1.00, 0.02\n'))
         record('uptime',f'{i}-load-replace',ok and load.read_bytes()==fresh and snapshot()==before,
                (task.returncode,out,err,peer.returncode,peer.stdout,peer.stderr))
+
+
+def clock_cases(fixture,cmd,env,load,db,boot,full,report):
+    # This separate binary uses the same release libraries and argv[0].
+    # Wall time is one second before 2000 UTC. A live record must neither
+    # replace the boot clock nor conceal failure of that clock.
+    now = 946684799
+    averages = b'0.019 4.1 42949672.95 2/3 14\n'
+    load.write_bytes(averages)
+    data = boot(now-86400)
+    with db.open('xb') as f:
+        f.write(data)
+    try:
+        inode = db.stat().st_ino
+        def case(label,selector,seconds=None,*,named=False,tz='UTC0',shift=0,sink=False):
+            p = subprocess.run([*cmd,*([db] if named else [])],executable=fixture,
+                    env=dict(env,TEST_CLOCK=selector,TZ=tz),stdin=subprocess.DEVNULL,
+                    stdout=full if sink else subprocess.PIPE,stderr=subprocess.PIPE,timeout=5)
+            got = p.returncode,p.stdout or b'',p.stderr
+            if seconds is None:
+                want = 1,b'',b'uptime: clock: Linux errno 5\n'
+            elif sink:
+                want = 1,b'',b'write: Linux errno 28\n'
+            else:
+                line = output(now+shift,seconds)+b',  load average: 0.01, 4.10, 42949672.95\n'
+                want = int(seconds<0),line,b"uptime: couldn't get boot time\n" if seconds<0 else b''
+            intact = db.stat().st_ino==inode and db.read_bytes()==data and load.read_bytes()==averages
+            results.append(('clock-'+label,got==want and intact,(got,want)))
+        results = []
+        case('wall','w')
+        case('named-wall','w',named=True)
+        case('boot','b',-1)
+        case('boot-write','b',-1,sink=True)
+        case('zero','0',0)
+        case('minute','1',86399,tz='UTC-5:30',shift=19800)
+        case('day','2',86400,tz='UTC+8',shift=-28800)
+        case('maximum','3',2**63-1)
+        case('named','a',86400,named=True)
+    finally:
+        db.unlink()
+    for result in results:
+        report(*result)

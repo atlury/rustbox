@@ -556,7 +556,7 @@ for name,group in sorted(rows.items()):
     if name in ('uptime','rustbox-env','rustbox-primitives'):
         regular.append('kernel uptime despite stale or future boot records, file timestamps for explicit paths')
         race += ' + uptime reads the pinned load averages while a second reader sees the replacement'
-        fault += ' + uptime reports load input failures before output and stops on a partial write'
+        fault += ' + uptime reports load failures before output, stops on partial writes and handles injected clock errors in a test relink'
         progress += ' + uptime rejects load FIFOs before opening for read and handles independent blocked writers'
     if name in ('utmpdump','rustbox-primitives'):
         regular.append('native utmp records in UTC from stdin and named files')

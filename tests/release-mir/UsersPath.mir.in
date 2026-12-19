@@ -112,3 +112,14 @@ _3 = copy (*_2); _0 = Ge(move _3, const 0_i64); return;
 
 rustbox_primitives badElapsed fn login::uptime::{closure#4}(_1: {closure@applets/primitives/src/login.rs:240:27: 240:30}, _2: i64) -> bool {
 _0 = Lt(copy _2, const 0_i64); return;
+
+rustbox_sys wallTime fn attributes::<impl at crates/rustbox-sys/src/primitives/attributes.rs:271:1: 271:9>::wall_time() -> Result<(i64, i64), i32> {
+_0 = primitives::clock(const false) -> [return: bb1, unwind unreachable];
+return;
+
+rustbox_sys cvResult fn transfer::cv(_1: i32) -> Result<i32, i32> {
+_2 = Lt(copy _1, const 0_i32); switchInt(move _2) -> [0: bb3, otherwise: bb1];
+_3 = errno() -> [return: bb2, unwind unreachable];
+_0 = Result::<i32, i32>::Err(move _3); goto -> bb4;
+_0 = Result::<i32, i32>::Ok(copy _1); goto -> bb4;
+return;

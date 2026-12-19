@@ -70,8 +70,17 @@ def invoke(script,*args):
 
 
 def supplemental(arch,suite):
+    if suite=='uptime':
+        import clock_link
+        for mode in profiles:
+            src = stage/arch/mode/'usr/bin/rustbox-primitives'
+            build = proofs/arch/'build' if mode=='full' else compact/arch
+            clock_link.build(arch,mode,src,build,out/'clock'/arch)
     def setup(*args):
         prepare(*args,suite=suite)
+        if suite=='uptime':
+            for mode in profiles:
+                shutil.copy(out/'clock'/arch/mode/'rustbox-primitives',args[0]/('clock-'+mode))
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         boot(Path(tmp),arch,stage/arch/'full/usr/bin',packages/('virt-'+arch),
              out/f'{arch}-{suite}.log',setup,lan=False,cpus=2,timeout=360 if suite=='terminal' else 180)

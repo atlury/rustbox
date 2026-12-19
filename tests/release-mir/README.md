@@ -2698,12 +2698,22 @@ requires a boot request or all records, no terminal filter and an
 available kernel time. The proof assumes the caller supplies those
 flag values correctly.
 
-The [49 theorems](UsersPath.lean.in) include preservation of duplicate
+For `uptime`, the wall time call selects `clock_gettime` with Linux
+clock ID 0. The boot clock uses ID 7. The projections follow each
+success arm to the initialized timestamp and each error arm to an
+error return without reading the timestamp. The boot projection uses
+the sign test in `transfer::cv`. Assume the Linux return convention,
+initialization of both fields on success and a faithful errno read.
+The [clock tests](../qualification/README.md#uptime) exercise the
+resulting applet behavior with controlled failures.
+
+The [53 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 113 individual changes, including accepting another
+the loop. Each target rejects 122 individual changes, including wrong
+clock IDs, reading a timestamp after failure, accepting another
 operand pair, ignoring the terminal when counting, bypassing the
 live type check, continuing after confinement fails, accepting
 an unexpected probe error as a live session, dropping a permission-denied

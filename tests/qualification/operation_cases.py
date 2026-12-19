@@ -237,7 +237,7 @@ with TemporaryDirectory() as tmp:
     controls.extend(('zonepath',claim) for claim in ('accountInputs','configBytes'))
     controls.extend(('userspath',claim) for claim in (
         'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '
-        'uptimeOptions uptimeWall uptimeSource bootSeconds showElapsed badElapsed uptimeDuration '
+        'uptimeOptions uptimeWall wallTime clock cvResult boottime uptimeSource bootSeconds showElapsed badElapsed uptimeDuration '
         'uptimeAverage uptimeFinish delimiterBound '
         'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())
     controls.extend(('dumppath',claim) for claim in (

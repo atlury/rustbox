@@ -1,5 +1,5 @@
 """Require each session listing scenario and its installed executable."""
-import sys
+import hashlib,sys
 
 routes = ('users','rustbox-env users','rustbox-primitives users',
           'rustbox-primitives rustbox-env users')
@@ -47,6 +47,7 @@ def check_uptime(sweep,binaries):
     checks += options + ('extra missing directory short read unknown-sink partial '
                          'data-pair data-close-first data-drain-first data-nonblock').split()
     checks += ['load-'+x for x in 'valid read fifo short junk joined dot empty overflow stat replace'.split()]
+    checks += ['clock-'+x for x in 'wall named-wall boot boot-write zero minute day maximum named'.split()]
     verify(sweep,binaries,'uptime','uptime',[(r.split()[0].replace('users','uptime'),checks) for r in routes])
 
 
@@ -64,6 +65,14 @@ def verify(sweep,binaries,name,label,cases):
         for mode in ('full','compact'):
             expected.append('BEGIN '+mode)
             digest = binaries[arch,mode,'rustbox-primitives']
+            if name=='uptime':
+                path = sweep/'clock'/arch/mode/'rustbox-primitives'
+                if not path.is_file():
+                    sys.exit(f'incomplete uptime evidence {arch}')
+                variant = hashlib.sha256(path.read_bytes()).hexdigest()
+                if variant==digest:
+                    sys.exit(f'incomplete uptime evidence {arch}')
+                expected.append(f'CLOCK {arch} {mode} {variant}')
             count = 0
             for i,(entry,checks) in enumerate(cases):
                 expected.append(f'{tag} {arch} {mode} {i} {entry} {digest}')

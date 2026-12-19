@@ -717,6 +717,7 @@ def contracts(name,covered):
                         entry_checks = 'userspath.options userspath.uptimeOptions userspath.uptimeSource'+parse
                         yield from standard_options(prefix,'Session listings',entry_checks,wait)
                         clock = ('userspath.uptimeSource userspath.uptimeWall userspath.uptimeArg userspath.liveClock '
+                                 'userspath.wallTime userspath.clock userspath.cvResult userspath.boottime '
                                  'userspath.bootSeconds userspath.showElapsed userspath.badElapsed ')
                         load = ('hostid.resolverFiles userspath.loadInput userspath.decimalEnd '
                                 'userspath.delimiterBound userspath.overflow ')

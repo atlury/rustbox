@@ -367,7 +367,7 @@ Install the `lz4` and `zstd` reference commands on the reviewing host.
 The review replays the worker output against them and the Python
 standard library even when reading the logs offline.
 Run `python3 tests/qualification/review_cases.py "$out" "$models" "$stage"`
-to check rejection of 885 incomplete or misattributed reports.
+to check rejection of 981 incomplete or misattributed reports.
 Both command columns give exit codes for a delayed reader and a failed
 sink. The latter must agree across all five failed writes. A blank positive
 output column means that the paired writer checks used only the boundary
@@ -413,7 +413,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The 524 distinct references on this candidate give 1,140 incomplete reviews.
+The 550 distinct references on this candidate give 1,192 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -1019,8 +1019,10 @@ produce 05:30 and 18:00 respectively at the same instant.
 ### Uptime
 
 Run [the installed cases](uptime_cli.py) with `--uptime-operations` on
-each profile and ABI. The [reader](users_cases.py) requires 44 cases on
-each of four routes and the digest of the executable on each route.
+each profile and ABI. The [reader](users_cases.py) requires 44 installed
+cases and nine cases with controlled clocks on each of four routes.
+It checks the installed executable digests separately from the test
+binary digest.
 
 **Clock selection.** Bracket each invocation with independent readings of
 wall time and Linux `CLOCK_BOOTTIME`. Allow the observed whole seconds
@@ -1031,6 +1033,23 @@ boot time or reported a future one as an error. At `d1ce4fc8` the 32
 failures passed and the 48 controls stayed correct. An explicit filename
 selects archive semantics, even when it names the live file. A future
 archive timestamp produces an unknown duration, status 1 and a diagnostic.
+
+**Controlled clocks.** Keep the release libraries in both build trees.
+The [sweep](sweep.py) uses [a control link](clock_link.py) that must
+reproduce the installed binary byte for byte. A second link adds a
+[test wrapper](clock_fault.rs) for `clock_gettime`. Only that copy reads
+`TEST_CLOCK`. The installed binaries stay unchanged. Each process runs
+with the original command name and arguments. An archive read exits
+with a distinctive failure if it consults the boot clock.
+
+A failed wall clock must stop both input modes before output. A failed
+live boot clock must produce an unknown duration and an error even with
+a valid boot record. A failed output takes precedence over that diagnostic.
+Check exact lines at zero, just before and at one day, and at the maximum
+signed second. Include fractional seconds, local offsets crossing midnight,
+truncated load fractions and the largest accepted load. Check the database
+identity and bytes, load contents and workspace after each case. At
+`21ff8548` all 704 installed and 144 controlled checks passed.
 
 **Load input.** A successful report must contain all three averages.
 In a private guest mount, inject read and metadata errors, use a FIFO,
@@ -1047,6 +1066,7 @@ decimal point requires a digit after it. Truncate after hundredths and
 reject values exceeding the unsigned 32-bit range in hundredths. The
 [release library checks](../release-mir/core_tools.rs) cover the maximum,
 both overflow stages and every possible byte after a third decimal.
+
 **Options and output.** On `53790b4b`, all 704 installed checks passed.
 Exercise short, long and attached option errors, extra operands and
 information flags, including broken output and diagnostic streams.
@@ -1059,9 +1079,9 @@ unknown boot time. Require an unchanged workspace after every call.
 
 The [compiled checks](../release-mir/UsersPath.lean.in) cover clock
 selection, the option branches and output status. Assume finite
-input, service of blocked writes and returning clock calls. Clock service
-fault injection, timezone interpretation and a proof of the entire
-formatted line remain open.
+input, service of blocked writes and returning clock calls. The injected failures cover the
+relinked executable. General timezone interpretation and a proof of
+the entire formatted line remain open.
 
 ### Implicit account inputs
 
