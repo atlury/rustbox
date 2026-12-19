@@ -37,7 +37,7 @@ At `2d8387f9`, [getconf](tests/qualification/README.md#configuration-queries) re
 
 At `85a9252b`, all 3,776 `nproc` and 848 `getconf` cases passed twice across all four installations. The 112 targeted checks include 32 independent `--all` controls. Both architectures rejected the previous affinity fallback. The full candidate review remains open.
 
-At `85a9252b`, [nproc](tests/qualification/README.md#processor-counts) opened a FIFO in place of the installed CPU list in 80 cases, including help and version requests. At `7b140ddd` both full installations passed the 48 connection and replacement checks. Compact confirmation remains open.
+At `85a9252b`, [nproc](tests/qualification/README.md#processor-counts) opened a FIFO in place of the installed CPU list in 80 cases, including help and version requests. At `7b140ddd` all 96 connection and replacement checks passed twice in isolation and in the complete processor suite. Both runs of the 3,872 `nproc` and 848 `getconf` cases produced identical logs on the four installations.
 
 At `b596d1f0`, [hostname](tests/qualification/README.md#hostname) dropped the permission needed to set a name followed by `--` in 48 cases. At `2d8387f9`, all 752 installed cases passed twice. The startup check rejected the old decision on both architectures. The full candidate review remains open.
 
