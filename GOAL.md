@@ -33,8 +33,9 @@ At `dd156b32`, checks for daylight changes across New Year failed on all 52 rout
 
 At `3f90872c`, stopping and continuing a timer caused 80 failures across `sleep`, `free`, `vmstat`, `iostat`, `top` and `tail -f`. At `07c052d2`, all 432 [wait checks](tests/qualification/README.md#sleep-waits) passed twice on the four installations, including 32 with a test signal handler. Both [compiled checks](tests/release-mir/README.md#hexadecimal-fractions) reject the old sleep policy. The four wait and cancellation contracts start with normalized durations. Numeric conversion and the full `sleep` inventory remain open.
 
-At `2d8387f9`, [getconf](tests/qualification/README.md#configuration-queries) reported successful counts after 64 failed memory or CPU queries. At `f72cdecb`, all 848 cases passed twice.
-At `f72cdecb`, a failed affinity query produced 80 successful but incorrect [processor counts](tests/qualification/README.md#processor-counts). At `85a9252b`, all 112 targeted cases passed twice, including 32 independent `--all` controls. The broader candidate review remains open.
+At `2d8387f9`, [getconf](tests/qualification/README.md#configuration-queries) reported successful counts after 64 failed memory or CPU queries. At `f72cdecb`, all 848 cases passed twice. The same affinity failure still produced 80 incorrect [nproc counts](tests/qualification/README.md#processor-counts) with status 0.
+
+At `85a9252b`, all 3,776 `nproc` and 848 `getconf` cases passed twice across all four installations. The 112 targeted checks include 32 independent `--all` controls. Both architectures rejected the previous affinity fallback. The full candidate review remains open.
 
 At `b596d1f0`, [hostname](tests/qualification/README.md#hostname) dropped the permission needed to set a name followed by `--` in 48 cases. At `2d8387f9`, all 752 installed cases passed twice. The startup check rejected the old decision on both architectures. The full candidate review remains open.
 

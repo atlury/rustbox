@@ -2255,7 +2255,8 @@ Force EIO on the default query, with each OpenMP bound and with
 `--all`, require two CPUs under EIO and one after `--ignore=1` under
 persistent EINVAL. Check both streams, status, the parent's affinity and
 the unchanged working tree. Across four routes and four installations,
-all 80 false successes and 32 controls passed twice on the fix.
+the fix passed all 112 checks twice. Both full runs also passed all
+3,776 `nproc` and 848 `getconf` cases with identical logs.
 
 The scoped review covers ten operations for each of `nproc`,
 `rustbox-env nproc`, `rustbox-primitives nproc` and
@@ -2265,7 +2266,6 @@ installed CPUs with exclusions, repetition and ordering, unavailable
 counts, invalid arguments, help and version. Each route has its own
 guest observations. The [dispatch check](../release-mir/port_paths.py)
 matches the selected handler, confinement, arguments and exit behavior.
-
 
 Run `python3 tests/qualification/nproc_parsers.py` on a 64-bit host.
 It extracts five pure Rust functions and compares their results with
@@ -2369,8 +2369,8 @@ sufficient memory and normal kernel reads. The quota checks assume a
 stable unified mount at `/sys/fs/cgroup` with membership paths relative
 to that root, no embedded line breaks and visible ancestors. Assume each
 affinity call returns a valid mask and byte count or a Linux error,
-finite inputs, sufficient memory, the C
-locale and independently owned streams. The four decisions pass
+finite inputs, the C locale and independently owned streams.
+The four decisions pass
 within these assumptions. Legacy controllers, nonstandard mounts,
 hidden ancestors, migration, hotplug and changes during sampling are
 outside the model. The controlled quota changes occur after sampling.
