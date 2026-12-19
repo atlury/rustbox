@@ -3463,8 +3463,8 @@ reject an exact fit or omit the terminator.
 
 Run `python3 tests/release-mir/xargs_cases.py STAGE PACKAGES LOGS PROOFS`
 after the full release check. The guest driver requires each installed
-executable to match the proof build. Lean checked 267 observations per
-installation on ARM64 and x86_64, full and compact. These include all
+executable to match the proof build. At `b596d1f0` Lean checked 267 observations
+per installation on ARM64 and x86_64, full and compact. These include all
 256 child exit codes with a second job queued, nine dispatch cases and
 two command size boundaries. The guest also compares output bytes,
 diagnostics and completion markers. A 32,895-byte argument contains

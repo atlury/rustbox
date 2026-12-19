@@ -1975,6 +1975,13 @@ failed 64 cases across the four installations. At `b596d1f0` all 96 passed
 twice on the direct route and through the three dispatchers. The
 [reader](env_cases.py) also requires all 520 launch and capture cases.
 
+An independent guest probe used `/bin/sh -c 'echo launched >ran'`. The
+three argument lengths are 7, 2 and 18 bytes. The three terminators bring
+the total to 30. At a limit of 29 the original build created 12 unwanted
+files across the four installations. The fix created none. At 30 both
+builds created all 12 requested files. With `-r` neither build created
+a file at either limit.
+
 * **Correctness.** Count the bytes of every command argument, including
   the command name and one NUL terminator per argument. The default
   `echo` fits in five bytes and prints one newline. Four bytes must fail.
