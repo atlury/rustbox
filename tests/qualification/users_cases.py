@@ -10,7 +10,8 @@ labels = options + ('marker literal missing named-missing extra directory empty 
           'passwd-short passwd-long passwd-replace tty-group count-group count-stat boot-stat boot-regular explicit-group '
           'users-fifo who-fifo who--q-fifo who--m-fifo who-am-i-fifo uptime-fifo pinky-fifo').split()
 labels += ['who-'+key for key in options]
-labels += ('who-ambiguous who-attached-count who-extra two-files bad-am bad-i mine am-i mine-count mine-no-tty mine-read '
+labels += 'who-ambiguous who-attached-count who-extra'.split()
+labels += ('two-files bad-am bad-i mine am-i mine-count mine-no-tty mine-read '
           'clock-quick clock-named clock-all clock-mine clock-late clock-sink '
           'clock-plain clock-short clock-boot clock-idle clock-pinky clock-pinky-idle '
           'metadata padding named-padding padding-probe who-padding count-padding pinky-padding who-time who-boot who-minimum pinky-time uptime-padding '
@@ -20,7 +21,12 @@ labels += ('who-ambiguous who-attached-count who-extra two-files bad-am bad-i mi
           'who-count-interspersed who-count-dash who-count-bytes who-count-ten who-count-am-i '
           'who-count-no-tty who-count-mine-named count-names count-total count-end count-pair count-close-first '
           'count-drain-first count-nonblock count-live-replace count-named-replace').split()
-output = 'sink space middle newline named-replace live-replace named-fifo resume disconnect split truncate count-split count-truncate'.split()
+labels += ['who-rows-'+key for key in (
+    'short message mesg writable state write short-heading boot time runlevel process login dead '
+    'users all bundle short-dead heading all-short tail sink').split()]
+labels += ('rows-read rows-header rows-host rows-end rows-pair rows-close-first rows-drain-first '
+           'rows-nonblock rows-replace').split()
+output = 'sink space middle newline named-replace live-replace named-fifo resume disconnect split truncate count-split count-truncate boot-split boot-truncate'.split()
 dump = 'dump dump-short dump-read dump-write'.split()
 
 

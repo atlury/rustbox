@@ -1260,6 +1260,25 @@ fair scheduling, returning kernel calls and service or failure of
 explicit pipes. The terminal-filtered cases use a stable pseudoterminal.
 Keep those operations open for changes in terminal association.
 
+**Named reports.** Supply boot, run level, old and new clock times,
+init, login, active, blank and dead sessions in a single file with
+ignored records. Check the selected lines in file order, including
+column widths, state, PID, host, process ID field and signed exit data.
+Compare short and long headings, the three message option spellings
+and the precedence of `-d` and `-a` over `-s`. Hold the pinned input
+while a second caller reads its replacement. A split input must keep
+the boot report buffered until EOF and discard it on a truncated tail.
+Check the exact prefix after a failure inside the heading, inside a
+host and before the final newline. Exercise both release orders with
+blocked writers, a full device and a nonblocking pipe.
+
+Across the four installations of `524124fa`, the 512 additional checks
+bring the session suite to 2,800. The reader rejected all 2,834 single
+line omissions. The [selector proof](../release-mir/README.md#session-listings)
+checks the destination of each record. The 64 named report contracts
+remain open for the full formatting and output paths, including device
+metadata and idle times where applicable.
+
 **Options shared with logname.** On each route test the first information
 flag after operands and before an invalid option, the shortest long
 prefixes, attached values, unknown short and long options, extra operands

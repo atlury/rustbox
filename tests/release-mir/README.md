@@ -29,7 +29,7 @@ rows with zero in the third column of `ARCH.tsv` to locate missing checks.
 The last two columns identify the proof family and certificate. The
 decision column also counts checks made by the focused command.
 
-The [shared graph reader](graph_group.py) covers 3,338 bodies in 43
+The [shared graph reader](graph_group.py) covers 3,339 bodies in 43
 groups on each target. It compares a normalized compiler graph with a
 stored graph and checks a separate Lean theorem by name. That association
 detects compiler output changes. It does not derive the theorem from MIR.
@@ -38,11 +38,11 @@ returns on failure. The guest separately checks that a duplicate user
 leaves three real files unchanged. Neither covers every possible I/O error.
 
 All 325 PID 1 bodies in those groups also have [compiled path
-checks](#pid-1-graph-contracts). The remaining 3,013 belong to 38 other
+checks](#pid-1-graph-contracts). The remaining 3,014 belong to 38 other
 groups, including [100 archive command bodies](#archive-command-paths)
 with additional path checks. These figures describe the shared reader and can overlap with
 other checks. [Operand availability](#operand-availability) covers all
-43 groups and reports the 1,774 outside the PID 1 and Try subsets
+43 groups and reports the 1,775 outside the PID 1 and Try subsets
 separately.
 
 Other readers check properties such as expression equivalence under
@@ -574,10 +574,10 @@ an assertion succeeds or an output is correct.
 
 | Release control flow | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Function bodies | 14,344 | 14,344 |
-| Blocks | 276,766 | 276,747 |
-| Blocks in bodies with local checks | 276,766 | 276,747 |
-| Acyclic bodies | 12,469 | 12,470 |
+| Function bodies | 14,345 | 14,345 |
+| Blocks | 276,789 | 276,770 |
+| Blocks in bodies with local checks | 276,789 | 276,770 |
+| Acyclic bodies | 12,470 | 12,471 |
 | Cyclic bodies | 1,875 | 1,874 |
 | Acyclic without local checks | 0 | 0 |
 | Cyclic without local checks | 0 | 0 |
@@ -632,16 +632,16 @@ length zero. The proof assumes these types are inhabited.
 
 | Per target | ARM64 | x86_64 |
 | --- | ---: | ---: |
-| Functions | 14,344 | 14,344 |
-| Block and flag combinations | 292,340 | 292,321 |
-| Explicit non-consuming uses including value returns | 234,803 | 234,613 |
-| Consuming uses including whole drops | 226,409 | 226,397 |
+| Functions | 14,345 | 14,345 |
+| Block and flag combinations | 292,381 | 292,362 |
+| Explicit non-consuming uses including value returns | 234,822 | 234,632 |
+| Consuming uses including whole drops | 226,425 | 226,413 |
 | Tracked Boolean slots in 287 functions | 475 | 475 |
-| Blocks in the 1,774-body subset | 69,981 | 69,967 |
-| Independently rejected mutations in that subset | 1,774 | 1,774 |
+| Blocks in the 1,775-body subset | 69,985 | 69,971 |
+| Independently rejected mutations in that subset | 1,775 | 1,775 |
 
 The original graph groups partition into 325 PID 1 bodies, 1,239 other
-bodies with Try paths and 1,774 with neither. Of the latter, 1,770 have a
+bodies with Try paths and 1,775 with neither. Of the latter, 1,771 have a
 reachable operand use. The negative run invalidates that slot immediately
 before the use and recomputes the incoming facts. The other four
 (`byteError`, `paths`, `cold` and `debugFits`) must be bare unit-like
@@ -692,7 +692,7 @@ At `4f1c1a91` the four bounds assertions on the fixed line counter in
 [counter proof](CatPath.lean.in) checks that the scan, reset and increment
 use the last digit of a nonempty prefix, and each carry shortens it.
 
-The 1,774-body subset contributes 2,047 sites in 432 bodies on each
+The 1,775-body subset contributes 2,047 sites in 432 bodies on each
 target. `ARCH-assertions.tsv` identifies each assertion, its producer
 block and its theorem. These are properties of emitted checks, assuming
 Rust comparison, layout and control-transfer semantics and stable operands
@@ -2683,8 +2683,16 @@ values. Both this form and `-m` request the input terminal. Comparing
 the optional line with the complete record line precedes the count
 and display branches. A different line skips both. For a matching
 quick listing the proof covers the active test and the separator before
-each subsequent name. Display formatting and terminal stability are
-outside this proof.
+each subsequent name.
+
+The report selector follows the compiled record type switch through
+the option tests to the first block of each renderer. Lean checks the
+chosen renderer for every record type and flag list, given the active
+user, default selection and all-record predicates. Only an active
+user can reach the user renderer. Init, login and dead processes
+share a renderer but require distinct selectors. Old clock records
+and unknown types are skipped even with `--all`. This proof stops
+before display formatting and assumes a stable terminal association.
 
 For `uptime`, the operand switch selects the source, initial clock and
 visitor mode. Induction over the record list shows that no live record
@@ -2770,12 +2778,13 @@ records fits in 64 bits. The byte model takes the result of
 probe bypasses the callback. The output contract assumes Rust's decimal
 display for `usize`.
 
-The [68 theorems](UsersPath.lean.in) include preservation of duplicate
+The [69 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 165 individual changes, including swapped
+the loop. Each target rejects 177 individual changes, including incorrect
+record selection, swapped
 fields, incorrect divisors, wrong padding, missing line feeds, wrong clock IDs, reading a timestamp after failure, accepting another
 operand pair, ignoring the terminal when counting, bypassing the
 live type check, continuing after confinement fails, accepting

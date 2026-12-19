@@ -26,6 +26,23 @@ def framing(code,callback):
                       {15:'[.advance]',callback:'[.visit]'}))
 
 
+def who_selection(row):
+    # Stop at the first instruction of each renderer, before formatting.
+    require('switchInt(copy (_2.0: i16))' in row[10][-1],True)
+    require('::user_session(' in row[17][-1],True)
+    tests = {pc:'all' for pc in (11,12,13,14,15,16,19)}
+    tests.update({18:'active',21:'defaults'})
+    for pc in (23,60,67,75,102,107,112):
+        flag, = re.findall(r'const \(?(\d+)_u8',' '.join(row[pc]))
+        tests[pc+1] = f'flags.contains {flag}'
+    stops = {26:'7',63:'2',70:'3',78:'1',100:'5',140:'0'}
+    tags = list(map(int,re.findall(r'(\d+): bb',row[10][-1])))
+    require(sorted(tags),[1,2,3,5,6,7,8])
+    def branch(kind):
+        return project(row,tests|{10:kind},{},10,stops)
+    return 'match kind with '+''.join(f'| {k} => {branch(k)} ' for k in tags)+'| _ => '+branch(0)
+
+
 def who_paths(code,row,count,pinky):
     # The slice pattern checks arity and both lengths before indexing.
     require('extra operand' in code[15][-1] and '::Err(' in code[26][0],True)
@@ -70,7 +87,8 @@ def who_paths(code,row,count,pinky):
     for body,pc in ((code,110),(pinky,51)):
         require([i for i,b in enumerate(body) if '::wall_time(' in b[-1]],[pc])
     return dict(
-                whoOptions=options(code),countStart=start,countStep=step,countSpace=separator,
+                whoOptions=options(code),selection=who_selection(row),
+                countStart=start,countStep=step,countSpace=separator,
                 saveBoot=project(row,{10:('boot',2,0)},{},10,{16:'some stamp',140:'none'}),
                 infer=project(code,{151:'absent',152:'all',154:'requested',156:'mine',157:'available'},
                               {163:'save'},150,{168:'[]'}),
@@ -405,6 +423,14 @@ changes = (
     ('boottime',5,'1: bb8','1: bb7','readBoot true = [.clock,.error]'),
     ('boottime',5,'0: bb7','0: bb8','readBoot false = [.clock,.initialized,.done]'),
     ('whoArg',10,'2: bb16','2: bb140','saveBoot true (-2^63) = some (-2^63)'),
+    ('whoArg',10,'5: bb13','5: bb12','renderer 5 [112] false false false = 5'),
+    ('whoArg',10,'otherwise: bb140','otherwise: bb16','renderer 4 [] true false true = 0'),
+    ('whoArg',18,'bb28','bb19','renderer 7 [] true false false = 0'),
+    ('whoArg',21,'bb22','bb23','renderer 7 [] false true true = 7'),
+    ('whoArg',19,'bb20','bb21','renderer 7 [] true false true = 7'),
+    *(('whoArg',pc,f'{flag}_u8','0_u8',f'renderer {kind} [{flag}] false false true = {dest}')
+      for pc,flag,kind,dest in ((23,117,7,7),(60,98,2,2),(67,116,3,3),(75,114,1,1),
+                                ((102,1),100,8,5),((107,1),108,6,5),((112,1),112,5,5))),
     ('who',151,'bb167','bb152','infer false true false false true = []'),
     ('who',151,'bb152','bb167','infer true false true false true = [.save]'),
     ('who',156,'bb168','bb157','infer true true false true true = []'),

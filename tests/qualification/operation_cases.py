@@ -86,6 +86,9 @@ for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustb
                'who -mq live count','who -b live boot','who -b named boot','uptime live session count',
                'uptime named session file','pinky short listing'):
         partial.add(tuple((prefix+op).split(' ',1)))
+    for flag in ('--short','--message','--mesg','--writable','--time','--runlevel','--process','--login',
+                 '--dead','--users','--all','-dlp','-sd','--heading --all','-asH','-sH'):
+        partial.add(tuple((prefix+'who '+flag+' named records').split(' ',1)))
     name,*args = (prefix+'sleep').split()
     partial.add((name,' '.join((*args,'wait and cancellation'))))
 for family,commands in [('env','who uptime pinky find date'),('fs','stat ls dir vdir du touch'),
@@ -195,7 +198,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1698 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=1762 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=896 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -249,7 +252,7 @@ with TemporaryDirectory() as tmp:
         'scan decimalPoint progress outputBound wholeDigit scaleDigit firstTwo truncate').split())
     controls.extend(('userspath',claim) for claim in (
         'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '
-        'whoOptions whoQuick whoCount whoIdle pinkyIdle countLayout countSelection countProbe countOrder countBound '
+        'whoOptions whoQuick whoCount whoSelection whoIdle pinkyIdle countLayout countSelection countProbe countOrder countBound '
         'uptimeOptions uptimeWall wallTime clock cvResult boottime uptimeSource bootSeconds showElapsed badElapsed uptimeDuration '
         'uptimeAverage uptimeFinish delimiterBound hms elapsedFields loadFields reportFields reportLayout '
         'nonSpace endIndex users selectSession beforeOutput delivery listing duplicates independent finiteOutput').split())

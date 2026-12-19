@@ -1,9 +1,50 @@
 """Live and named session databases in the disposable Linux guest."""
 from contextlib import ExitStack
+from itertools import product
 from pathlib import Path
-import errno, fcntl, hashlib, os, re, resource, signal, subprocess, tempfile, termios, time
+import errno, fcntl, hashlib, os, re, resource, signal, struct, subprocess, tempfile, termios, time
 import boundary
 from standard_cli import fail_call
+
+
+def who_reports(test,row,db,full):
+    # Put the records in file order, including ignored types and a blank user.
+    def process(kind,pid,line):
+        block = bytearray(row(b'ignored',kind,pid,line))
+        block[40:44] = b'xy42'
+        struct.pack_into('<hh',block,332,-1,17)
+        return block
+    user = bytearray(row(b'amy',line=b'pts/zz'))
+    user[76:84] = b'server:0'
+    records = (row(kind=0)+row(kind=2)+row(kind=1,pid=ord('N')*256+ord('3'))+
+               row(kind=4)+row(kind=3)+process(5,51,b'init')+process(6,61,b'tty1')+
+               row(b' ')+user+process(8,81,b'tty2')+row(kind=9))
+    # Fixed column widths for the selected layout. No device exists for pts/zz.
+    boot = b'         system boot  Jan  1 00:00\n'
+    change = b'         clock change Jan  1 00:00\n'
+    level = b'         run-level 3  Jan  1 00:00'+b' '*19+b'last=S\n'
+    init = b'         init         Jan  1 00:00'+b' '*16+b'51 id=xy42\n'
+    login = b'LOGIN    tty1         Jan  1 00:00'+b' '*16+b'61 id=xy42\n'
+    dead = b'         tty2         Jan  1 00:00'+b' '*16+b'81 id=xy42  term=-1 exit=17\n'
+    short = b'amy      pts/zz       Jan  1 00:00 (server:0)\n'
+    active = b'amy      pts/zz       Jan  1 00:00   ?'+b' '*13+b'0 (server:0)\n'
+    marked = b'amy      ? '+short[9:]
+    header = b'NAME       LINE         TIME         IDLE          PID COMMENT  EXIT\n'
+    entire = (b'  '+boot+b'  '+level+b'  '+change+b'  '+init+b'LOGIN  '+login[5:]+
+              b'amy      ? '+active[9:]+b'  '+dead)
+    for label,args,want in (
+        ('short','--short',short),('message','--message',marked),('mesg','--mesg',marked),
+        ('writable','--writable',marked),('state','-T',marked),('write','-w',marked),
+        ('short-heading','-sH',b'NAME     LINE         TIME         COMMENT\n'+short),
+        ('boot','--boot',boot),('time','--time',change),('runlevel','--runlevel',level),
+        ('process','--process',b'         init         Jan  1 00:00'+b' '*9+b'51 id=xy42\n'),('login','--login',login),
+        ('dead','--dead',dead),('users','--users',active),('all','--all',entire),
+        ('bundle','-dlp',init+login+dead),('short-dead','-sd',dead),
+        ('heading','--heading --all',header+entire),('all-short','-asH',header+entire)):
+        test('rows-'+label,records,want,args=[*args.split(),db])
+    test('rows-tail',records+b'x',error=b'truncated utmp record\n',args=['-aH',db])
+    test('rows-sink',records,error=b'write: Linux errno 28\n',args=['-aH',db],stdout=full)
+    return records,header+entire
 
 
 def check(stage,workspace,files,snapshot,record,env):
@@ -263,6 +304,21 @@ def check(stage,workspace,files,snapshot,record,env):
                 with boundary.input_fixture(db,sessions):
                     ok,detail = boundary.pinned_replacement(args,env,db,row(b'peer'),want,b'peer\n# users=1\n')
                 report('count-'+label+'-replace',ok,detail)
+            records,listing = who_reports(who_test,row,db,full)
+            display = [*who,'-aH',db]
+            test('rows-read',records+b'x',command=display,error=io_error,preexec_fn=fail_tail)
+            for label,length in (('header',1),('host',listing.index(b'server')+2),('end',len(listing)-1)):
+                limited('rows-'+label,length,records,listing,command=display)
+            for order,n in zip(boundary.schedules(True),(28,32,32,11),strict=True):
+                with boundary.input_fixture(db,records) as inode:
+                    peer,bad = boundary.paired(display,b'',env,1,True,order)
+                    intact = db.stat().st_ino==inode and db.read_bytes()==records
+                ok = peer==[0,listing,b''] and bad==[1,b'',f'write: Linux errno {n}\n'.encode()]
+                report('rows-'+order,ok and intact,(peer,bad))
+            with boundary.input_fixture(db,records):
+                header = listing.splitlines(keepends=True)[0]
+                ok,detail = boundary.pinned_replacement(display,env,db,row(kind=0),listing,header)
+            report('rows-replace',ok,detail)
             if 'rustbox-env' not in route:
                 line = (b'[7] [00000] [    ] [tess    ] [            ] [                    ] '
                         b'[0.0.0.0        ] [1970-01-01T00:00:00,000000+00:00]\n')
@@ -338,12 +394,16 @@ def check(stage,workspace,files,snapshot,record,env):
                     ok = got==want and other==(0,b'next\n',b'') and db.read_bytes()==row(b'next')
                     record('users',f'{i}-{label}',ok and snapshot()==before,(got,want,other))
 
-            for label in ('split','truncate','count-split','count-truncate'):
-                counting = label.startswith('count-')
-                reader_cmd = quick if counting else cmd
+            readers = (
+                ('',cmd,row(b'zed'),b'amy zed\n',b'next\n'),
+                ('count-',quick,row(b'zed'),b'zed amy\n# users=2\n',b'next\n# users=1\n'),
+                ('boot-', [*who,'--boot'],row(kind=2),b'         system boot  Jan  1 00:00\n',b''),
+            )
+            for (prefix,reader_cmd,first_row,reply,peer_reply),action in product(readers,('split','truncate')):
+                label = prefix+action
                 with boundary.deadline(reader_cmd) as held:
                     reader,writer = boundary.pipe(held)
-                    first = row(b'zed')+row(b'amy')[:57]
+                    first = first_row+row(b'amy')[:57]
                     if writer.write(first)!=len(first):
                         raise ValueError('short fixture write')
                     task = held.enter_context(subprocess.Popen([*reader_cmd,'/proc/self/fd/0'],env=env,stdin=reader,
@@ -358,17 +418,17 @@ def check(stage,workspace,files,snapshot,record,env):
                     peer = subprocess.run([*reader_cmd,'archive'],env=env,capture_output=True,timeout=4)
                     if buffered(task.stdout) or buffered(task.stderr) or not boundary.waiting(task.pid,call,0):
                         raise ValueError('reader emitted early or left its wait')
-                    if label.endswith('split'):
+                    if action=='split':
                         if writer.write(row(b'amy')[57:])!=size-57:
                             raise ValueError('short fixture completion')
-                        want = 0,b'zed amy\n# users=2\n' if counting else b'amy zed\n',b''
+                        want = 0,reply,b''
                     else:
                         want = 1,b'',short
                     writer.close()
                     out,err = task.communicate(timeout=4)
                     got = task.returncode,out,err
                     other = peer.returncode,peer.stdout,peer.stderr
-                    ok = got==want and other==(0,b'next\n# users=1\n' if counting else b'next\n',b'')
+                    ok = got==want and other==(0,peer_reply,b'')
                     record('users',f'{i}-{label}',ok and snapshot()==before,(got,want,other))
 
 

@@ -25,6 +25,7 @@ def infer (absent all requested mine available : Bool) : Trace := @infer@
 def request (n left right a m i : Nat) : Trace := @request@
 def tty (pair flag : Bool) : Trace := @terminal@
 def whoLine (mine different : Bool) : Trace := @listing@
+def renderer (kind : Nat) (flags : List Nat) (all defaults active : Bool) : Nat := @selection@
 def render (mine same active first : Bool) : Trace := @count@
 def whoEntry (bad failed printed : Bool) : Trace := @whoOptions@
 def quickVisit (live mine same active nonpositive existsNow failed first : Bool) : Trace := @quickVisit@
@@ -232,6 +233,21 @@ theorem whoTerminal : ∀ pair flag, tty pair flag =
 
 theorem whoArg : ∀ mine different,
     whoLine mine different = if mine && different then [] else [.next] := by decide
+
+-- Zero skips a record. Init, login and dead processes share the init renderer.
+theorem whoSelection (kind : Nat) (flags : List Nat) (all defaults active : Bool) :
+    renderer kind flags all defaults active =
+      match kind with
+      | 1 => if all || flags.contains 114 then 1 else 0
+      | 2 => if all || flags.contains 98 then 2 else 0
+      | 3 => if all || flags.contains 116 then 3 else 0
+      | 5 => if all || flags.contains 112 then 5 else 0
+      | 6 => if all || flags.contains 108 then 5 else 0
+      | 7 => if active && (all || defaults || flags.contains 117) then 7 else 0
+      | 8 => if all || flags.contains 100 then 5 else 0
+      | _ => 0 := by
+  unfold renderer
+  split <;> cases all <;> cases defaults <;> cases active <;> simp_all
 
 theorem whoOptions : ∀ bad failed printed,
     whoEntry bad failed printed = entry bad failed printed := by decide

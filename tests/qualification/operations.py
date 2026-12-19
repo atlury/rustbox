@@ -757,11 +757,19 @@ def contracts(name,covered):
                         if label=='live sessions':
                             prefix = ' '.join(rest)+' ' if rest else ''
                             yield from standard_options(prefix,'Session listings',entry_checks,wait)
-                            boot = stamp+scan+'userspath.who userspath.whoBoot userspath.whoFallback userspath.whoIdle'
+                            selection = scan+'userspath.who userspath.whoSelection userspath.whoIdle '
+                            boot = stamp+selection+'userspath.whoBoot userspath.whoFallback'
                             for source in ('-b live boot','-b named boot'):
                                 yield ' '.join((*rest,source)),'Session listings',(
                                     ('open',boot),('open',metadata+pinned),
                                     ('open',metadata+database+boot),('open',metadata+database+advance))
+                            for flag in ('--time','--runlevel','--process','--login','--dead','--users','--all',
+                                         '--short','--message','--mesg','--writable','--heading --all','-sH','-dlp','-sd','-asH'):
+                                yield ' '.join((*rest,flag,'named records')),'Session listings',(
+                                    ('open',entry_checks+' '+stamp+selection+'lognamepath.session'),
+                                    ('open',metadata+pinned+'output.scheduledReplies'),
+                                    ('open',metadata+database+selection+'file-results.reader_read file-results.write_all_sys_failure'),
+                                    ('open',metadata+database+progress))
                         if label in ('-q live sessions','-mq live count'):
                             quick = 'userspath.whoTerminal userspath.whoQuick userspath.whoCount '
                             fields = 'userspath.countLayout userspath.countSelection userspath.countOrder '
@@ -775,7 +783,7 @@ def contracts(name,covered):
                                     (status,confined+quick+scan+probe+'file-results.reader_read file-results.write_all_sys_failure output.errorResult'),
                                     (status,confined+quick+'userspath.countBound optionsteps.remaining '+progress))
                             continue
-                        path += ' userspath.whoOperands userspath.whoTerminal userspath.whoArg userspath.whoIdle'
+                        path += ' userspath.whoOperands userspath.whoTerminal userspath.whoArg userspath.whoSelection userspath.whoIdle'
                         if label=='live sessions':
                             for request in ('-u idle time','-su short listing'):
                                 yield ' '.join((*rest,request)),'Session listings',(
