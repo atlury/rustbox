@@ -2200,7 +2200,7 @@ verification behavior open.
 ## Console tools and dispatch
 
 The [reader](consoletools.py) checks 76 graphs, 140 promoted constants,
-6,853 blocks on ARM64 and 6,855 on x86_64 with one variant graph.
+6,839 blocks on ARM64 and 6,841 on x86_64 with one variant graph.
 It checks utmp field offsets and follows wc counters into the output
 column order. The [local claims](ConsoleTools.lean.in) include set ranges,
 checksum block counts, buffer consumption and dispatch. An earlier run rejected 75
@@ -3765,6 +3765,32 @@ those transitions to the buffer operations and using the cell partition
 as input to reversal are manual steps. See the [installed checks and
 assumptions](../qualification/README.md#record-reversal). Each target
 rejected 20 scanner changes and 28 record handling changes.
+
+## Column layout
+
+The [reader](column_path.py) checks the shared `text` graph and
+[13 helper graphs](ColumnPath.mir.in) for option values, positive
+widths, environment fallback, separators and cell scanning. The
+[26 claims](ColumnPath.lean.in) cover argument exits, the table and
+heading decision, input errors, record and field charges, width
+accumulation, maxima and both grid orders. Ceiling division covers
+every record. Quotient and remainder recover each position and its
+index. Once a row reaches a missing cell, later cells are absent too.
+
+The reader recovers the checked sum from the compiled operands.
+It includes only the previous cell's pending padding, the separator
+when present and the next cell's bytes. Reject before any append.
+The accepted sum bounds the actual list concatenation. A failed write
+exits before another row. At `1ff601f7` each target rejected 37
+changes. Projecting `82546768` also rejected its double charge, missing
+final field check and unchecked down and across paths.
+
+Use the shared record and scanner arguments above. The mapping of
+locals to events, the value lookup and fallback chain, slice and
+iterator semantics, the link between width maxima and the padding
+precondition, and the composition of the finite loops are reviewed
+manually. The proof takes the Rustbox display width of each decoded
+unit as input. See [installed tests and assumptions](../qualification/README.md#column-layout).
 
 ## Init configuration
 

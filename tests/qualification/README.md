@@ -771,6 +771,57 @@ opened contents, independent streams and sufficient memory for representable
 buffers. Input is finite, the first EOF ends that operand, scheduling is
 fair, interruptions are finite and I/O eventually returns or fails.
 
+### Column layout
+
+The 20 contracts apply to both `column` and `rustbox-primitives column`.
+Run `--column-operations` in the [guest](column_cli.py). The
+[reader](primitive_cases.py) requires 48 cases per route and installation.
+At `1ff601f7`, two runs matched on all 384 cases. The 416
+[record reversal](#record-reversal) checks also matched across two runs.
+
+* **Correctness.** Collect LF records, including final unterminated
+  records, in operand order. Drop ASCII blank lines unless `-e` is set.
+  Plain output uses the next multiple of eight above the widest cell.
+  Divide the requested width by that stride and clamp the result to
+  one through the number of records. Fill down or, with `-x`, across.
+  The last `-c` overrides `COLUMNS`. An invalid environment value falls
+  back to 80. An invalid requested width fails. Table mode starts with
+  `-t` or a comma-split `-N` heading. It ignores grid order and width
+  after validation. Split on ASCII whitespace and omit empty fields,
+  or split on each byte in `-s` and keep empty fields. Pad to the maximum
+  display width for each field before the next separator (`-o`, default
+  two spaces). Omit trailing padding. Preserve the original bytes,
+  including malformed UTF-8. Use Rustbox cell widths, including width
+  one per undecodable byte. Check long and short spellings, repeated
+  values, abbreviations, `--`, errors, help and version.
+* **Races.** Hold the first input open, replace the second operand
+  and start an independent reader. The waiting process must see the
+  original file and the peer must see the replacement. Reject hard links
+  to regular output. Verify the workspace after each case.
+* **Faults.** No heading or data may appear after an input failure.
+  Charge each retained record its byte length plus 32 and each retained
+  field another 32 against a 32 MiB input budget. A heading comes from
+  the argument list. Independently cap each rendered row at 32 MiB
+  before LF, counting the actual padding, separators and cell bytes
+  once. Reject an oversized row before writing any of it. Keep completed
+  rows. Check every byte at the limit, both input charges, and the exact
+  prefix on a failed write. Check status and diagnostics for read errors,
+  aliasing, missing inputs, full sinks, disconnects and nonblocking writes.
+* **Deadlocks.** Formatting waits for the last EOF. Each refill or
+  consume step decreases the record reader's remaining work. Splitting,
+  measuring and rendering traverse finite slices and ranges. Each scan
+  consumes a nonempty cell. Check independent sinks with both drain
+  orders and stop on the first write error.
+
+The [compiled checks](../release-mir/README.md#column-layout) use the
+same input and scheduling assumptions as [record reversal](#record-reversal).
+Assume Linux argument lengths below the row limit, sufficient memory
+for buffered records and tables, and the Rustbox width function returning
+zero through two cells. The two budgets bound logical charges and output
+bytes. Neither is a ceiling on process memory. Guest watchdogs were
+extended to 650 seconds for concurrent runs. The progress argument
+depends on finite input and eventual external service.
+
 ### Graph ordering
 
 Run `--tsort-operations` in the [guest](tsort_cli.py). All 1,488 checks

@@ -41,6 +41,8 @@ At `85a9252b`, [nproc](tests/qualification/README.md#processor-counts) opened a 
 
 At `7b140ddd`, [uuidparse](tests/qualification/README.md#uuid-parsing) read its own output in 24 cases. At `82546768` all 304 checks passed twice across the four installations. The [compiled checks](tests/release-mir/README.md#uuid-parsing) rejected the original heading and no-heading paths on both targets. The full candidate review remains open.
 
+At `82546768`, [column](tests/qualification/README.md#column-layout) rejected eight exact fits and wrote 24 oversized rows. At `1ff601f7`, all 384 cases passed twice across both routes and all four installations. The shared `rev` path passed all 416 cases twice. The [compiled checks](tests/release-mir/README.md#column-layout) reject the old double charge, the unchecked final cell and both unbounded grid paths. The full candidate review remains open.
+
 At `b596d1f0`, [hostname](tests/qualification/README.md#hostname) dropped the permission needed to set a name followed by `--` in 48 cases. At `2d8387f9`, all 752 installed cases passed twice. The startup check rejected the old decision on both architectures. The full candidate review remains open.
 
 At `eddbc4c5`, [empty-input `xargs`](tests/qualification/README.md#xargs-empty-input) admitted an oversized command in 64 cases. At `b596d1f0` all 96 size cases and 520 launch and capture cases passed twice across the four installations. The [compiled checks](tests/release-mir/README.md#xargs-dispatch-and-child-outcomes) reject both old oversized submissions and keep exact fits. The four routes remain open.
