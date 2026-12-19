@@ -722,20 +722,23 @@ the return place under the reader's interpretation. It does not establish
 the value's correctness, other locals' initialization or memory safety
 through aliases.
 
-[The error reader](residual.py) checks all 7,453 ARM64 and 7,451 x86_64
+[The error reader](residual.py) checks all 7,452 ARM64 and 7,450 x86_64
 `Try::branch` sites. It matches the tested discriminant to the call
 destination, identifies the conversion by its instructions and checks
 both switch targets. The first success instruction projects from
-Continue in 5,350 and 5,349 cases respectively. The remaining successful
+Continue in 5,348 and 5,347 cases respectively. The remaining successful
 values have unit-like types. The error path uses the same source local
 or a checked constant. The `try_blocks` column lists the originating MIR
 blocks because some paths share an error conversion.
 
 The reader also checks every emitted `::from_residual(` call. The conversion must target
 the return place directly and consume a Break payload or an explicit
-constant Err or None. In 1,820 bodies on each target there are 7,439
-conversions on ARM64 and 7,437 on x86_64. Of these, 200 use constant Err
-and 601 use None on each target. The `hostid` reader now forwards four
+constant Err or None. In 1,820 bodies on each target there are 7,438
+conversions on ARM64 and 7,436 on x86_64. Of these, 200 use constant Err
+and 599 use None on each target. The explicit bounds in
+`parse_hms_offset` removed two None conversions. The separate
+`who` count branch added one error payload transfer.
+The `hostid` reader now forwards four
 error payloads where it previously returned None. Its caller forwards a
 fifth payload. The two None conversions in
 `parse_f80` check the decimal field slice and the index of the separator
@@ -2190,11 +2193,11 @@ verification behavior open.
 
 ## Console tools and dispatch
 
-The [reader](consoletools.py) checks 75 graphs, 141 promoted constants,
-6,814 blocks on ARM64 and 6,817 on x86_64 with two variant graphs.
+The [reader](consoletools.py) checks 76 graphs, 140 promoted constants,
+6,853 blocks on ARM64 and 6,855 on x86_64 with one variant graph.
 It checks utmp field offsets and follows wc counters into the output
 column order. The [local claims](ConsoleTools.lean.in) include set ranges,
-checksum block counts, buffer consumption and dispatch. Lean rejected 75
+checksum block counts, buffer consumption and dispatch. An earlier run rejected 75
 altered claims. Earlier comparisons distinguished 37,911 graph edits on ARM64
 and 37,925 on x86_64. These checks do not establish complete editor
 or signature verification semantics.
@@ -2652,7 +2655,7 @@ readable open. A pin or metadata error stops the listing. A missing
 default remains empty. A present default must be regular. An explicit
 operand skips that extra type check. The reader checks which argument
 selects live mode in all four callers and projects both confinement
-branches for `users` and `uptime`. A failure in either branch returns
+branches for `users`, `who -q` and `uptime`. A failure in either branch returns
 before scanning. This relies on Linux preserving the type of a pinned
 object and on the descriptor and metadata operations returning.
 
@@ -2740,12 +2743,28 @@ initialization of both fields on success and a faithful errno read.
 The [clock tests](../qualification/README.md#uptime) exercise the
 resulting applet behavior with controlled failures.
 
-The [58 theorems](UsersPath.lean.in) include preservation of duplicate
+The `who` count path selects the session reader before report setup.
+The projection tracks database and visitor failures, selection by
+terminal and active user, leading space suppression, trimming and the
+increment. It follows the first write through its failure branch and
+checks that only success reaches the count write. The latter returns
+its result directly. Assume sufficient memory and a count that fits
+`usize`. The [session checks](../qualification/README.md#session-listings)
+exercise the concrete bytes and failed writes.
+
+For reports the clock projections start with parsed flags and layout
+fields. `who` requests wall time only in a non-short idle layout that
+includes user rows. `pinky` skips the clock in quick mode. The projections
+check clock failure before further processing. They leave the general
+option parser, time zone conversion and device metadata outside this
+claim.
+
+The [62 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 145 individual changes, including swapped
+the loop. Each target rejects 158 individual changes, including swapped
 fields, incorrect divisors, wrong padding, missing line feeds, wrong clock IDs, reading a timestamp after failure, accepting another
 operand pair, ignoring the terminal when counting, bypassing the
 live type check, continuing after confinement fails, accepting

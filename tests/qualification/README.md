@@ -506,7 +506,10 @@ inventories. Of those, 57 use the shared help and version parser, seven
 are init aliases and one is `rust-init`.
 The reviewer now tracks 52 additional [local time inputs](#implicit-time-inputs)
 across 14 commands and their dispatchers. They remain open on all four
-dimensions. Historical fixture results remain separate.
+dimensions. The [session listing review](#session-listings) also tracks
+20 additional routes for named counts, combined count and display flags,
+idle and short formats, and `pinky -fq`. These also remain open.
+Historical fixture results remain separate.
 
 ### Terminal commands
 
@@ -1161,9 +1164,11 @@ The [users checks](users_cli.py) run in the disposable guest with an
 unused `/var/run/utmp`. Invoke `--users-operations` for each installation.
 Exercise `users` directly, through `rustbox-env`, through
 `rustbox-primitives` and through both. The [reader](users_cases.py)
-requires 87 results per route plus four for each of the two routes to
-`utmpdump`, with the corresponding executable digests. Require 356 checks per
-installation. A literal dash selects a file named `-`. An empty tail after
+requires 112 results per route plus four for each of the two routes to
+`utmpdump`. Check the installed and test executable digests separately.
+Of 456 checks per installation, 408 exercise installed commands and
+48 use the [clock fixture](#uptime). A literal dash selects a file
+named `-`. An empty tail after
 `--` selects live input. A write lease stops a named reader after
 pinning. A second reader must return the replacement contents before
 the original is released.
@@ -1212,6 +1217,28 @@ before the exact match. Require the exact line alone for `-m` and
 produces no match. A truncated final record suppresses the listing.
 These are partial checks. Terminal reassignment, lookup failures, the
 other record types, formatting and interactions with other flags remain open.
+
+**Clock failures.** A login or boot timestamp comes from the record.
+Only the idle column needs the current time. Inject a wall clock failure
+after a control relink reproduces the installed executable byte for byte.
+Require exact counts for `who -q`, `--count FILE`, `-mq` and `-qaH`. A
+truncated record and a full output device must retain their own errors.
+Check default and short listings, named boot time and `pinky -fq`.
+The controls `who -u` and `pinky -f` must still report the clock error
+with no output. At `47981a5e`, the clock error displaced the expected
+result in 160 cases. At `524124fa` all 160 passed and all 1,664 controls
+remained correct across four installations. Removing any one of 1,858
+log lines invalidated the evidence.
+
+**Counts.** Use the [confined session reader](../../crates/rustbox-sys/src/stream.rs)
+for live and named input. Keep duplicate names in input order and
+filter inactive PIDs only in live mode. Replace each file under a write
+lease and require a second invocation to count the new file before the
+original resumes. Split a record after byte 57. Require no early output,
+then complete it or close the writer. Interrupt output inside the names,
+at the start of the total and before the last newline. Compare the exact
+prefix. Block a peer writer while another fails on a full device, a
+closed pipe or a full nonblocking pipe. Exercise both release orders.
 
 **Options shared with logname.** On each route test the first information
 flag after operands and before an invalid option, the shortest long
