@@ -230,8 +230,9 @@ def verify(arch,out,title,c,hits,extract,first,changes,select=None):
         changed += example(witness)+f"end Change{i}\n"
     bad = out/(arch+"-"+title.lower()+"-negative.lean")
     bad.write_text(changed)
-    # Lean otherwise stops reporting rejected witnesses after 100 errors.
-    p = subprocess.run(["lean","-j2",f"-DmaxErrors={len(lines)+1}",str(bad)],
+    # Collect every diagnostic even with warnings or more than 100 mutants.
+    # The exact failing lines below are the acceptance criterion.
+    p = subprocess.run(["lean","-j2","-DmaxErrors=0",str(bad)],
                        text=True,capture_output=True,timeout=120)
     bad.with_suffix(".log").write_text(p.stdout+p.stderr)
     errors = re.findall(r"\.lean:(\d+):\d+: error: Tactic .decide.",p.stdout)
