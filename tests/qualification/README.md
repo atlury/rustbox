@@ -440,7 +440,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The `7b140ddd` review checked 668 distinct references and rejected 1,428 incomplete reviews.
+The `ed2301d8` review checked 730 distinct references and rejected 1,553 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -472,10 +472,10 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-The `7b140ddd` report counted 1,032 passes across 105 names. These
-historical counts precede the [terminal EOF](#terminal-eof) regression.
-That test reopens `rev`, leaving 27 inventories from the report without
-known failures. Recheck the complete candidate before counting the fix.
+The `ed2301d8` executables with review code `2f8e41d0` passed 1,126
+contracts across 106 names. After the [terminal EOF](#terminal-eof)
+rerun, the 30 complete scoped inventories include `rev`, `uuidparse`
+and `column`. The [archive timeout](#linux-fixture-profile) remains open.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -501,16 +501,19 @@ information requests. [Uptime options](#uptime) add 14 beyond direct help and ve
 [Sleep waits](#sleep-waits) add four contracts for normalized durations.
 [Hostname](#hostname) adds 22 contracts beyond direct help and version.
 [Configuration queries](#configuration-queries) add 110 beyond those two requests for `getconf`.
-That report counted 28 complete scoped inventories. Five multicall names
+[UUID parsing](#uuid-parsing) adds 30 and [UUID generation](#uuid-generation)
+adds 24 beyond direct help and version. [Column layout](#column-layout)
+adds 40. Five multicall names
 account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
 21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering,
 13 record reversal, 15 host identifier, 18 login lookup, 42 session listing,
 six native session dump, 12 uptime option, three sleep wait,
-18 hostname, 84 configuration query and five random identifier contracts.
+18 hostname, 84 configuration query, five random identifier, 16 UUID parsing,
+13 UUID generation and 20 column layout contracts.
 Other operations of those dispatchers remain open.
 
-The 643 partial rows on that build cover 11 [map index checks](#map-indices),
+The 651 partial rows include eight [UUID generation](#uuid-generation) reviews, 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -530,12 +533,12 @@ Another 13 cover [captured output](#captured-command-output), 20 cover
 The [uptime review](#uptime) accepts race checks on 12 partial rows
 covering local time input, live counts and named archives through four
 routes. The four named command lifetime rows also pass their race check.
-The other 627 partial rows have all four dimensions open.
-Across all reviewed operations, 1,048 pass the race check and 1,032 each
+The other 635 partial rows have all four dimensions open.
+Across all reviewed operations, 1,142 pass the race check and 1,126 each
 pass correctness, fault handling and deadlock checks.
 
-Of the 282 incomplete inventories in 31 families, 81 have partial rows and 143 have
-no reviewed operations. The remaining 58 names have passing rows and open
+Of the 280 incomplete inventories in 31 families, 82 have partial rows and 142 have
+no reviewed operations. The remaining 56 names have passing rows and open
 inventories. The session count contracts exclude terminal filtering.
 Historical fixture results remain separate.
 
