@@ -1764,6 +1764,34 @@ The four `sleep` routes share this contract for waiting and cancellation.
   eventual completion or failure of timer and output requests. There is
   no upper bound on scheduling delay.
 
+### Timeout signal delivery
+
+The [monitor](../../crates/rustbox-sys/src/primitives/timeout.rs) calls
+the [verbose reporter](../../applets/primitives/ports/timeout.rs) before
+sending a signal. If the reader waits for child exit before draining
+stderr, the child can wait for a signal that the monitor cannot send.
+
+At `07c052d2`, fill a 4096-byte stderr pipe and start `timeout -v 60`
+with a shell that prints its PID and waits on an empty input pipe with
+a live writer. For escalation, use `-k .05` and have the shell ignore
+TERM before announcing its PID. Test both foreground and process group
+mode. Open a pidfd for the ready child and deliver SIGALRM to the
+monitor. This isolates the same signal branch as timer expiry.
+
+In all 64 cases across the four installations and four dispatch routes,
+the pidfd remained unreadable for 450 ms. The monitor was in
+`pipe_write` and the child in `do_sys_poll`. After draining stderr,
+require the TERM diagnostic and, for escalation, the KILL diagnostic.
+Check for no further child output, child exit, and monitor status 124
+for TERM, 137 for foreground escalation or termination by SIGKILL for
+group escalation. The observed wait cycle and release establish the
+ordering. The observation interval alone cannot establish a deadlock.
+
+A trial reporting only after supervision let all 64 children exit
+before the drain. It lost both diagnostics in every group escalation
+because SIGKILL also terminated the monitor. Signal delivery and
+diagnostic handling remain open.
+
 ### Echo output
 
 At `44c7be76`, review [echo](../../applets/primitives/ports/echo.rs)
