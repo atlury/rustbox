@@ -660,6 +660,11 @@ def contracts(name,covered):
                     ('open','flockpath.identity flockpath.checked'),
                     ('open','flockpath.checked flockpath.acquire'),
                     ('open','flockpath.identity flockpath.acquire'))
+                yield ' '.join((*args,'lock timing')),'Lock timing',(
+                    ('open','flockpath.timing flockpath.committed flockpath.delivery'),
+                    ('open','flockpath.committed flockpath.contention'),
+                    ('open','flockpath.committed flockpath.delivery flockpath.contention'),
+                    ('open','flockpath.timing flockpath.acquire flockpath.contention'))
         for route in ('timeout','rustbox-env timeout','rustbox-primitives timeout','rustbox-primitives rustbox-env timeout'):
             entry,*args = route.split()
             if entry==name:

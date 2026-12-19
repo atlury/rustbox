@@ -4,7 +4,7 @@ pub mod storage_more;
 mod timeout;
 pub mod scheduler;
 mod locking;
-pub use locking::{Lock, LockMode};
+pub use locking::{Lock, LockMode, LockOutcome};
 pub use timeout::TimeoutOutcome;
 pub mod clocks;
 mod resolver;

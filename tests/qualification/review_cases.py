@@ -86,7 +86,9 @@ with TemporaryDirectory() as tmp:
             ('flock',('LOCK '+arch+' full flock ','LOCK '+arch+' compact rustbox-env ',
                       'LOCK '+arch+' compact rustbox-primitives ','flock 0-nonblock pass','flock 1-timed pass',
                       'flock 2-metadata pass','flock 3-reopen pass','flock 1-create pass','flock 2-conflict pass',
-                      'flock 0-replace pass','flock 3-lease pass'))):
+                      'flock 0-replace pass','flock 3-lease pass','CLOCK '+arch+' full ',
+                      'flock 0-bsd-after pass','flock 1-ofd-release pass','flock 2-bsd-deadline pass',
+                      'flock 3-ofd-timed pass','flock 0-exec pass','flock 1-retry pass'))):
             log = arch+'-'+suite+'.log'
             for item in sweep.iterdir():
                 if item.name!=log:

@@ -12,7 +12,7 @@ def extract(c):
     def tags(line,target):
         return '['+','.join(re.findall(r'(\d+): bb'+str(target)+r'\b',line))+']'
     require('Lock::open(move _24, move _105, move _109)' in run[132][-1],True)
-    require('Lock::acquire(' in run[135][-1] and 'Lock::inherited(' in run[124][-1],True)
+    require('Lock::acquire(' in run[136][-1] and 'Lock::inherited(' in run[124][-1],True)
     require('open64(move _15, move _12, const 438_u32)' in op[14][-1],True)
     require('pin_file(move _1)' in op[19][-1] and 'stat_raw(move _30)' in op[22][-1],True)
     require('fstat(move _1, move _4)' in c['statRaw'][2][-1],True)
@@ -22,11 +22,14 @@ def extract(c):
     require(op[27][-2],f'_27 = BitAnd(copy {mode}, const 61440_u32);')
     require('(_28 as Continue).0: libc::stat).'+('2' if c['arm'] else '3')+': u32)' in
             op[27][2 if c['arm'] else 3],True)
-    require('::saturating_sub(move _28, move _29)' in wait[37][-1],True)
-    require('::min(move _42, copy _27)' in wait[41][-1] and 'nanosleep(' in wait[44][-1],True)
-    require('::ge(move _55, move _62)' in wait[63][-1],True)
+    require('::saturating_sub(move _39, move _42)' in wait[50][-1],True)
+    require('::min(move _55, copy _41)' in wait[54][-1] and 'nanosleep(' in wait[57][-1],True)
+    require('::ge(move _68, move _75)' in wait[76][-1],True)
+    require('Lock::attempt(' in wait[18][-1] and 'LockOutcome::Acquired(move _24)' in wait[30][0],True)
+    require('::ok(move _19)' in wait[14][-1] and '::saturating_sub(move _29, move _26)' in wait[26][-1],True)
+    require('elapsed time unavailable' in run[150][-1] and '::write_fd(' in run[160][-1],True)
     return dict(
-        route=project(run,{122:'empty'},{124:'inherited',132:'named'},122,{135:'[.lock]'}),
+        route=project(run,{122:'empty'},{124:'inherited',132:'named'},122,{136:'[.lock]'}),
         access=project(op,{5:'writable',10:'close'},{8:'write',9:'read',11:'closeExec'},5,{12:'[]'}),
         masks='['+','.join(bits(op[pc][0]) for pc in (8,9,11))+']',
         create=bits(op[12][1])+' ||| '+bits(op[12][2]),pin=bits(c['pinFile'][9][-1]),
@@ -38,9 +41,18 @@ def extract(c):
         inspect=project(op,{21:'pinErr',26:'statErr',27:('regular',32768,4096),34:'openErr'},
                         {19:'pin',22:'stat',30:'reject',31:'proc',33:'reopen',37:'drop',42:'drop',
                          23:'fail',28:'fail',36:'fail'},19,{40:'[.ready]'}),
-        retry=project(wait,{39:'zero',45:('ok',0,1),47:('intr',4,5),56:1,59:'clockErr',64:'expired'},
-                      {40:'conflict',44:'pause',49:'fail',57:'clock',61:'fail',65:'conflict'},
-                      37,{7:'[.retry]'}))
+        begin=project(wait,{0:'specified',1:'verbose',3:'zero',7:'fault'},
+                      {5:'clock',10:'fail',12:'clock'},0,{18:'[.attempt]'}),
+        commit=project(wait,{19:0,22:'verbose',23:'started',25:'fault'},
+                       {18:'attempt',24:'clock',27:'measured',29:'unknown',30:'committed'},18,{20:'[.fail]'}),
+        report=project(run,{146:1,147:'verbose',149:'measured',162:'failed',168:'empty',171:'direct'},
+                       {150:'unknown',151:'measured',160:'output',164:'fail'},146,
+                       {148:'[.conflict]',169:'[.ready]',173:'[.exec]',175:'[.fork]',179:'[]'}),
+        busy=project(wait,{40:0,42:'timed',46:'fault'},{43:'conflict',44:'clock',48:'fail'},
+                     40,{50:'[.check]'}),
+        retry=project(wait,{52:'zero',58:('ok',0,1),60:('intr',4,5),69:1,72:'clockErr',77:'expired'},
+                      {53:'conflict',57:'pause',62:'fail',70:'clock',74:'fail',78:'conflict'},
+                      50,{17:'[.retry]'}))
 
 
 def validate(arch,files,out):
@@ -69,7 +81,18 @@ def validate(arch,files,out):
         ('lockOpen',(33,0),'2048_i32','0_i32','reopenFlags = 2048'),
         ('lockOpen',34,'bb37','bb35',ready),
         ('lockOpen',34,'bb35','bb37','inspect false false true true = [.pin,.stat,.proc,.reopen,.fail,.drop]'),
-        ('acquire',39,'bb40','bb41','retry true true false false false = [.conflict]'),
-        ('acquire',47,'bb48','bb50','retry false false false false false = [.pause,.fail]'),
-        ('acquire',64,'bb65','bb66','retry false false true false true = [.pause,.clock,.conflict]')))
+        ('acquire',1,'bb13','bb12','begin false false false true = [.attempt]'),
+        ('acquire',7,'bb10','bb9','begin true false true true = [.clock,.fail]'),
+        ('acquire',19,'bb22','bb20','commit false false false = [.attempt,.unknown,.committed]'),
+        ('acquire',23,'bb29','bb24','commit true false true = [.attempt,.unknown,.committed]'),
+        ('acquire',25,'bb28','bb10','commit true true true = [.attempt,.clock,.unknown,.committed]'),
+        ('acquire',25,'bb26','bb28','commit true true false = [.attempt,.clock,.measured,.committed]'),
+        ('flock',149,'bb150','bb151','report true false false false true = [.unknown,.output,.exec]'),
+        ('flock',162,'bb163','bb164','report true false false false false = [.unknown,.output,.fork]'),
+        ('flock',162,'bb164','bb163','report true false true true false = [.unknown,.output,.fail]'),
+        ('acquire',42,'bb43','bb44','busy false true = [.conflict]'),
+        ('acquire',46,'bb48','bb47','busy true true = [.clock,.fail]'),
+        ('acquire',52,'bb53','bb54','retry true true false false false = [.conflict]'),
+        ('acquire',60,'bb61','bb63','retry false false false false false = [.pause,.fail]'),
+        ('acquire',77,'bb78','bb79','retry false false true false true = [.pause,.clock,.conflict]')))
     return hits

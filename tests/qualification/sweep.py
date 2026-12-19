@@ -75,7 +75,7 @@ def invoke(script,*args):
 
 def supplemental(arch,suite):
     variant = 'interrupt' if suite=='sleep' else 'clock'
-    fixture_needed = suite in ('sleep','users','uptime','zones')
+    fixture_needed = suite in ('sleep','users','uptime','zones','flock')
     if fixture_needed and not (out/variant/arch).exists():
         import clock_link
         for mode in profiles:

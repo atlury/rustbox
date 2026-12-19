@@ -11,6 +11,11 @@ pub enum LockMode {
     Unlock,
 }
 
+pub enum LockOutcome {
+    Busy,
+    Acquired(Option<Duration>),
+}
+
 pub struct Lock {
     fd: i32,
     _owner: Option<Fd>,
@@ -83,29 +88,49 @@ impl Lock {
         if rc == 0 { Ok(()) } else { Err(errno()) }
     }
 
-    /// None means contention. Untimed waits sleep in the kernel. Timed waits
-    /// never install a process-wide alarm that could fire in the child.
+    /// Only a positive timeout requires a clock. Optional timing must never
+    /// turn a successful lock or unlock into an error.
     pub fn acquire(
         &self,
         mode: LockMode,
         range: Option<(i64, i64)>,
         timeout: Option<Duration>,
-    ) -> Result<Option<Duration>, i32> {
-        let start = clock()?;
+        verbose: bool,
+    ) -> Result<LockOutcome, i32> {
+        let wait = match timeout {
+            Some(limit) if !limit.is_zero() => Some((clock()?, limit)),
+            _ => None,
+        };
+        let start = match wait {
+            Some((begin, _)) => Some(begin),
+            None if verbose => clock().ok(),
+            None => None,
+        };
         let mut delay = Duration::from_millis(1);
         loop {
             match self.attempt(mode, range, timeout.is_none()) {
-                Ok(()) => return Ok(Some(clock()?.saturating_sub(start))),
+                Ok(()) => {
+                    let elapsed = if verbose
+                        && let Some(begin) = start
+                        && let Ok(end) = clock()
+                    {
+                        Some(end.saturating_sub(begin))
+                    } else {
+                        None
+                    };
+                    return Ok(LockOutcome::Acquired(elapsed));
+                }
                 Err(libc::EINTR) => (),
-                Err(e)
-                    if timeout.is_some()
-                        && (e == libc::EAGAIN || range.is_some() && e == libc::EACCES) =>
-                {
-                    let remaining = timeout
-                        .unwrap()
-                        .saturating_sub(clock()?.saturating_sub(start));
+                Err(e) if e == libc::EAGAIN || range.is_some() && e == libc::EACCES => {
+                    if timeout.is_none() {
+                        return Err(e);
+                    }
+                    let Some((begin, limit)) = wait else {
+                        return Ok(LockOutcome::Busy);
+                    };
+                    let remaining = limit.saturating_sub(clock()?.saturating_sub(begin));
                     if remaining.is_zero() {
-                        return Ok(None);
+                        return Ok(LockOutcome::Busy);
                     }
                     let ts = libc::timespec {
                         tv_sec: 0,
@@ -120,10 +145,10 @@ impl Lock {
                 }
                 Err(e) => return Err(e),
             }
-            if let Some(limit) = timeout
-                && clock()?.saturating_sub(start) >= limit
+            if let Some((begin, limit)) = wait
+                && clock()?.saturating_sub(begin) >= limit
             {
-                return Ok(None);
+                return Ok(LockOutcome::Busy);
             }
         }
     }

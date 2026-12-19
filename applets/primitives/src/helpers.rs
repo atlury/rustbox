@@ -2,7 +2,7 @@
 use super::{options, stream, write_fd};
 use alloc::{format, string::String};
 use core::time::Duration;
-use rustbox_sys::primitives::{Access, Lock, LockMode, Sys};
+use rustbox_sys::primitives::{Access, Lock, LockMode, LockOutcome, Sys};
 
 pub fn which(args: &[&[u8]]) -> Result<(), String> {
     let opt = options(args, &[(b'a', b"all"), (b's', b"silent")], true, &[])?;
@@ -147,25 +147,26 @@ pub fn flock(args: &[&[u8]]) -> Result<(), String> {
         )
         .unwrap_or_else(|e| fail(66, &format!("cannot open lock file (Linux errno {e})")))
     };
-    let Some(elapsed) = lock
-        .acquire(mode, range, timeout)
+    let verbose = has(131);
+    let LockOutcome::Acquired(elapsed) = lock
+        .acquire(mode, range, timeout, verbose)
         .unwrap_or_else(|e| fail(65, &format!("lock failed (Linux errno {e})")))
     else {
-        if has(131) {
+        if verbose {
             write_fd(1, b"flock: lock unavailable\n")?;
         }
         stream::exit(conflict.into())
     };
-    if has(131) {
-        write_fd(
-            1,
-            format!(
+    if verbose {
+        let message = match elapsed {
+            Some(t) => format!(
                 "flock: getting lock took {}.{:06} seconds\n",
-                elapsed.as_secs(),
-                elapsed.subsec_micros()
-            )
-            .as_bytes(),
-        )?;
+                t.as_secs(),
+                t.subsec_micros()
+            ),
+            None => String::from("flock: elapsed time unavailable\n"),
+        };
+        write_fd(1, message.as_bytes())?;
     }
     if command.is_empty() {
         return Ok(());

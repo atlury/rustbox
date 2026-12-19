@@ -15,6 +15,7 @@ def validate(arch, files, out):
         "primitives::storage_more::Devices": "named sys dev",
         "primitives::timeout::Launch": "Command1 Part2",
         "primitives::locking::LockMode": "Shared Exclusive Unlock",
+        "primitives::locking::LockOutcome": "Busy Acquired1",
         "primitives::locking::Lock": "named fd _owner",
         "primitives::resolver::DnsPeer": "named udp tcp",
         "primitives::resolver::WebStream": "tuple 0",

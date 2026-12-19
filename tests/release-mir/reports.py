@@ -55,7 +55,7 @@ _0 = exit(move _{status}) -> unwind unreachable;"""
         expect("primitives", "onError", f"{name}::{{closure#{slot}}}(_1: @literal{slot}@) -> {ret}",
                f'_2 = fail(const 64_i32, const "{msg}") -> unwind unreachable;')
     for i, (ret, status, reason) in enumerate((
-            ("Lock", 66, "cannot open lock file"), ("core::option::Option<Duration>", 65, "lock failed"),
+            ("Lock", 66, "cannot open lock file"), ("LockOutcome", 65, "lock failed"),
             ("i32", 69, "cannot run command")), 6):
         label = reason+" (Linux errno "
         tag = chr(len(label)) if len(label) >= 32 else rf"\x{len(label):02x}"

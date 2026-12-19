@@ -477,6 +477,8 @@ for name,group in sorted(rows.items()):
         regular.append('complete decimal fields after leading zeros and large exponents')
     if name in ('flock',*env_cases.wrappers):
         regular.append('named locks on new and existing files, directories, links and byte ranges')
+        regular.append('inherited BSD and OFD locks and unlocks checked through a second opener')
+        fault += ' + mandatory deadline errors and optional timing failures before and after locking'
         race += ' + contended lock, alias conflict and pathname replacement during kernel wait'
         fault += ' + lock target type, metadata failure, descriptor exhaustion and conflicting lease'
         progress += ' + FIFO rejection, timed conflict and lock acquired after observed retry and peer release'

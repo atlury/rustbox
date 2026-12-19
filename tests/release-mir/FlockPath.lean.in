@@ -4,6 +4,7 @@ inductive Op where
   | write | read | closeExec
   | create | ready | named | inherited | lock | pin | stat | proc | reopen
   | drop | reject | fail | conflict | pause | clock | retry
+  | attempt | measured | unknown | committed | check | output | exec | fork
   deriving DecidableEq
 abbrev Trace := List Op
 
@@ -18,6 +19,10 @@ def fallbacks : List Nat := @existing@
 def accepted : List Nat := @allowed@
 def choose (failed present : Bool) : Trace := @choose@
 def inspect (pinErr statErr regular openErr : Bool) : Trace := @inspect@
+def begin (specified zero verbose fault : Bool) : Trace := @begin@
+def commit (verbose started fault : Bool) : Trace := @commit@
+def report (verbose measured failed empty direct : Bool) : Trace := @report@
+def busy (timed fault : Bool) : Trace := @busy@
 def retry (zero ok intr clockErr expired : Bool) : Trace := @retry@
 
 theorem lockOpen (empty failed present : Bool) :
@@ -45,3 +50,25 @@ theorem acquire (zero ok intr fault expired : Bool) :
       if !(ok || intr) then [.pause,.fail] else
       [.pause,.clock,if fault then .fail else if expired then .conflict else .retry] := by
   cases zero <;> cases ok <;> cases intr <;> cases fault <;> cases expired <;> decide
+
+theorem timing (specified zero verbose fault : Bool) :
+    begin specified zero verbose fault =
+      if specified && !zero then [.clock, if fault then .fail else .attempt]
+      else if verbose then [.clock,.attempt] else [.attempt] := by
+  cases specified <;> cases zero <;> cases verbose <;> cases fault <;> decide
+
+theorem committed (verbose started fault : Bool) :
+    commit verbose started fault = [.attempt] ++
+      (if verbose && started then [.clock,if fault then .unknown else .measured] else [.unknown]) ++
+      [.committed] := by
+  cases verbose <;> cases started <;> cases fault <;> decide
+
+theorem delivery (verbose measured failed empty direct : Bool) :
+    report verbose measured failed empty direct =
+      (if verbose then [if measured then .measured else .unknown, .output] else []) ++
+      [if verbose && failed then .fail else if empty then .ready else if direct then .exec else .fork] := by
+  cases verbose <;> cases measured <;> cases failed <;> cases empty <;> cases direct <;> decide
+
+theorem contention (timed fault : Bool) :
+    busy timed fault = if timed then [.clock,if fault then .fail else .check] else [.conflict] := by
+  cases timed <;> cases fault <;> decide

@@ -1,4 +1,4 @@
-"""Named flock targets and contention in the disposable Linux guest."""
+"""Named and inherited flock targets, clock failures and contention in the disposable Linux guest."""
 import errno, fcntl, hashlib, os, resource, subprocess
 from pathlib import Path
 from standard_cli import fail_call
@@ -37,10 +37,56 @@ def replacement(cmd,env):
             os.replace('held','src')
 
 
+def clocks(cmd,env,fixture,command,result):
+    def call(mode,args,fd=None):
+        opts = {} if mode is None else dict(executable=fixture)
+        ctx = env if mode is None else dict(env,TEST_CLOCK=mode)
+        suffix = ['src',*command] if fd is None else [str(fd)]
+        p = subprocess.run([*cmd,*args,*suffix],env=ctx,input=b'',capture_output=True,timeout=5,
+                           pass_fds=() if fd is None else (fd,),**opts)
+        return p.returncode,p.stdout,p.stderr
+
+    ok = 0,b'',b''
+    unknown = b'flock: elapsed time unavailable\n'
+    measured = b'flock: getting lock took 0.123456 seconds\n'
+    failure = 65,b'',b'flock: lock failed (Linux errno 5)\n'
+    for name,flags,probe in [('bsd',[],fcntl.flock),('ofd',['--fcntl'],fcntl.lockf)]:
+        # The parent keeps the same open file description. An independent
+        # opener can observe both BSD and OFD changes after the child exits.
+        for label,mode,args,want in [
+            ('lock',None,[],ok),('unlock',None,['-u'],ok),
+            ('quiet','!',[],ok),('immediate','!',['-n'],ok),
+            ('after','n',[],ok),('release','n',['-u'],ok),
+            ('begin','m',['--verbose'],(0,unknown,b'')),
+            ('end','n',['--verbose'],(0,unknown,b'')),
+            ('measured','t',['--verbose'],(0,measured,b'')),
+            ('deadline','m',['-w','1'],failure),
+            ('timed','n',['-w','1','--verbose'],(0,unknown,b''))]:
+            with open('src','r+b') as target, open('src','r+b') as peer:
+                if '-u' in args:
+                    assert call(None,flags,target.fileno())==ok
+                got = call(mode,flags+args,target.fileno())
+                try:
+                    probe(peer,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    held = False
+                except BlockingIOError:
+                    held = True
+                result(name+'-'+label,(got,held),(want,'-u' not in args and want[0]==0))
+    for label,flags in [('fork',[]),('exec',['-F'])]:
+        result(label,call('n',[*flags,'--verbose']),(0,unknown+b'ran\n',b''))
+    with open('src','rb') as blocker:
+        fcntl.flock(blocker,fcntl.LOCK_EX)
+        result('busy',call('!',['-n','-E','23']),(23,b'',b''))
+        result('zero',call('!',['-w','0','-E','24']),(24,b'',b''))
+        result('retry',call('n',['-w','1']),failure)
+
+
 def check(stage,workspace,files,snapshot,record,env):
     for name in ('flock','rustbox-env','rustbox-primitives'):
         binary = (stage/name).resolve(strict=True)
         print('LOCK',os.uname().machine,stage.parts[1],name,binary.name,hashlib.sha256(binary.read_bytes()).hexdigest())
+    fixture = Path('/clock-'+stage.parts[1])
+    print('CLOCK',os.uname().machine,stage.parts[1],hashlib.sha256(fixture.read_bytes()).hexdigest())
     with workspace():
         files()
         os.mkfifo('fifo')
@@ -94,3 +140,4 @@ def check(stage,workspace,files,snapshot,record,env):
                     owner.close()
                     got = 'waited for lease release',task.communicate()
             result('lease',got,error(errno.EAGAIN))
+            clocks(cmd,env,fixture,command,result)
