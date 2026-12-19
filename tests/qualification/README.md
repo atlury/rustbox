@@ -423,7 +423,7 @@ python3 tests/qualification/operation_cases.py "$decisions"
 The second command checks the accounting, removes a family member, drops
 each compiled Boolean operation in turn, changes the terminal and direct
 help advertisements and suppresses each referenced proof on each architecture.
-The `21ff8548` review checked 563 distinct references and rejected 1,218 incomplete reviews.
+The `2aca6ded` review checked 577 distinct references and rejected 1,246 incomplete reviews.
 Every removal must prevent publication.
 
 Each reference includes the proof module and theorem. At `58db1b93`,
@@ -455,7 +455,7 @@ add seven more projections and the normal return theorem on both targets.
   the decisions. An incomplete inventory leaves the denominator, untested
   count and failure count unknown. No unknown is treated as zero.
 
-On the `21ff8548` executable set, 866 contracts across 104 names pass all four checks.
+With the `524124fa` executables and `2aca6ded` review, 896 contracts across 104 names pass all four checks.
 The two Boolean commands account for six and the two lexical path
 commands account for 17. The entry and identity table covers
 41, [file synchronization](#file-synchronization) covers eight,
@@ -475,18 +475,18 @@ for 70 names. [Concatenation](#concatenation) adds 62 beyond those two.
 [Record reversal](#record-reversal) adds 26 on two routes.
 [Host identifiers](#host-identifier) add 18 beyond the two direct information requests.
 [Login lookup](#audit-uid-lookup) adds 22 and [session listings](#session-listings)
-add 22 beyond their direct information requests.
+add 52 beyond their direct information requests, including 30 for `who`.
 [Native session dumps](#native-session-dump) add ten beyond the direct
 information requests. [Uptime options](#uptime) add 14 beyond direct help and version.
 Twenty-six names have complete scoped inventories. Five multicall names
 account for 30 processor, 39 echo,
 four clear, three reset, 96 stty, 30 directory, 27 terminal observation, 30 environment,
 21 repeated output, 48 concatenation, 30 checksum, 24 graph ordering,
-13 record reversal, 15 host identifier, 18 login lookup, 18 session listing,
+13 record reversal, 15 host identifier, 18 login lookup, 42 session listing,
 six native session dump, 12 uptime option and five random identifier contracts.
 Other operations of those dispatchers remain open.
 
-The 462 partial rows on that build cover 11 [map index checks](#map-indices),
+The 582 partial rows on that build cover 11 [map index checks](#map-indices),
 32 [resolver input checks](#resolver-inputs),
 32 [stream length checks](#stream-checksums),
 12 [terminal operations](#terminal-commands),
@@ -497,19 +497,13 @@ for `cp` and `mv`, five [move operations](#move-identity),
 48 [parallel encodes](#compression-workers),
 88 [encoding operations](#encoding-pipes), 21 routes for
 [hexadecimal fractions](#hexadecimal-fractions), four for
-[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields), 44
-for [session listings](#session-listings) and 52 for [implicit account inputs](#implicit-account-inputs).
+[sleep waits](#sleep-waits), 25 for [decimal fields](#decimal-fields),
+112 for [session listings](#session-listings), 52 for [implicit time inputs](#implicit-time-inputs)
+and 52 for [implicit account inputs](#implicit-account-inputs).
 All four dimensions remain open on each of these rows. Of the 284
-incomplete inventories in 31 families, 69 have partial rows and 150 have
-no reviewed operations. The remaining 65 names have passing rows and open
-inventories. Of those, 57 use the shared help and version parser, seven
-are init aliases and one is `rust-init`.
-The reviewer now tracks 52 additional [local time inputs](#implicit-time-inputs)
-across 14 commands and their dispatchers. They remain open on all four
-dimensions. The [session listing review](#session-listings) also tracks
-20 additional routes for named counts, combined count and display flags,
-idle and short formats, and `pinky -fq`. The count contracts below exclude
-terminal filtering. The idle and short formats remain open.
+incomplete inventories in 31 families, 77 have partial rows and 145 have
+no reviewed operations. The remaining 62 names have passing rows and open
+inventories. The session count contracts exclude terminal filtering.
 Historical fixture results remain separate.
 
 ### Terminal commands
@@ -1278,6 +1272,17 @@ line omissions. The [selector proof](../release-mir/README.md#session-listings)
 checks the destination of each record. The 64 named report contracts
 remain open for the full formatting and output paths, including device
 metadata and idle times where applicable.
+
+**Report writes.** Run `pinky -fw` with two rows and compare the host
+and display bytes with `-fi`, which omits the remote field. Check exact
+user matching, repeated operands and `-s` after `-l`. Hold a reader on
+the original file while a peer reads an empty selection. Test both
+`pinky` and `who` with interrupted line, host, display and LF writes.
+For `who` also stop before the closing parenthesis. Verify each prefix,
+the diagnostic, the exit code and the unchanged input. The expanded
+suite passed 3,088 cases across four installations. The reader rejected
+all 3,122 single-line omissions. Keep the added 12 `pinky` contracts
+open pending checks of the format and selection logic.
 
 **Options shared with logname.** On each route test the first information
 flag after operands and before an invalid option, the shortest long

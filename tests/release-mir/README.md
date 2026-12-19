@@ -2778,14 +2778,24 @@ records fits in 64 bits. The byte model takes the result of
 probe bypasses the callback. The output contract assumes Rust's decimal
 display for `usize`.
 
-The [69 theorems](UsersPath.lean.in) include preservation of duplicate
+The shared `who` and `pinky` writer starts after any host lookup. Each row
+attempts the line, host, display suffix beginning at the first colon,
+closing text and LF. Lean checks all five failure branches and both
+iterator outcomes. After any number of complete rows, the first failed
+write ends the trace at that field, independently of the remaining rows.
+For `n` successful rows the trace has `6n + 1` events including iterator
+advances and completion. This assumes a finite iterator, returning writes
+and valid host slices. The guest checks the bytes within failed fields.
+
+The [73 theorems](UsersPath.lean.in) include preservation of duplicate
 counts under a permutation, independent lists for two input sequences
 and the length and final event of the output trace for a finite list
 with successful writes. A failed scan bypasses sorting and output.
 A failed name write bypasses the separator. Either write failure stops
-the loop. Each target rejects 177 individual changes, including incorrect
-record selection, swapped
-fields, incorrect divisors, wrong padding, missing line feeds, wrong clock IDs, reading a timestamp after failure, accepting another
+the loop. Each target rejects 184 individual changes, including incorrect
+record selection, continuing past each failed report field, swapped
+fields, incorrect divisors, wrong padding, missing line feeds, wrong
+clock IDs, reading a timestamp after failure, accepting another
 operand pair, ignoring the terminal when counting, bypassing the
 live type check, continuing after confinement fails, accepting
 an unexpected probe error as a live session, dropping a permission-denied

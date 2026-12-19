@@ -82,7 +82,7 @@ for fmt in 'base32 base32hex base64 base64url base16 base2lsbf base2msbf z85 bas
 for prefix in ('','rustbox-env ','rustbox-primitives ','rustbox-primitives rustbox-env '):
     for op in ('who live sessions','who -m live sessions','who am i',
                'who -u idle time','who -su short listing',
-               'pinky -fq short listing',
+               'pinky -fq short listing','pinky -fw remote listing','pinky -fi local listing','pinky -lfws selected users',
                'who -mq live count','who -b live boot','who -b named boot','uptime live session count',
                'uptime named session file','pinky short listing'):
         partial.add(tuple((prefix+op).split(' ',1)))
@@ -198,7 +198,7 @@ partial.update(('mv',op) for op in ('non-directory rename on one mount',
 if not partial<=keys or {n for n,op in keys if op=='inventory open'}!=names-complete_names:
     sys.exit('missing partial review or open inventory')
 if (len(names)!=310 or len(families)!=33 or counts(families,'names')!=310
-        or len(keys)!=len(cases) or len(keys)!=1762 or not passed<=keys or {n for n,_ in keys}!=names
+        or len(keys)!=len(cases) or len(keys)!=1774 or not passed<=keys or {n for n,_ in keys}!=names
         or counts(families,'passed')!=896 or counts(families,'partial')!=len(partial)
         or sum(r['total']=='unknown' for r in families)!=31):
     sys.exit('incorrect operation accounting')
@@ -251,6 +251,7 @@ with TemporaryDirectory() as tmp:
     controls.extend(('loadpath',claim) for claim in (
         'scan decimalPoint progress outputBound wholeDigit scaleDigit firstTwo truncate').split())
     controls.extend(('userspath',claim) for claim in (
+        'report reportNext reportStop reportProgress '
         'options sessionInput loginRecords pinFile size reopen replacement whoOperands whoTerminal whoArg '
         'whoOptions whoQuick whoCount whoSelection whoIdle pinkyIdle countLayout countSelection countProbe countOrder countBound '
         'uptimeOptions uptimeWall wallTime clock cvResult boottime uptimeSource bootSeconds showElapsed badElapsed uptimeDuration '

@@ -43,6 +43,27 @@ def who_selection(row):
     return 'match kind with '+''.join(f'| {k} => {branch(k)} ' for k in tags)+'| _ => '+branch(0)
 
 
+def row_writes(c):
+    for name,pc in (('who',169),('pinky',96)):
+        require('_0 = report(' in c[name][pc][-1],True)
+    code = c['report']
+    require('::next(' in code[98][-1] and code[140]==['goto -> bb98;'],True)
+    require('::Ok(' in code[141][0],True)
+    for pc,field in ((100,0),(105,1),(112,1),(115,1),(120,1),(126,2)):
+        require(f'&(_124.{field}:' in ' '.join(code[pc]),True)
+    require('end: copy _131' in code[112][2] and 'start: copy _131' in code[120][1],True)
+    require('const b"\\n"' in code[132][0],True)
+    writes = (102,117,123,129,132)
+    require(tuple(i for i,b in enumerate(code) if '::write_fd(' in b[-1]),writes)
+    tests,labels = {99:'more'},{}
+    for i,(pc,guard,part) in enumerate(zip(writes,(104,119,125,131,136),row_parts)):
+        require('::write_fd(const 1_i32,' in code[pc][-1],True)
+        require('::from_residual(' in code[guard+2][-1],True)
+        tests[guard] = f'fault.val = {i}'
+        labels[pc],labels[guard+2] = part,'error'
+    return project(code,tests,labels,98,{140:'[.next]',141:'[.done]'})
+
+
 def who_paths(code,row,count,pinky):
     # The slice pattern checks arity and both lengths before indexing.
     require('extra operand' in code[15][-1] and '::Err(' in code[26][0],True)
@@ -332,7 +353,7 @@ def extract(c):
     require(p[51][0],'_60 = Eq(move _61, move _62);')
     require('const b"\\n"' in p[52][0] and 'const b" "' in p[53][0],True)
     require(p[57][-1],'goto -> bb41;')
-    return dict(pad=pad,step=step,**framing(c['records'],callback),
+    return dict(pad=pad,step=step,rowWrites=row_writes(c),**framing(c['records'],callback),
         **who_paths(c['who'],c['whoArg'],c['whoCount'],c['pinky']),
         **clocks(c),**time_fields(c),**report_text(c['uptime'],c['who']),**uptime_paths(c),
         pinflags=pinflags,flags=flags,mask=mask,kind=kind,
@@ -361,7 +382,7 @@ def extract(c):
 
 def validate(arch,files,out):
     inputs = [p for p in files if p.name.startswith('rustbox_primitives-') and 'fn users(' in p.read_text()]
-    names = {'users','records','who','whoArg','whoCount','uptime','uptimeArg','pinky','dump','dumpArg'}
+    names = {'users','records','who','whoArg','whoCount','uptime','uptimeArg','pinky','dump','dumpArg','report'}
     code,hits = group(inputs,arch,'ConsoleTools',len(names),__name__,names.__contains__)
     more,closures = group(inputs+[p for p in files if p.name.startswith(('rustbox_sys-','rustbox_primitive_core-'))],None,'UsersPath',13,__name__)
     platform = {'session','pinFile','size','reopen','clock'}
@@ -389,18 +410,24 @@ def validate(arch,files,out):
     return {k:v for k,v in hits.items() if v[1]=='sessionInput'}
 
 
+row_parts = ('line','host','display','suffix','newline')
 changes = (
+    ('report',99,'1: bb100','1: bb101','rowWrite true 5 = [.line,.host,.display,.suffix,.newline,.next]'),
+    ('report',99,'0: bb101','0: bb100','rowWrite false 0 = [.done]'),
+    *(('report',pc,f'1: bb{pc+2}',f'1: bb{pc+1}',
+       f'rowWrite true {i} = [.'+',.'.join(row_parts[:i+1])+',.error]')
+      for i,pc in enumerate((104,119,125,131,136))),
     ('uptime',(68,0),'move _86, move _87','move _87, move _86','stampText 1 2 3 = " 01:02:03  up "'),
     ('uptime',(85,0),'move _118, move _119','move _119, move _118','ageText 0 2 7 = " 2:07,  "'),
     ('uptime',(114,0),'move _160, move _161','move _161, move _160','averageText 1 2 = "1.02"'),
-    ('uptime',107,r"'\n'",r"'\r'",r'report "" (some "") 1 "a" "b" "c" = "1 user,  load average: a, b, c\n"'),
+    ('uptime',107,r"'\n'",r"'\r'",r'uptimeText "" (some "") 1 "a" "b" "c" = "1 user,  load average: a, b, c\n"'),
     ('uptime',68,r'\x05  up ',r'\x05  Up ','stampText 0 1 2 = " 00:01:02  up "'),
     ('uptime',(73,2),'0_i64','1_i64','ageText 1 0 0 = "1 day,  0:00,  "'),
     ('uptime',(76,0),'"days"','"day"','ageText 2 0 1 = "2 days,  0:01,  "'),
     ('uptime',85,r'h\x02',r'i\x02','ageText 0 2 7 = " 2:07,  "'),
     ('uptime',91,'1: bb92','2: bb92','countText 1 = "1 user"'),
     ('uptime',114,r'i\x02',r'h\x02','averageText 1 2 = "1.02"'),
-    ('uptime',108,'", "','"; "',r'report "" none 0 "a" "b" "c" = "???? days ??:??,  0 users,  load average: a, b, c\n"'),
+    ('uptime',108,'", "','"; "',r'uptimeText "" none 0 "a" "b" "c" = "???? days ??:??,  0 users,  load average: a, b, c\n"'),
     ('hms',0,'86400_i64','86399_i64','wallParts (-1) = (23,59,59)'),
     ('hms',(1,1),'3600_u32','3601_u32','wallParts 3600 = (1,0,0)'),
     ('hms',(1,3),'3600_u32','3601_u32','wallParts 3600 = (1,0,0)'),

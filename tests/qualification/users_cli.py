@@ -306,19 +306,37 @@ def check(stage,workspace,files,snapshot,record,env):
                 report('count-'+label+'-replace',ok,detail)
             records,listing = who_reports(who_test,row,db,full)
             display = [*who,'-aH',db]
-            test('rows-read',records+b'x',command=display,error=io_error,preexec_fn=fail_tail)
-            for label,length in (('header',1),('host',listing.index(b'server')+2),('end',len(listing)-1)):
-                limited('rows-'+label,length,records,listing,command=display)
-            for order,n in zip(boundary.schedules(True),(28,32,32,11),strict=True):
-                with boundary.input_fixture(db,records) as inode:
-                    peer,bad = boundary.paired(display,b'',env,1,True,order)
-                    intact = db.stat().st_ino==inode and db.read_bytes()==records
-                ok = peer==[0,listing,b''] and bad==[1,b'',f'write: Linux errno {n}\n'.encode()]
-                report('rows-'+order,ok and intact,(peer,bad))
+            def report_io(prefix,command,data,want,first):
+                test(prefix+'read',data+b'x',command=command,error=io_error,preexec_fn=fail_tail)
+                host = want.index(b'server:0')
+                cuts = [(first,1),('host',host+2),('display',host+7),('newline',want.index(b'\n',host)),
+                        ('end',len(want)-1)]
+                if want[host+8:host+9]==b')':
+                    cuts.append(('suffix',host+8))
+                for label,length in cuts:
+                    limited(prefix+label,length,data,want,command=command)
+                for order,n in zip(boundary.schedules(True),(28,32,32,11),strict=True):
+                    with boundary.input_fixture(db,data) as inode:
+                        peer,bad = boundary.paired(command,b'',env,1,True,order)
+                        intact = db.stat().st_ino==inode and db.read_bytes()==data
+                    ok = peer==[0,want,b''] and bad==[1,b'',f'write: Linux errno {n}\n'.encode()]
+                    report(prefix+order,ok and intact,(peer,bad))
+
+            report_io('rows-',display,records,listing,'header')
             with boundary.input_fixture(db,records):
                 header = listing.splitlines(keepends=True)[0]
                 ok,detail = boundary.pinned_replacement(display,env,db,row(kind=0),listing,header)
             report('rows-replace',ok,detail)
+            pinky = invoke('pinky')
+            remote = b'amy      ?pts/zz   ?????  Jan  1 00:00 server:0\n'
+            test('pinky-remote',records,remote,command=pinky,args=['-fw'])
+            test('pinky-local',records,remote.removesuffix(b' server:0\n')+b'\n',command=pinky,args=['-fi'])
+            test('pinky-select',records*2,remote*2,command=pinky,args=['-lfws','other','amy','amy'])
+            test('pinky-skip',records,command=pinky,args=['-fw','am'])
+            report_io('remote-',pinky+['-fw'],records*2,remote*2,'line')
+            with boundary.input_fixture(db,records*2):
+                ok,detail = boundary.pinned_replacement(pinky+['-fw'],env,db,row(kind=0),remote*2,b'')
+            report('remote-replace',ok,detail)
             if 'rustbox-env' not in route:
                 line = (b'[7] [00000] [    ] [tess    ] [            ] [                    ] '
                         b'[0.0.0.0        ] [1970-01-01T00:00:00,000000+00:00]\n')

@@ -2,7 +2,7 @@ import Std
 
 inductive Event where
   | localTime | time | day | days | unknown | divide | remainder | write
-  | scale | multiply | add
+  | scale | multiply | add | line | host | display | suffix
   | resolution | initialized | clock | subtract | count | mine | terminal | pin | descriptor | stat | sessions | streams
   | live | file | openDb | visit | sort | probe | found | absent | next | trim | save
   | name | space | newline | separator | iterate | error | done | read | truncated | advance | parse | info
@@ -66,7 +66,7 @@ def countText (n : Nat) :=
   let unit := @userNoun@
   @countText@
 def averageText (whole frac : Nat) := @loadText@
-def report (stamp : String) (age : Option String) (n : Nat) (a b c : String) :=
+def uptimeText (stamp : String) (age : Option String) (n : Nat) (a b c : String) :=
   let sep := @loadComma@
   stamp ++ age.getD @unknownText@ ++ countText n ++ @loadIntro@ ++ a ++ sep ++ b ++ sep ++ c ++ @lineEnd@
 def duration (known days one : Bool) : Trace := @duration@
@@ -93,6 +93,7 @@ def choose (active live nonpositive existsNow : Bool) : Trace :=
   gate active live nonpositive existsNow false
 def scan (opened present complete : Bool) : Trace := @scan@
 def send (more sent last ended : Bool) : Trace := @send@
+def rowWrite (more : Bool) (fault : Fin 6) : Trace := @rowWrites@
 
 theorem loadInput (failed bad : Bool) :
     loads failed bad = if failed then [.read,.error] else
@@ -164,7 +165,7 @@ theorem reportFields (h m s d whole frac : Nat) :
   exact ⟨rfl,rfl,rfl⟩
 
 theorem reportLayout (stamp : String) (age : Option String) (n : Nat) (a b c : String) :
-    report stamp age n a b c = stamp ++ age.getD "???? days ??:??,  " ++
+    uptimeText stamp age n a b c = stamp ++ age.getD "???? days ??:??,  " ++
       (toString n ++ " " ++ (if n = 1 then "user" else "users")) ++
       ",  load average: " ++ a ++ ", " ++ b ++ ", " ++ c ++ "\n" := rfl
 
@@ -248,6 +249,38 @@ theorem whoSelection (kind : Nat) (flags : List Nat) (all defaults active : Bool
       | _ => 0 := by
   unfold renderer
   split <;> cases all <;> cases defaults <;> cases active <;> simp_all
+
+-- The first failed write is indexed from zero. Five means all succeeded.
+def parts : Trace := [.line,.host,.display,.suffix,.newline]
+theorem report : ∀ more fault, rowWrite more fault =
+    if more then parts.take (fault.val + 1) ++ [if fault.val < 5 then .error else .next]
+    else [.done] := by decide +kernel
+
+def publish : List (Fin 6) → Trace
+  | [] => rowWrite false 5
+  | f :: rest =>
+    let step := rowWrite true f
+    if step.getLast? = some .next then step ++ publish rest else step
+
+theorem reportNext (rest : List (Fin 6)) :
+    publish (5 :: rest) = (parts ++ [.next]) ++ publish rest := by rfl
+
+theorem reportStop (n : Nat) (f : Fin 6) (failed : f.val < 5) (later : List (Fin 6)) :
+    publish (List.replicate n 5 ++ f :: later) =
+      (List.replicate n (parts ++ [.next])).flatten ++ (parts.take (f.val+1) ++ [.error]) := by
+  induction n with
+  | zero => simp [publish,report,failed]
+  | succ n ih => simp [List.replicate_succ,reportNext,ih]
+
+theorem reportProgress (n : Nat) :
+    (publish (List.replicate n 5)).length = 6*n + 1 ∧
+    (publish (List.replicate n 5)).getLast? = some .done := by
+  induction n with
+  | zero => decide
+  | succ n ih =>
+    rw [List.replicate_succ,reportNext,List.length_append,ih.1,List.getLast?_append,ih.2]
+    simp [parts]
+    omega
 
 theorem whoOptions : ∀ bad failed printed,
     whoEntry bad failed printed = entry bad failed printed := by decide

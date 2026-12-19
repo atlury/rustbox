@@ -24,8 +24,11 @@ labels += ('two-files bad-am bad-i mine am-i mine-count mine-no-tty mine-read '
 labels += ['who-rows-'+key for key in (
     'short message mesg writable state write short-heading boot time runlevel process login dead '
     'users all bundle short-dead heading all-short tail sink').split()]
-labels += ('rows-read rows-header rows-host rows-end rows-pair rows-close-first rows-drain-first '
-           'rows-nonblock rows-replace').split()
+labels += ('rows-read rows-header rows-host rows-display rows-newline rows-end rows-suffix '
+           'rows-pair rows-close-first rows-drain-first rows-nonblock rows-replace '
+           'pinky-remote pinky-local pinky-select pinky-skip remote-read remote-line remote-host '
+           'remote-display remote-newline remote-end remote-pair remote-close-first remote-drain-first '
+           'remote-nonblock remote-replace').split()
 output = 'sink space middle newline named-replace live-replace named-fifo resume disconnect split truncate count-split count-truncate boot-split boot-truncate'.split()
 dump = 'dump dump-short dump-read dump-write'.split()
 
