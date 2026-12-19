@@ -515,6 +515,11 @@ for name,group in sorted(rows.items()):
         race += ' + separate mcookie writers under backpressure'
         fault += ' + mcookie empty and failed kernel replies, full sink and short write'
         progress += ' + mcookie write resumed or disconnected'
+    if name in ('getconf',*env_cases.wrappers):
+        regular.append('getconf system and path queries, process limits and narrowed affinity')
+        race += ' + getconf kept its result while a peer saw a replaced link'
+        fault += ' + getconf memory and affinity errors, missing paths, confinement and failed writes'
+        progress += ' + getconf queried a FIFO without a writer and resumed or disconnected'
     if name in ('hostname',*env_cases.wrappers):
         regular.append('hostname reads and changes raw names through 64 bytes')
         race += ' + peer changed the name during blocked output and a rejected change'

@@ -78,6 +78,12 @@ with TemporaryDirectory() as tmp:
         for item in root.iterdir():
             item.unlink()
         for suite,markers in (
+            ('getconf',('GETCONF '+arch+' full getconf ','GETCONF '+arch+' compact rustbox-env ',
+                        'GETCONF '+arch+' full rustbox-primitives ','getconf 0-_PHYS_PAGES-fault pass',
+                        'getconf 1-_AVPHYS_PAGES-fault pass','getconf 2-_NPROCESSORS_CONF-fault pass',
+                        'getconf 3-_NPROCESSORS_ONLN-fault pass','getconf 0-_NPROCESSORS_ONLN-one pass',
+                        'getconf 1-PIPE_BUF pass','getconf 2-short pass','getconf 3-resume pass',
+                        'getconf 2-close pass','getconf 1-absent pass')),
             ('hostname',('HOSTNAME '+arch+' full hostname ','HOSTNAME '+arch+' compact rustbox-env ',
                          'HOSTNAME '+arch+' compact rustbox-primitives ','hostname 0-confine-read pass',
                          'hostname 1-confine-set pass','hostname 2-uname pass','hostname 3-set pass',

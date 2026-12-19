@@ -470,6 +470,24 @@ pub struct statx_timestamp {
     __statx_timestamp_pad1: core::mem::MaybeUninit<[i32; 1]>,
 }
 #[repr(C)]
+pub struct sysinfo {
+    pub uptime: c_long,
+    pub loads: [c_ulong; 3],
+    pub totalram: c_ulong,
+    pub freeram: c_ulong,
+    pub sharedram: c_ulong,
+    pub bufferram: c_ulong,
+    pub totalswap: c_ulong,
+    pub freeswap: c_ulong,
+    pub procs: c_ushort,
+    pub pad: c_ushort,
+    pub totalhigh: c_ulong,
+    pub freehigh: c_ulong,
+    pub mem_unit: c_uint,
+    #[cfg(target_env = "musl")]
+    reserved: [c_char; 256],
+}
+#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct timespec {
     pub tv_sec: time_t,
@@ -672,7 +690,8 @@ extern "C" {
     pub fn symlinkat(target: *const c_char, newdirfd: c_int, linkpath: *const c_char) -> c_int;
     pub fn sync();
     pub fn syscall(num: c_long, ...) -> c_long;
-    pub fn pathconf(path: *const c_char, name: c_int) -> c_long;
+    pub fn fpathconf(fd: c_int, name: c_int) -> c_long;
+    pub fn sysinfo(info: *mut sysinfo) -> c_int;
     pub fn confstr(name: c_int, buf: *mut c_char, len: size_t) -> size_t;
     pub fn sysconf(name: c_int) -> c_long;
     pub fn tcgetattr(fd: c_int, termios: *mut termios) -> c_int;

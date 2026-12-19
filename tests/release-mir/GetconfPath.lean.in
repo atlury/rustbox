@@ -1,0 +1,61 @@
+import Std
+namespace Checked
+
+inductive Step where
+  | parse | info | query | confine | value | newline | forward | error | done
+  | memory | size | total | free | mask | cpu | retry | count | add
+  | path | prefix | pin | clear | file | system | errno | undefined
+  deriving DecidableEq
+abbrev Trace := List Step
+
+def query (bad failed printed missing denied broken : Bool) : Trace := @query@
+def path (empty large : Bool) : Trace := @path@
+def memory (failed invalid total : Bool) : Trace := @memory@
+def checked (negative : Bool) : Bool := @checked@
+def affinity (failed small room : Bool) : Trace := @affinity@
+def cpu (failed more : Bool) : Trace := @cpu@
+def pin (failed : Bool) : Trace := @pin@
+def limit (file valid failed : Bool) : Trace := @limit@
+
+theorem caller : ∀ a b c d e f, query a b c d e f =
+    if a then [.parse,.error] else [.parse,.info] ++
+    (if b then [.error] else if c then [.done] else if d then [.query,.error]
+     else if e then [.query,.confine,.error] else if f then [.query,.confine,.value,.error]
+     else [.query,.confine,.value,.newline,.forward]) := by decide
+
+theorem standard : ∀ a b, path a b = [.path,if a || b then .error else .prefix] := by decide
+
+theorem pages : ∀ a b t, memory a b t =
+    if a then [.memory,.error] else [.memory,.size,if b then .error else if t then .total else .free] := by decide
+
+theorem product (units scale : Nat) (h : units < 2^64) (k : scale < 2^32) :
+    units * scale < 2^128 := by
+  calc
+    _ ≤ units * (2^32) := Nat.mul_le_mul_left _ (Nat.le_of_lt k)
+    _ < 2^128 := by omega
+
+theorem processors : (∀ x, checked x = x) ∧ (∀ a b c, affinity a b c =
+    [.mask,if !a then .count else if b && c then .retry else .error]) ∧
+    (∀ a b, cpu a b = [.cpu,if a then .error else if b then .add else .done]) := by decide
+
+-- The mask grows from 16 to at most 16384 words. One partial count
+-- per consumed word fits in u32, even at the last iteration.
+theorem grow (words : Nat) (h : 16 ≤ words) (k : words * 8 < 131072)
+    (power : ∃ n : Fin 11, words = 16 * 2^n.val) :
+    words < words * 2 ∧ words * 2 ≤ 16384 := by
+  have : ∀ n : Fin 11, 16 * 2^n.val * 8 < 131072 → 16 * 2^n.val * 2 ≤ 16384 := by decide
+  obtain ⟨n,rfl⟩ := power
+  exact ⟨by omega, this n k⟩
+
+theorem count (words bits next : Nat) (h : words < 16384) (k : bits ≤ words * 64)
+    (b : next ≤ 64) : bits + next ≤ (words+1)*64 ∧ bits + next < 2^32 := by omega
+
+theorem descriptor : ∀ a, pin a =
+    if a then [.pin,.error] else [.pin,.clear,.file] := by decide
+
+theorem result : ∀ f v e, limit f v e =
+    [.clear,if f then .file else .system] ++
+    (if v then [.value] else [.errno,if e then .error else .undefined]) := by decide
+
+theorem bounded : ∀ a b c d e f, (query a b c d e f).length ≤ 7 ∧
+    (path a b).length ≤ 2 ∧ (memory a b c).length ≤ 3 ∧ (limit a b c).length ≤ 4 := by decide

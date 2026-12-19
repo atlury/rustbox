@@ -20,7 +20,7 @@ import compose, compression_args, compression_job, worker_path
 import init_usage, output_path, port_paths, primitive_bytes, startup
 import ordertools, topology, cell_path, rev_path, cookie_path, byte_iter, sum_path, words, cat_path, terminal_path, sane_path, users_path, zone_path, dump_path, logname_path, decimal_path, hexfloat_path, duration_path, timeout_path, flock_path, xargs_path
 import echo_path, processors_path, printenv_path, context_path, radix_path, yes_path, sync_path, sed_script, boolean_messages, copy_names, link_metadata, move_metadata, move_mount, stage_path
-import accounts, check, file_ops, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
+import accounts, check, file_ops, getconf_path, identity, link_parents, link_trace, removal_path, slot_reader, standard_path
 
 
 def implementation(arch,messages):
@@ -41,7 +41,7 @@ def implementation(arch,messages):
         reader.validate(arch,files,work)
     shutil.copy(base/(arch+'.types'),work)
     ordertools.slots(arch,files,work)
-    for reader in (init_usage,ordertools,topology,cell_path,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,accounts,link_trace,link_parents,removal_path,
+    for reader in (init_usage,ordertools,topology,cell_path,rev_path,cat_path,sum_path,terminal_path,sane_path,users_path,zone_path,dump_path,logname_path,decimal_path,hexfloat_path,duration_path,timeout_path,flock_path,xargs_path,echo_path,processors_path,printenv_path,context_path,radix_path,yes_path,sync_path,sed_script,standard_path,identity,getconf_path,accounts,link_trace,link_parents,removal_path,
                    stage_path,copy_names,link_metadata,move_metadata,move_mount):
         reader.validate(arch,files,work)
     covered = boolean_messages.validate(arch,base)
@@ -247,6 +247,33 @@ def standard_options(prefix,scope,parse,wait):
         yield prefix+op,scope,(
             ('pass',parse+' '+reply),('pass',reply+' output.scheduledReplies'),
             ('pass',parse+' '+reply+' file-results.write_all_sys_failure'),('pass',wait))
+
+
+def configuration(name):
+    parse = ('getconfpath.caller ports.normalExit optionsteps.options optionsteps.info '
+             'optionsteps.shortOption optionsteps.longOption optionsteps.priority')
+    wait = 'getconfpath.bounded optionsteps.remaining output.servicedWrite file-results.write_all_sys_bound'
+    for route in ('getconf','rustbox-env getconf','rustbox-primitives getconf','rustbox-primitives rustbox-env getconf'):
+        entry,_,args = route.partition(' ')
+        if entry!=name:
+            continue
+        prefix = args+' ' if args else ''
+        yield from standard_options(prefix,'Configuration queries',parse,wait)
+        for variables,claims in (
+            ('missing variable,invalid system variable,invalid path variable',''),
+            ('PATH','getconfpath.standard'),('LONG_BIT',''),
+            ('PAGE_SIZE,PAGESIZE,_POSIX_VERSION,ARG_MAX,NGROUPS_MAX,OPEN_MAX,CHILD_MAX,STREAM_MAX,'
+             'TZNAME_MAX,LOGIN_NAME_MAX,CLK_TCK','getconfpath.result'),
+            ('_PHYS_PAGES,_AVPHYS_PAGES','getconfpath.pages getconfpath.product'),
+            ('_NPROCESSORS_CONF,_NPROCESSORS_ONLN','getconfpath.processors getconfpath.grow getconfpath.count'),
+            ('NAME_MAX,PATH_MAX,LINK_MAX,PIPE_BUF','getconfpath.descriptor getconfpath.result')):
+            for op in variables.split(','):
+                scope = parse+' '+claims
+                yield prefix+op,'Configuration queries',(
+                    ('pass',scope+' output.returnedWrite output.errorResult'),
+                    ('pass',scope+' output.scheduledReplies output.booleanIsolation'),
+                    ('pass',scope+' output.errorResult file-results.write_all_sys_failure'),
+                    ('pass',wait+' '+claims))
 
 
 def host_name(name):
@@ -598,6 +625,7 @@ def contracts(name,covered):
         yield from checksums(name)
         yield from graph_ordering(name)
         yield from reversal(name)
+        yield from configuration(name)
         yield from host_name(name)
         yield from host_identifier(name)
         yield from resolver_inputs(name)
@@ -1030,7 +1058,7 @@ def contracts(name,covered):
             yield '--exchange','Move identity',(
                 ('open','movemount.move movemount.setExchange movemount.exchangeCall'),
                 ('open',''),('open','movemount.bothDirections movemount.filter'),('open',''))
-        if name not in ('cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname'):
+        if name not in ('cat','sum','mcookie','tsort','rev','logname','users','utmpdump','hostname','getconf'):
             yield 'inventory open','Per-applet review',(('open',''),)*4
 
 
@@ -1089,7 +1117,7 @@ def write_reports(names,surfaces,covered):
     for arch in arches:
         verified[arch] = set()
         for part in ('ports','output','components','optionsteps','diagnosticstatus','file-results',
-                     'standardpath','identity','hostname','hostid','accounts','linktrace','linkparents','removalpath',
+                     'standardpath','identity','hostname','getconfpath','hostid','accounts','linktrace','linkparents','removalpath',
                      'compressionargs','compressionjob','compose','workerpath','whorow',
                      'initusage','ordertools','slotindex','topology','cellpath','revpath','catpath','sumpath','words','cookiepath','byte-iter','terminalpath','sanepath','userspath','loadpath','zonepath','dumppath','lognamepath','decimalpath','hexfloatpath','durationpath','timeoutpath','flockpath','xargs',
                      'echopath','processorspath','printenvpath','contextpath','radixpath','yespath','syncpath','sedbranch','stagepair','copynames','linkmetadata','movemetadata','movemount'):

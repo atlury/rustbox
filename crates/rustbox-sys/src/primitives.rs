@@ -552,7 +552,7 @@ pub fn read_limited(reader: stream::Reader, limit: usize) -> Result<Vec<u8>, i32
 /// with unchanged errno denotes an indeterminate limit.
 pub fn configuration(args: &[&[u8]]) -> Result<String, String> {
     use alloc::string::ToString;
-    let (key, path) = match args {
+    let (key, pin) = match args {
         [b"PATH"] => {
             let mut buf = [0u8; 256];
             // SAFETY: confstr writes at most buf.len() bytes, including NUL.
@@ -563,6 +563,29 @@ pub fn configuration(args: &[&[u8]]) -> Result<String, String> {
             return Ok(String::from_utf8_lossy(&buf[..n - 1]).into_owned());
         }
         [b"LONG_BIT"] => return Ok(libc::c_long::BITS.to_string()),
+        // musl's sysconf can return a count even when the underlying
+        // observation failed. Check the kernel result before using it.
+        [b"_NPROCESSORS_ONLN" | b"_NPROCESSORS_CONF"] => {
+            let mut count = 0u32;
+            for word in scheduler::affinity(0)? {
+                count += word.count_ones();
+            }
+            return Ok(count.to_string());
+        }
+        [name @ (b"_PHYS_PAGES" | b"_AVPHYS_PAGES")] => {
+            // SAFETY: sysinfo consists of integer fields and reserved bytes.
+            let mut info: libc::sysinfo = unsafe { core::mem::zeroed() };
+            if unsafe { libc::sysinfo(&mut info) } != 0 {
+                return Err(super::failure("getconf"));
+            }
+            let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+            if page <= 0 {
+                return Err("getconf: cannot read page size".into());
+            }
+            let units = if *name == b"_PHYS_PAGES" { info.totalram } else { info.freeram };
+            let bytes = u128::from(units) * u128::from(info.mem_unit);
+            return Ok((bytes / page as u128).to_string());
+        }
         [name] => (match *name {
             b"PAGE_SIZE" | b"PAGESIZE" => libc::_SC_PAGESIZE,
             b"_POSIX_VERSION" => libc::_SC_VERSION,
@@ -574,10 +597,6 @@ pub fn configuration(args: &[&[u8]]) -> Result<String, String> {
             b"TZNAME_MAX" => libc::_SC_TZNAME_MAX,
             b"LOGIN_NAME_MAX" => libc::_SC_LOGIN_NAME_MAX,
             b"CLK_TCK" => libc::_SC_CLK_TCK,
-            b"_NPROCESSORS_ONLN" => libc::_SC_NPROCESSORS_ONLN,
-            b"_NPROCESSORS_CONF" => libc::_SC_NPROCESSORS_CONF,
-            b"_PHYS_PAGES" => libc::_SC_PHYS_PAGES,
-            b"_AVPHYS_PAGES" => libc::_SC_AVPHYS_PAGES,
             _ => return Err("getconf: expected a system variable".into()),
         }, None),
         [name, file] => (match *name {
@@ -586,18 +605,19 @@ pub fn configuration(args: &[&[u8]]) -> Result<String, String> {
             b"LINK_MAX" => libc::_PC_LINK_MAX,
             b"PIPE_BUF" => libc::_PC_PIPE_BUF,
             _ => return Err("getconf: expected a path variable".into()),
-        }, Some(super::path(file)?)),
+        }, Some(match stream::pin_file(file) {
+            Ok(fd) => fd,
+            Err(e) => return Err(alloc::format!("getconf: Linux errno {e}")),
+        })),
         _ => return Err("getconf: expected VARIABLE [PATH]".into()),
     };
-    // SAFETY: errno is thread-local. The pathname remains NUL terminated
-    // throughout both calls, including when libc uses a constant limit.
+    // Resolve once, even for constant limits. Keep the descriptor alive
+    // through the errno check so close cannot change the observed result.
+    // SAFETY: errno is thread-local and the descriptor is owned here.
     let n = unsafe {
         *libc::__errno_location() = 0;
-        if let Some(p) = path {
-            if libc::access(p.as_ptr(), libc::F_OK) != 0 {
-                return Err(super::failure("getconf"));
-            }
-            libc::pathconf(p.as_ptr(), key)
+        if let Some(fd) = &pin {
+            libc::fpathconf(fd.0, key)
         } else {
             libc::sysconf(key)
         }

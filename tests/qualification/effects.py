@@ -61,6 +61,12 @@ def files():
     os.link('dst','alias')
 
 
+if sys.argv[2:]==['--getconf-operations']:
+    import getconf_cli
+    getconf_cli.check(stage,workspace,files,snapshot,record,env)
+    print('GETCONF_OPERATIONS',len(seen),failed)
+    sys.exit(int(failed!=0))
+
 if sys.argv[2:]==['--hostname-operations']:
     import hostname_cli
     hostname_cli.check(stage,workspace,files,snapshot,record,env)

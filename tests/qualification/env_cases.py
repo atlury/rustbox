@@ -1,4 +1,4 @@
-"""Require every hostname, timeout, flock and captured command route on both Linux profiles."""
+"""Require every getconf, hostname, timeout, flock and captured command route on both Linux profiles."""
 import hashlib,sys
 
 wrappers = ('rustbox-env','rustbox-primitives')
@@ -7,10 +7,26 @@ labels = [mode+'-'+case for mode in ('foreground','group')
 labels += ['writer','expiry','session','tty']
 
 
-def hostnames(sweep,binaries):
-    hostname = 'short-option long-option attached help help-sink version version-sink'.split()
+def standard_cases():
+    cases = 'short-option long-option attached help help-sink version version-sink'.split()
     for order in ('pair','close-first','drain-first','nonblock'):
-        hostname.extend((order,'diagnostic-'+order))
+        cases.extend((order,'diagnostic-'+order))
+    return cases
+
+
+def configurations(sweep,binaries):
+    cases = standard_cases()
+    cases += ('PATH LONG_BIT PAGE_SIZE PAGESIZE _POSIX_VERSION ARG_MAX NGROUPS_MAX STREAM_MAX '
+              'TZNAME_MAX LOGIN_NAME_MAX CLK_TCK _PHYS_PAGES OPEN_MAX CHILD_MAX _AVPHYS_PAGES').split()
+    for name in ('_NPROCESSORS_CONF','_NPROCESSORS_ONLN'):
+        cases.extend((name,name+'-one',name+'-fault'))
+    cases += ('_PHYS_PAGES-fault _AVPHYS_PAGES-fault NAME_MAX PATH_MAX LINK_MAX PIPE_BUF absent '
+              'end missing extra system path confine full short resume close').split()
+    routes(sweep,binaries,'getconf','GETCONF',212,cases)
+
+
+def hostnames(sweep,binaries):
+    hostname = standard_cases()
     hostname += 'extra read end uname set confine-read confine-set long sink prefix read-nonblock'.split()
     for label in ('empty','dash','literal','bytes','limit'):
         hostname.extend((label,label+'-read'))
@@ -20,6 +36,7 @@ def hostnames(sweep,binaries):
 
 
 def check(sweep,binaries):
+    configurations(sweep,binaries)
     hostnames(sweep,binaries)
     routes(sweep,binaries,'timeout','TIMER',56,labels)
     cases = (

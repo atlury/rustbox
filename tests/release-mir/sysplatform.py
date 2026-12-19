@@ -63,4 +63,4 @@ def validate(arch, files, out):
     tail = "]; _0 = &_1; return;"
     variants = [(poll+tail, poll+", const libc::SYS_poll"+tail)]
     return certify(arch, out, files, "sysplatform", "Platform", "PlatformConstants",
-                   crates, 98, names, x86, scope, x86_constants=variants)
+                   crates, 99, names, x86, scope, x86_constants=variants)
